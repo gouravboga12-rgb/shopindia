@@ -25,8 +25,8 @@ export const DesktopFooter: React.FC = () => {
             About Us
           </button>
           <button
-            onClick={() => navigateTo('dashboard')}
-            className="text-left hover:underline text-gray-200 transition-colors flex items-center gap-1.5"
+            onClick={() => navigateTo('support')}
+            className="text-left hover:underline text-gray-200 transition-colors flex items-center gap-1.5 cursor-pointer"
           >
             <span>Customer Support</span>
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>

@@ -51,6 +51,8 @@ export const DesktopApp: React.FC = () => {
         return <ProfilePage />;
       case 'notifications':
         return <DashboardInner initialTab="notifications" />;
+      case 'support':
+        return <DashboardInner initialTab="support" />;
       case 'dashboard':
         return <DashboardInner />;
       case 'wishlist':

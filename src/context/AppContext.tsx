@@ -8,7 +8,7 @@ import { getCustomerToken, requireCustomerAuth } from '../lib/customerAuth';
 import { useSocketEvent } from '../lib/socket';
 
 export type VerticalType = 'shop' | 'quick' | 'services';
-export type PathType = 'home' | 'search' | 'detail' | 'cart' | 'orders' | 'profile' | 'dashboard' | 'notifications' | 'category' | 'wishlist' | 'about' | 'careers' | 'vendor-guide' | 'refund-policy' | 'terms' | 'privacy';
+export type PathType = 'home' | 'search' | 'detail' | 'cart' | 'orders' | 'profile' | 'dashboard' | 'notifications' | 'category' | 'wishlist' | 'about' | 'careers' | 'vendor-guide' | 'refund-policy' | 'terms' | 'privacy' | 'support';
 
 export interface OrderItem {
   product: Product;
@@ -366,6 +366,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       else if (p === '/refund-policy' || p === '/refunds' || p === '/cancellation-and-returns') setCurrentPath('refund-policy');
       else if (p === '/terms' || p === '/terms-and-conditions' || p === '/terms-of-use') setCurrentPath('terms');
       else if (p === '/privacy' || p === '/privacy-policy') setCurrentPath('privacy');
+      else if (p === '/support' || p === '/contact' || p === '/help' || p === '/customer-support') setCurrentPath('support');
       else if (p === '/quick') {
         setCurrentPath('home');
         setCurrentVerticalState('quick');

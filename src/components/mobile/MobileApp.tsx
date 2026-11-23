@@ -17,13 +17,12 @@ import { TermsAndConditionsPage } from '../../pages/content/TermsAndConditionsPa
 import { PrivacyPolicyPage } from '../../pages/content/PrivacyPolicyPage';
 import { AboutUsPage } from '../../pages/content/AboutUsPage';
 import { useCustomer } from '../../context/CustomerContext';
-import { Home, User, MapPin, X, Search, ChevronDown, Zap, LayoutGrid, Bell, ShoppingCart, ListOrdered, MessageSquare, Heart } from 'lucide-react';
+import { Home, User, MapPin, X, Search, ChevronDown, Zap, LayoutGrid, Bell, ShoppingCart, ListOrdered, MessageSquare, Heart, Wrench } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { ServiceQuickSupport } from '../common/ServiceQuickSupport';
 import { LocationModal } from '../common/LocationModal';
 import { CartSuccessToast } from '../common/CartSuccessToast';
 import { ErrorBoundary } from '../common/ErrorBoundary';
-import servicesImg from '../../assets/services.png';
 
 export const MobileApp: React.FC = () => {
   const {
@@ -101,6 +100,8 @@ export const MobileApp: React.FC = () => {
         return <ProfilePage />;
       case 'notifications':
         return <DashboardInner initialTab="notifications" />;
+      case 'support':
+        return <DashboardInner initialTab="support" />;
       case 'dashboard':
         return <DashboardInner />;
       case 'wishlist':
@@ -209,28 +210,35 @@ export const MobileApp: React.FC = () => {
               );
             })()}
 
-            {/* 3. Glacons Services Mobile */}
+            {/* 3. Services Mobile */}
             {(() => {
               const isActive = currentVertical === 'services';
               return (
                 <button
                   key="services"
                   onClick={() => setCurrentVertical('services')}
-                  className={`flex flex-col items-center justify-center p-1 rounded-xl text-center relative h-[48px] transition-all duration-300 active:scale-95 focus:outline-none overflow-hidden ${
+                  className={`flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-xl text-center relative h-[48px] transition-all duration-300 active:scale-95 focus:outline-none ${
                     isActive
-                      ? 'bg-gradient-to-r from-emerald-50 via-teal-50 to-emerald-100/90 shadow-md shadow-emerald-500/20 ring-2 ring-emerald-500 border border-emerald-400 scale-[1.02]'
-                      : 'bg-white hover:bg-teal-50/40 border border-slate-200/80 shadow-xs'
+                      ? 'bg-gradient-to-r from-emerald-600 via-teal-600 to-cyan-700 text-white shadow-md shadow-teal-500/35 ring-2 ring-teal-300 border border-teal-200/60 scale-[1.02]'
+                      : 'bg-gradient-to-r from-teal-50 to-emerald-50 hover:from-teal-100/70 hover:to-emerald-100/70 text-teal-950 border border-teal-200/90 shadow-xs'
                   }`}
+                  title="Services — Doorstep Repairs & Maintenance"
                 >
-                  <img
-                    src={servicesImg}
-                    alt="Glacons"
-                    className={`h-[28px] w-auto max-w-[92%] object-contain select-none pointer-events-none transition-all ${
-                      isActive ? 'scale-105' : 'opacity-85'
-                    }`}
-                  />
+                  <div className={`w-5 h-5 rounded-full flex items-center justify-center shrink-0 ${
+                    isActive ? 'bg-white text-teal-600 shadow-xs' : 'bg-teal-600 text-white'
+                  }`}>
+                    <Wrench size={11} className="fill-current" />
+                  </div>
+                  <div className="flex flex-col text-left leading-none">
+                    <span className={`text-[11px] font-black tracking-wide ${isActive ? 'text-white' : 'text-slate-900'}`}>
+                      Services
+                    </span>
+                    <span className={`text-[8.5px] font-extrabold uppercase mt-0.5 ${isActive ? 'text-teal-100' : 'text-teal-700'}`}>
+                      Repairs
+                    </span>
+                  </div>
                   {isActive && (
-                    <span className="absolute bottom-1 w-7 h-1 rounded-full bg-emerald-500 shadow-xs animate-pulse" />
+                    <span className="absolute bottom-1 w-7 h-1 rounded-full bg-white shadow-xs animate-pulse" />
                   )}
                 </button>
               );

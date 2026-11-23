@@ -382,8 +382,12 @@ router.post('/chat', async (req, res) => {
           orderBy: { createdAt: 'desc' },
           include: {
             items: { include: { product: { select: { name: true, fulfillmentType: true } } } },
-            riderDeliveries: {
-              include: { rider: { select: { user: { select: { name: true, phone: true } } } } }
+            delivery: {
+              include: {
+                riderProfile: {
+                  include: { user: { select: { name: true, phone: true } } }
+                }
+              }
             }
           }
         });
@@ -392,9 +396,9 @@ router.post('/chat', async (req, res) => {
       if (latestOrder) {
         const itemNames = latestOrder.items.map(i => i.product?.name || 'Item').slice(0, 2).join(', ') + 
           (latestOrder.items.length > 2 ? ` (+${latestOrder.items.length - 2} more)` : '');
-        const rider = latestOrder.riderDeliveries?.[0]?.rider?.user;
-        const isQuick = latestOrder.fulfillmentType === 'quick_commerce';
-        const rawStatus = latestOrder.status.replace(/_/g, ' ').toUpperCase();
+        const rider = latestOrder.delivery?.riderProfile?.user;
+        const isQuick = latestOrder.type === 'quick_commerce';
+        const rawStatus = (latestOrder.status || '').replace(/_/g, ' ').toUpperCase();
 
         let etaText = isQuick 
           ? '⚡ Hyperlocal Delivery: 10–20 minute express transit.' 
@@ -404,10 +408,11 @@ router.post('/chat', async (req, res) => {
           etaText += ` Assigned Delivery Partner: ${rider.name}${rider.phone ? ` (${rider.phone})` : ''}.`;
         }
 
+        const totalDisplay = (latestOrder.total ?? latestOrder.subtotal ?? 0).toLocaleString('en-IN');
         answer = `📦 Latest Order Details (#${latestOrder.orderNumber || latestOrder.id.slice(-6)}):\n` +
           `• Item(s): ${itemNames}\n` +
           `• Status: ${rawStatus}\n` +
-          `• Total Amount: ₹${latestOrder.totalAmount?.toLocaleString('en-IN')}\n` +
+          `• Total Amount: ₹${totalDisplay}\n` +
           `• ${etaText}\n\n` +
           `You can view full real-time route tracking anytime in your Orders tab!`;
       } else {
@@ -432,8 +437,9 @@ router.post('/chat', async (req, res) => {
       }
 
       if (refundOrder) {
+        const refundTotal = (refundOrder.total ?? refundOrder.subtotal ?? 0).toLocaleString('en-IN');
         answer = `💳 Refund Details for Order #${refundOrder.orderNumber || refundOrder.id.slice(-6)}:\n` +
-          `• Amount: ₹${refundOrder.totalAmount?.toLocaleString('en-IN')}\n` +
+          `• Amount: ₹${refundTotal}\n` +
           `• Status: Refund processed back to your original source.\n` +
           `• Timeline: Instant for UPI/Wallets (2-4 hours), 2-5 business days for Cards & NetBanking.`;
       } else {

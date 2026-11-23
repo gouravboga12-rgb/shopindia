@@ -128,8 +128,8 @@ export const RefundPolicyPage: React.FC = () => {
             Our 24/7 Customer Support desk is ready to assist you with order tracking, return pickups, or settlement queries.
           </p>
           <button
-            onClick={() => navigateTo('dashboard')}
-            className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white font-bold text-xs shadow-md transition-all active:scale-95"
+            onClick={() => navigateTo('support')}
+            className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white font-bold text-xs shadow-md transition-all active:scale-95 cursor-pointer"
           >
             <span>Contact Customer Support</span>
           </button>

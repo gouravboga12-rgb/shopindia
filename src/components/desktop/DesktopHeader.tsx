@@ -4,10 +4,9 @@ import { useCustomer } from '../../context/CustomerContext';
 import { useProducts } from '../../hooks/useProducts';
 import { CartDrawer } from '../common/CartDrawer';
 import { LocationModal } from '../common/LocationModal';
-import servicesImg from '../../assets/services.png';
 import { 
   Search, Zap, Bell, ShoppingCart, User, 
-  Sparkles, MapPin, ChevronDown, Package, LogOut, Briefcase, Heart 
+  Sparkles, MapPin, ChevronDown, Package, LogOut, Briefcase, Heart, Wrench 
 } from 'lucide-react';
 
 export const DesktopHeader: React.FC = () => {
@@ -172,25 +171,33 @@ export const DesktopHeader: React.FC = () => {
               );
             })()}
 
-            {/* 3. Glacons Services Tab (Uses exact Glacons logo image) */}
+            {/* 3. Services Tab (Services logo & badge) */}
             {(() => {
               const isActive = currentVertical === 'services';
               return (
                 <button
                   key="services"
                   onClick={() => setCurrentVertical('services')}
-                  className={`group relative flex items-center justify-center px-2.5 md:px-3 py-1 rounded-[12px] h-[38px] md:h-[42px] w-32 sm:w-36 md:w-40 lg:w-44 transition-all duration-300 cursor-pointer select-none focus:outline-none overflow-hidden ${
+                  className={`group relative flex items-center justify-center gap-1.5 md:gap-2 px-2.5 md:px-3.5 py-1.5 rounded-[12px] h-[38px] md:h-[42px] w-32 sm:w-36 md:w-40 lg:w-44 transition-all duration-300 cursor-pointer select-none focus:outline-none ${
                     isActive
-                      ? 'bg-white shadow-lg shadow-emerald-500/20 ring-2 ring-emerald-500 border border-emerald-300 scale-[1.02]'
-                      : 'bg-white hover:bg-teal-50/40 border border-slate-200/90 hover:border-teal-300 shadow-xs hover:scale-[1.01]'
+                      ? 'bg-gradient-to-r from-emerald-600 via-teal-600 to-cyan-700 text-white shadow-lg shadow-teal-500/30 ring-2 ring-teal-300 scale-[1.02]'
+                      : 'bg-gradient-to-r from-teal-50 to-emerald-50 hover:from-teal-100 hover:to-emerald-100 text-teal-950 border border-teal-200/90 hover:border-teal-300 shadow-xs hover:scale-[1.01]'
                   }`}
-                  title="Glacons — Home & AC Services"
+                  title="Services — Doorstep Repairs & Maintenance"
                 >
-                  <img 
-                    src={servicesImg} 
-                    alt="Glacons" 
-                    className="h-[30px] md:h-[34px] w-auto max-w-[92%] object-contain select-none pointer-events-none transition-transform duration-200 group-hover:scale-105"
-                  />
+                  <div className={`w-5 h-5 md:w-6 md:h-6 rounded-full flex items-center justify-center shrink-0 transition-all ${
+                    isActive ? 'bg-white text-teal-600 shadow-xs animate-pulse' : 'bg-teal-600 text-white shadow-xs'
+                  }`}>
+                    <Wrench size={11} className="fill-current" />
+                  </div>
+                  <div className="flex flex-col text-left leading-none">
+                    <span className={`text-[11px] md:text-xs font-black tracking-wide ${isActive ? 'text-white' : 'text-slate-900'}`}>
+                      Services
+                    </span>
+                    <span className={`text-[9px] md:text-[10px] mt-0.5 whitespace-nowrap font-medium ${isActive ? 'text-teal-100' : 'text-teal-700'}`}>
+                      Home & Repairs
+                    </span>
+                  </div>
                 </button>
               );
             })()}
