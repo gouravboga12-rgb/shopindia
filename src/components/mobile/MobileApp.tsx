@@ -166,7 +166,7 @@ export const MobileApp: React.FC = () => {
                   <img
                     src="/logo.png"
                     alt="ShopIndia"
-                    className={`w-[85%] scale-[1.1] h-auto object-contain select-none pointer-events-none transition-all ${
+                    className={`h-[22px] w-auto max-w-[70%] object-contain select-none pointer-events-none transition-all ${
                       isActive ? 'mix-blend-screen brightness-125' : 'invert mix-blend-multiply opacity-85'
                     }`}
                   />

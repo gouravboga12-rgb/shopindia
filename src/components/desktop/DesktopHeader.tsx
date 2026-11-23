@@ -132,7 +132,7 @@ export const DesktopHeader: React.FC = () => {
                   <img 
                     src="/logo.png" 
                     alt="ShopIndia" 
-                    className={`w-[85%] scale-[1.15] h-auto object-contain select-none pointer-events-none transition-all ${
+                    className={`h-[20px] md:h-[22px] w-auto max-w-[70%] object-contain select-none pointer-events-none transition-all ${
                       isActive ? 'mix-blend-screen' : 'invert mix-blend-multiply opacity-90'
                     }`}
                   />
