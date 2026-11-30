@@ -1,15 +1,17 @@
 import React, { useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import { useIsMobile } from '../hooks/useMediaQuery';
-import { ShoppingCart, Trash2, Plus, Minus, ArrowRight, ArrowLeft, ShieldCheck, Ticket, Clock } from 'lucide-react';
+import { ShoppingCart, Trash2, Plus, Minus, ArrowRight, ArrowLeft, ShieldCheck, Ticket, Clock, Calendar, Zap } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { CheckoutDrawer } from '../components/common/CheckoutDrawer';
 import { requireCustomerAuth } from '../lib/customerAuth';
 import { PlatformOperatingHoursModal, type OperatingHoursStatus } from '../components/common/PlatformOperatingHoursModal';
+import { TimeSlotWheelPickerModal, type SlotConfirmationData } from '../components/common/TimeSlotWheelPickerModal';
 import { api } from '../lib/api';
+import type { Product } from '../data/types';
 
 export const CartPage: React.FC = () => {
-  const { cart, updateQuantity, removeFromCart, getCartTotal, navigateTo, currentVertical } = useApp();
+  const { cart, updateQuantity, updateCartItemProduct, removeFromCart, getCartTotal, navigateTo, currentVertical } = useApp();
   const isMobile = useIsMobile();
   const [couponCode, setCouponCode] = useState('');
   const [couponApplied, setCouponApplied] = useState(false);
@@ -17,6 +19,7 @@ export const CartPage: React.FC = () => {
   const [isCheckoutOpen, setIsCheckoutOpen] = useState(false);
   const [operatingStatus, setOperatingStatus] = useState<OperatingHoursStatus | null>(null);
   const [showOperatingModal, setShowOperatingModal] = useState<boolean>(false);
+  const [editingServiceForSlot, setEditingServiceForSlot] = useState<Product | null>(null);
 
   const [pricingConfig, setPricingConfig] = useState<any>({
     shiprocket_base_fee: 49,
@@ -138,12 +141,55 @@ export const CartPage: React.FC = () => {
     return false;
   };
 
+  const handleConfirmSlotBooking = (slotData: SlotConfirmationData) => {
+    if (!editingServiceForSlot) return;
+    const isInstant = slotData.mode === 'instant';
+    const dateStr = isInstant ? 'Today' : (slotData.date || 'Tomorrow');
+    const timeStr = isInstant ? 'Instant Match (15–30 Min ETA)' : (slotData.time || '10:00 AM');
+    const formattedSlot = isInstant
+      ? '⚡ Instant Match (15–30 Min ETA)'
+      : `${dateStr} at ${timeStr}`;
+
+    const updatedProduct: Product = {
+      ...editingServiceForSlot,
+      deliveryTime: formattedSlot,
+      specs: {
+        ...editingServiceForSlot.specs,
+        'Scheduled Slot': formattedSlot,
+        'Booking Mode': isInstant ? 'instant' : 'scheduled',
+        'Address Details': slotData.addressDetails || '',
+        'Customer Phone': slotData.contactPhone || '',
+        'Customer WhatsApp': slotData.whatsappPhone || '',
+        'Special Notes': slotData.notes || '',
+        'Technician': 'Certified Professional Assigned',
+      },
+    };
+
+    updateCartItemProduct(updatedProduct);
+    setEditingServiceForSlot(null);
+  };
+
   const handleCheckout = () => {
     if (isOperatingBlocked()) {
       setShowOperatingModal(true);
       return;
     }
     if (!requireCustomerAuth('proceed to checkout and place an order')) return;
+
+    // Verify whether any service item in the cart needs slot/timing selection
+    const unconfiguredService = cart.find(item => {
+      const isService = item.product.vertical === 'services' || (item.product as any).type === 'hvac_service';
+      if (!isService) return false;
+      const slot = item.product.deliveryTime || item.product.specs?.['Scheduled Slot'];
+      const mode = item.product.specs?.['Booking Mode'];
+      return !slot || !mode;
+    });
+
+    if (unconfiguredService) {
+      setEditingServiceForSlot(unconfiguredService.product);
+      return;
+    }
+
     setIsCheckoutOpen(true);
   };
 
@@ -201,10 +247,29 @@ export const CartPage: React.FC = () => {
                           {item.product.specs?.['Weight'] && (
                             <span className="text-xs text-brand-slate font-extrabold block mt-1">Pack Size: {item.product.specs['Weight']}</span>
                           )}
-                          {item.product.deliveryTime && (
-                            <span className="text-xs font-extrabold text-brand-green bg-green-50 px-2 py-0.5 rounded w-max mt-2 block shadow-soft border border-brand-green/10 leading-none">
-                              Scheduled: {item.product.deliveryTime}
-                            </span>
+                          {(item.product.vertical === 'services' || (item.product as any).type === 'hvac_service' || item.product.specs?.['Scheduled Slot'] || item.product.deliveryTime) && (
+                            <div className="mt-2.5 p-2 rounded-xl bg-teal-50/90 border border-teal-200 flex items-center justify-between gap-3">
+                              <div className="flex items-center gap-1.5 text-xs font-bold text-teal-900">
+                                {item.product.specs?.['Booking Mode'] === 'instant' ? (
+                                  <>
+                                    <Zap size={13} className="text-amber-500 fill-amber-400 shrink-0" />
+                                    <span>⚡ Instant Match (15–30 Min ETA)</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <Calendar size={13} className="text-teal-600 shrink-0" />
+                                    <span>{item.product.deliveryTime ? `📅 Scheduled: ${item.product.deliveryTime}` : 'Select Service Timing'}</span>
+                                  </>
+                                )}
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => setEditingServiceForSlot(item.product)}
+                                className="px-2.5 py-1 text-[11px] font-black rounded-lg bg-teal-600 hover:bg-teal-700 text-white shadow-xs cursor-pointer transition-colors"
+                              >
+                                {item.product.deliveryTime ? 'Change Slot' : 'Select Slot'}
+                              </button>
+                            </div>
                           )}
                         </div>
 
@@ -409,11 +474,30 @@ export const CartPage: React.FC = () => {
                             <Trash2 size={14} strokeWidth={2.5} />
                           </button>
                         </div>
-                        {item.product.deliveryTime && (
-                            <span className="text-xs font-bold text-brand-green bg-[#ECFDF5] border border-brand-green/20 px-2 py-0.5 rounded-full w-max mt-2 block shadow-sm">
-                              Slot: {item.product.deliveryTime}
-                            </span>
-                          )}
+                        {(item.product.vertical === 'services' || (item.product as any).type === 'hvac_service' || item.product.specs?.['Scheduled Slot'] || item.product.deliveryTime) && (
+                          <div className="mt-2 p-2 rounded-xl bg-teal-50/90 border border-teal-200 flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-1 text-[11px] font-bold text-teal-900 truncate">
+                              {item.product.specs?.['Booking Mode'] === 'instant' ? (
+                                <>
+                                  <Zap size={12} className="text-amber-500 fill-amber-400 shrink-0" />
+                                  <span className="truncate">⚡ Instant (15–30 Min)</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Calendar size={12} className="text-teal-600 shrink-0" />
+                                  <span className="truncate">{item.product.deliveryTime ? item.product.deliveryTime : 'Select Timing'}</span>
+                                </>
+                              )}
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => setEditingServiceForSlot(item.product)}
+                              className="px-2 py-0.5 text-[10px] font-black rounded-lg bg-teal-600 text-white shrink-0 shadow-xs cursor-pointer"
+                            >
+                              {item.product.deliveryTime ? 'Edit' : 'Select'}
+                            </button>
+                          </div>
+                        )}
                       </div>
 
                       <div className="flex items-end justify-between font-numbers mt-3">
@@ -536,6 +620,20 @@ export const CartPage: React.FC = () => {
         onClose={() => setShowOperatingModal(false)}
         status={operatingStatus}
         vertical={currentVertical as any}
+      />
+      <TimeSlotWheelPickerModal
+        isOpen={!!editingServiceForSlot}
+        onClose={() => setEditingServiceForSlot(null)}
+        serviceTitle={editingServiceForSlot?.title || ''}
+        price={editingServiceForSlot?.price || 0}
+        supportedBookingModes={
+          editingServiceForSlot?.tags?.includes('instant_only')
+            ? 'instant'
+            : editingServiceForSlot?.tags?.includes('scheduled_only')
+            ? 'scheduled'
+            : 'both'
+        }
+        onConfirm={handleConfirmSlotBooking}
       />
     </>
   );

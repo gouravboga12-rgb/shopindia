@@ -507,17 +507,25 @@ export const SearchPage: React.FC = () => {
                       whileTap={{ scale: 0.94 }}
                       onClick={(e) => {
                         e.stopPropagation();
+                        if (product.vertical === 'services' || isServices) {
+                          navigateTo('detail', product.id);
+                          return;
+                        }
                         addToCart(product);
                       }}
                       className="py-1.5 px-1 rounded-lg bg-orange-50 hover:bg-orange-100 border border-brand-orange/30 text-brand-orange font-extrabold text-[10px] flex items-center justify-center gap-1 shadow-xs transition-colors"
                     >
                       <ShoppingCart size={11} className="text-brand-orange shrink-0" />
-                      <span className="truncate">Add to Cart</span>
+                      <span className="truncate">{product.vertical === 'services' || isServices ? 'Book Slot' : 'Add to Cart'}</span>
                     </motion.button>
                     <motion.button
                       whileTap={{ scale: 0.94 }}
                       onClick={(e) => {
                         e.stopPropagation();
+                        if (product.vertical === 'services' || isServices) {
+                          navigateTo('detail', product.id);
+                          return;
+                        }
                         if (!requireCustomerAuth('buy this product')) return;
                         addToCart(product);
                         navigateTo('cart');
@@ -525,7 +533,7 @@ export const SearchPage: React.FC = () => {
                       className="py-1.5 px-1 rounded-lg bg-brand-blue hover:bg-blue-900 text-white font-extrabold text-[10px] flex items-center justify-center gap-1 shadow-xs transition-colors"
                     >
                       <Zap size={11} className="fill-amber-400 text-amber-400 shrink-0" />
-                      <span className="truncate">Buy Now</span>
+                      <span className="truncate">{product.vertical === 'services' || isServices ? 'Book Now' : 'Buy Now'}</span>
                     </motion.button>
                   </div>
                 </div>

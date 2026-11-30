@@ -42,7 +42,7 @@ export const VendorProducts: React.FC = () => {
   const [fulfillmentType, setFulfillmentType] = useState<'traditional' | 'quick_commerce'>('traditional');
   const [subType, setSubType] = useState<string>('retail');
   const [isVeg, setIsVeg] = useState(true);
-  const [isRx, setIsRx] = useState(false);
+  const [rxMode, setRxMode] = useState<'none' | 'required' | 'optional'>('none');
   const [categoryId, setCategoryId] = useState('');
   const [categories, setCategories] = useState<any[]>([]);
   const [availableBrands, setAvailableBrands] = useState<any[]>([]);
@@ -151,7 +151,7 @@ export const VendorProducts: React.FC = () => {
     const initialChannel = activeTab === 'quick_commerce' ? 'quick_commerce' : 'traditional';
     setFulfillmentType(initialChannel);
     setSubType(initialChannel === 'quick_commerce' ? 'grocery' : 'retail');
-    setIsVeg(true); setIsRx(false);
+    setIsVeg(true); setRxMode('none');
     setCategoryId('');
     setImageFiles([]);
     setFilePreviews([]);
@@ -206,7 +206,9 @@ export const VendorProducts: React.FC = () => {
     }
 
     setIsVeg(!tags.includes('Non-Veg'));
-    setIsRx(tags.includes('rx'));
+    const isRequired = tags.includes('rx_required') || tags.includes('rx') || tags.includes('prescription_required');
+    const isOpt = tags.includes('rx_optional') || tags.includes('prescription_optional');
+    setRxMode(isRequired ? 'required' : isOpt ? 'optional' : 'none');
     setCategoryId(p.categoryId || '');
     
     const prodImages = Array.isArray(p.images)
@@ -334,8 +336,14 @@ export const VendorProducts: React.FC = () => {
       if (fulfillmentType === 'quick_commerce' && subType === 'food') {
         tags.push(isVeg ? 'Veg' : 'Non-Veg');
       }
-      if (fulfillmentType === 'quick_commerce' && subType === 'pharmacy' && isRx) {
-        tags.push('rx');
+      if (fulfillmentType === 'quick_commerce' && subType === 'pharmacy') {
+        if (rxMode === 'required') {
+          tags.push('rx_required', 'rx');
+        } else if (rxMode === 'optional') {
+          tags.push('rx_optional');
+        } else {
+          tags.push('otc');
+        }
       }
 
       let finalDescription = (description || '').trim();
@@ -771,16 +779,52 @@ export const VendorProducts: React.FC = () => {
                   </div>
                 )}
 
-                {/* Pharmacy Rx Toggle */}
+                {/* Pharmacy Rx Setting */}
                 {subType === 'pharmacy' && (
-                  <div className="pt-2 flex items-center justify-between text-xs border-t border-amber-200/60">
-                    <span className="font-semibold text-gray-700">Doctor Prescription (Rx) Required?</span>
-                    <input
-                      type="checkbox"
-                      checked={isRx}
-                      onChange={e => setIsRx(e.target.checked)}
-                      className="w-4 h-4 text-amber-600 rounded"
-                    />
+                  <div className="pt-2.5 border-t border-amber-200/60 space-y-1.5">
+                    <span className="block font-bold text-gray-800 text-xs">
+                      Doctor Prescription (Rx) Status:
+                    </span>
+                    <div className="grid grid-cols-3 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setRxMode('required')}
+                        className={`py-1.5 px-2 rounded-xl text-xs font-bold border transition-all text-center flex flex-col items-center justify-center ${
+                          rxMode === 'required'
+                            ? 'bg-red-50 text-red-700 border-red-300 ring-2 ring-red-400/40 shadow-xs'
+                            : 'bg-white text-gray-600 border-gray-200 hover:bg-gray-50'
+                        }`}
+                      >
+                        <span className="font-extrabold text-[11px] text-red-600">🔴 Rx Required</span>
+                        <span className="text-[9.5px] text-gray-500 font-normal">Mandatory upload</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setRxMode('optional')}
+                        className={`py-1.5 px-2 rounded-xl text-xs font-bold border transition-all text-center flex flex-col items-center justify-center ${
+                          rxMode === 'optional'
+                            ? 'bg-amber-50 text-amber-800 border-amber-300 ring-2 ring-amber-400/40 shadow-xs'
+                            : 'bg-white text-gray-600 border-gray-200 hover:bg-gray-50'
+                        }`}
+                      >
+                        <span className="font-extrabold text-[11px] text-amber-700">🟡 Rx Optional</span>
+                        <span className="text-[9.5px] text-gray-500 font-normal">Ask if available</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setRxMode('none')}
+                        className={`py-1.5 px-2 rounded-xl text-xs font-bold border transition-all text-center flex flex-col items-center justify-center ${
+                          rxMode === 'none'
+                            ? 'bg-emerald-50 text-emerald-800 border-emerald-300 ring-2 ring-emerald-400/40 shadow-xs'
+                            : 'bg-white text-gray-600 border-gray-200 hover:bg-gray-50'
+                        }`}
+                      >
+                        <span className="font-extrabold text-[11px] text-emerald-700">🟢 OTC / None</span>
+                        <span className="text-[9.5px] text-gray-500 font-normal">No Rx needed</span>
+                      </button>
+                    </div>
                   </div>
                 )}
               </div>

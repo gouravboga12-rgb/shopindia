@@ -315,11 +315,19 @@ router.get('/', async (req, res) => {
         prepTime,
         restaurantName: subVertical === 'food' ? p.brand || 'ShopIndia Cloud Kitchen' : undefined,
         cuisine: subVertical === 'food' ? p.tags?.[0] || 'Indian & Continental' : undefined,
-        requiresPrescription:
-          subVertical === 'pharmacy' &&
-          (p.tags?.some((t) => t.toLowerCase().includes('rx')) ||
-            p.name.toLowerCase().includes('tablet') ||
-            p.name.toLowerCase().includes('capsule')),
+        requiresPrescription: (() => {
+          if (subVertical !== 'pharmacy') return false;
+          const tags = (p.tags || []).map(t => t.toLowerCase().trim());
+          if (tags.includes('rx_required') || tags.includes('rx') || tags.includes('prescription_required')) return true;
+          if (tags.includes('rx_optional') || tags.includes('prescription_optional') || tags.includes('otc')) return false;
+          // Fallback heuristic for tablets/capsules if tag not explicitly set
+          return p.name.toLowerCase().includes('tablet') || p.name.toLowerCase().includes('capsule');
+        })(),
+        prescriptionOptional: (() => {
+          if (subVertical !== 'pharmacy') return false;
+          const tags = (p.tags || []).map(t => t.toLowerCase().trim());
+          return tags.includes('rx_optional') || tags.includes('prescription_optional');
+        })(),
         dosageForm: subVertical === 'pharmacy' ? (p.name.includes('Syrup') ? 'Syrup' : 'Tablet / Capsule') : undefined,
         packSize: subVertical === 'pharmacy' ? '10 Units / Strip' : undefined,
         serviceType: subVertical === 'vehicle_service' ? 'vehicle' : vertical === 'services' ? 'home' : undefined,

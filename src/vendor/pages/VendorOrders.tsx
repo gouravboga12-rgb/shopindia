@@ -1,9 +1,30 @@
 import React, { useEffect, useState } from 'react';
 import { api } from '../../lib/api';
 import { useSocketEvent } from '../../lib/socket';
-import { Search, RefreshCw, Phone, MessageSquare, Mail, ExternalLink, Trash2, FileText, AlertTriangle, X, Loader2, CheckCircle2, Copy, Check, Bike, Truck, Zap, Box } from 'lucide-react';
+import { Search, RefreshCw, Phone, MessageSquare, Mail, ExternalLink, Trash2, FileText, AlertTriangle, X, Loader2, CheckCircle2, Copy, Check, Bike, Truck, Zap, Box, Eye, Download, FileCheck, Stethoscope } from 'lucide-react';
 import { generateAndPrintInvoice } from '../../utils/invoiceGenerator';
 import { LiveOrderTrackingModal } from '../../components/common/LiveOrderTrackingModal';
+
+function parseOrderPrescription(notes?: string | null) {
+  if (!notes || !notes.includes('Rx Prescription:')) return null;
+  const match = notes.match(/Rx Prescription:\s*([^\s|\]]+)/i);
+  const rawUrl = match ? match[1] : null;
+  if (!rawUrl) return null;
+  const patientMatch = notes.match(/Patient:\s*([^|\]]+)/i);
+  const ageMatch = notes.match(/Age:\s*([^|\]]+)/i);
+  const noteMatch = notes.match(/Rx Note:\s*([^|\]]+)/i);
+
+  const apiBase = (import.meta.env.VITE_API_URL || 'http://localhost:5001').replace(/\/api\/?$/, '').replace(/\/$/, '');
+  const fullUrl = rawUrl.startsWith('http') ? rawUrl : `${apiBase}${rawUrl.startsWith('/') ? '' : '/'}${rawUrl}`;
+
+  return {
+    url: fullUrl,
+    rawUrl,
+    patient: patientMatch ? patientMatch[1].trim() : 'Customer / Patient',
+    age: ageMatch ? ageMatch[1].trim() : null,
+    doctorNote: noteMatch ? noteMatch[1].trim() : null
+  };
+}
 
 export const VendorOrders: React.FC = () => {
   const [orders, setOrders] = useState<any[]>([]);
@@ -23,6 +44,7 @@ export const VendorOrders: React.FC = () => {
   const [cancelModalOrder, setCancelModalOrder] = useState<any | null>(null);
   const [cancelReason, setCancelReason] = useState<string>('');
   const [isCancelling, setIsCancelling] = useState<boolean>(false);
+  const [viewingPrescription, setViewingPrescription] = useState<any | null>(null);
 
   const load = () => {
     setLoading(true);
@@ -295,6 +317,7 @@ export const VendorOrders: React.FC = () => {
                 // Format phone for WhatsApp: if 10 digits in India, prefix 91
                 const waPhone = cleanPhone.length === 10 ? `91${cleanPhone}` : cleanPhone;
                 const waMessage = encodeURIComponent(`Hello ${customerName}, this is regarding your ShopIndia order #${o.orderNumber}.`);
+                const rx = parseOrderPrescription(o.notes);
 
                 return (
                   <tr key={o.id} className="hover:bg-gray-50/50 transition-colors">
@@ -317,9 +340,17 @@ export const VendorOrders: React.FC = () => {
                         <span className="text-[10px] text-gray-400">
                           {o.createdAt ? new Date(o.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : 'Recent'}
                         </span>
-                        <span className="inline-block px-1.5 py-0.5 bg-gray-100 text-gray-600 text-[10px] font-bold rounded w-fit capitalize">
-                          {o.type?.replace('_', ' ') || 'Traditional'}
-                        </span>
+                        <div className="flex items-center gap-1 flex-wrap">
+                          <span className="inline-block px-1.5 py-0.5 bg-gray-100 text-gray-600 text-[10px] font-bold rounded w-fit capitalize">
+                            {o.type?.replace('_', ' ') || 'Traditional'}
+                          </span>
+                          {rx && (
+                            <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 bg-emerald-100 text-emerald-800 border border-emerald-300 text-[9.5px] font-black rounded w-fit">
+                              <FileCheck size={10} className="text-emerald-700" />
+                              <span>Rx</span>
+                            </span>
+                          )}
+                        </div>
                       </div>
                     </td>
 
@@ -423,6 +454,39 @@ export const VendorOrders: React.FC = () => {
                           })
                         ) : (
                           <span className="text-gray-400 italic text-[11px]">No items listed</span>
+                        )}
+
+                        {/* 📄 Doctor's Prescription (Rx) Banner */}
+                        {rx && (
+                          <div className="mt-2.5 p-2.5 bg-gradient-to-r from-emerald-50 to-teal-50 border border-emerald-200 rounded-xl space-y-1.5 shadow-xs">
+                            <div className="flex items-center justify-between gap-1.5">
+                              <div className="flex items-center gap-1.5 min-w-0">
+                                <div className="w-5 h-5 rounded-md bg-emerald-600 text-white flex items-center justify-center shrink-0">
+                                  <FileCheck size={12} />
+                                </div>
+                                <span className="text-[11px] font-extrabold text-emerald-950 truncate">
+                                  Doctor's Rx Attached
+                                </span>
+                              </div>
+                              <button
+                                onClick={() => setViewingPrescription({ ...rx, orderNumber: o.orderNumber })}
+                                className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white text-[10.5px] font-black rounded-lg shadow-xs flex items-center gap-1 cursor-pointer transition-all active:scale-95 shrink-0"
+                                title="View patient prescription document"
+                              >
+                                <Eye size={11} />
+                                <span>View Rx</span>
+                              </button>
+                            </div>
+                            <div className="text-[10px] text-emerald-800 flex items-center gap-2 font-medium">
+                              <span>Patient: <strong>{rx.patient}</strong></span>
+                              {rx.age && <span>• Age: <strong>{rx.age}</strong></span>}
+                            </div>
+                            {rx.doctorNote && (
+                              <p className="text-[9.5px] text-emerald-700 line-clamp-1 italic">
+                                "{rx.doctorNote}"
+                              </p>
+                            )}
+                          </div>
                         )}
                       </div>
                     </td>
@@ -893,6 +957,144 @@ export const VendorOrders: React.FC = () => {
                   )}
                 </button>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* DOCTOR'S PRESCRIPTION REVIEW MODAL */}
+      {viewingPrescription && (
+        <div
+          className="fixed inset-0 bg-black/80 backdrop-blur-md z-50 flex items-center justify-center p-3 sm:p-5 animate-in fade-in duration-200"
+          onClick={() => setViewingPrescription(null)}
+        >
+          <div
+            className="bg-white rounded-3xl w-full max-w-2xl max-h-[92vh] shadow-2xl border border-emerald-100 overflow-hidden flex flex-col animate-in zoom-in-95 duration-200"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Header */}
+            <div className="bg-gradient-to-r from-emerald-600 via-teal-600 to-emerald-700 px-5 sm:px-6 py-4 text-white flex items-center justify-between shrink-0">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-2xl bg-white/20 backdrop-blur-md flex items-center justify-center shrink-0 border border-white/30">
+                  <Stethoscope className="w-5 h-5 text-white" />
+                </div>
+                <div>
+                  <h3 className="text-base font-black font-heading flex items-center gap-2">
+                    <span>Doctor's Prescription Review</span>
+                    <span className="text-[10px] bg-white/25 px-2 py-0.5 rounded-full font-mono uppercase">
+                      #{viewingPrescription.orderNumber || 'ORDER'}
+                    </span>
+                  </h3>
+                  <p className="text-xs text-white/80">
+                    Verify doctor authorization &amp; dosage before dispensing pharmacy medicines
+                  </p>
+                </div>
+              </div>
+              <button
+                onClick={() => setViewingPrescription(null)}
+                className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white transition-colors cursor-pointer"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            {/* Modal Body */}
+            <div className="p-5 sm:p-6 overflow-y-auto space-y-4">
+              {/* Patient & Prescription Details Card */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3.5 bg-emerald-50/70 border border-emerald-200 rounded-2xl text-xs">
+                <div>
+                  <span className="text-[10px] uppercase font-bold text-emerald-800/80 block">Patient Name</span>
+                  <span className="font-extrabold text-slate-900 text-sm">{viewingPrescription.patient || 'Customer'}</span>
+                </div>
+                <div>
+                  <span className="text-[10px] uppercase font-bold text-emerald-800/80 block">Age</span>
+                  <span className="font-extrabold text-slate-900 text-sm">{viewingPrescription.age ? `${viewingPrescription.age} Years` : 'Not Specified'}</span>
+                </div>
+                <div>
+                  <span className="text-[10px] uppercase font-bold text-emerald-800/80 block">Dispense Status</span>
+                  <span className="inline-flex items-center gap-1 font-bold text-emerald-700 text-xs mt-0.5">
+                    <CheckCircle2 size={12} />
+                    Verified Customer Rx
+                  </span>
+                </div>
+                {viewingPrescription.doctorNote && (
+                  <div className="sm:col-span-3 pt-2 border-t border-emerald-200/60">
+                    <span className="text-[10px] uppercase font-bold text-emerald-800/80 block">Doctor / Customer Note</span>
+                    <p className="text-xs text-slate-800 font-medium italic mt-0.5">
+                      "{viewingPrescription.doctorNote}"
+                    </p>
+                  </div>
+                )}
+              </div>
+
+              {/* Prescription Document Preview */}
+              <div className="border border-gray-200 rounded-2xl bg-gray-50/80 p-2 sm:p-4 flex flex-col items-center justify-center min-h-[300px] overflow-hidden">
+                {viewingPrescription.url?.toLowerCase().endsWith('.pdf') ? (
+                  <div className="w-full h-[400px] flex flex-col items-center justify-center bg-white rounded-xl border border-gray-200 p-4">
+                    <FileText size={48} className="text-red-500 mb-2" />
+                    <span className="font-bold text-sm text-gray-900 mb-1">Prescription Document (PDF)</span>
+                    <span className="text-xs text-gray-500 mb-4 max-w-sm text-center">
+                      This doctor's prescription is uploaded in PDF format.
+                    </span>
+                    <a
+                      href={viewingPrescription.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-sm transition-all"
+                    >
+                      <Download size={14} />
+                      <span>Open / Download PDF in New Tab</span>
+                    </a>
+                  </div>
+                ) : (
+                  <div className="w-full flex flex-col items-center">
+                    <div className="max-h-[480px] w-full flex items-center justify-center bg-white rounded-xl border border-gray-200 p-2 overflow-auto shadow-inner">
+                      <img
+                        src={viewingPrescription.url}
+                        alt="Doctor's Prescription"
+                        className="max-h-[460px] max-w-full object-contain rounded-lg"
+                        onError={(e: any) => {
+                          e.target.style.display = 'none';
+                          const fallback = e.target.parentElement?.querySelector('.rx-fallback');
+                          if (fallback) fallback.classList.remove('hidden');
+                        }}
+                      />
+                      <div className="rx-fallback hidden flex-col items-center p-6 text-center">
+                        <AlertTriangle size={32} className="text-amber-500 mb-2" />
+                        <span className="text-xs text-gray-700 font-medium">Unable to preview image directly</span>
+                        <a
+                          href={viewingPrescription.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="mt-2 text-xs font-bold text-emerald-600 underline"
+                        >
+                          Click to open link directly
+                        </a>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Modal Footer */}
+            <div className="px-5 sm:px-6 py-3.5 bg-gray-50 border-t border-gray-100 flex items-center justify-between gap-3 shrink-0">
+              <a
+                href={viewingPrescription.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-white hover:bg-gray-100 text-gray-700 border border-gray-200 rounded-xl text-xs font-bold transition-all shadow-2xs"
+              >
+                <Download size={13} />
+                <span>Open Original File</span>
+                <ExternalLink size={11} className="text-gray-400" />
+              </a>
+              <button
+                onClick={() => setViewingPrescription(null)}
+                className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition-all shadow-sm cursor-pointer"
+              >
+                Close Viewer
+              </button>
             </div>
           </div>
         </div>

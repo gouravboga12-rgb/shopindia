@@ -1,4 +1,7 @@
 const express = require('express');
+const path = require('path');
+const fs = require('fs');
+const multer = require('multer');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const prisma = require('../lib/prisma');
@@ -7,8 +10,66 @@ const { calculateItemPricing, calculateDeliveryPricing, calculateCartTotals, get
 const { verifyPaymentSignature } = require('../lib/razorpay');
 const { getPlatformOperatingStatus } = require('../lib/operatingHours');
 const { notifyNewOrder, notifyOrderStatus } = require('../lib/socket');
+const { uploadToS3 } = require('../lib/s3');
 
 const router = express.Router();
+
+const rxUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 10 * 1024 * 1024 } // 10MB limit for Rx documents/photos
+});
+
+/**
+ * POST /api/orders/upload-prescription
+ * Uploads patient prescription (image/PDF) to S3 or local static fallback
+ */
+router.post('/upload-prescription', rxUpload.single('prescription'), async (req, res) => {
+  try {
+    if (!req.file) {
+      return res.status(400).json({ error: 'No prescription file uploaded' });
+    }
+
+    const ext = path.extname(req.file.originalname) || '.jpg';
+    const cleanFileName = `rx_${Date.now()}_${Math.random().toString(36).slice(2, 8)}${ext}`;
+    const s3Key = `prescriptions/${cleanFileName}`;
+
+    let finalUrl = null;
+
+    try {
+      const s3Res = await uploadToS3({
+        key: s3Key,
+        body: req.file.buffer,
+        contentType: req.file.mimetype || 'image/jpeg',
+        isPrivate: false
+      });
+      finalUrl = s3Res?.url;
+    } catch (s3Err) {
+      console.warn('[Orders Rx Upload] S3 upload error, falling back to local storage:', s3Err.message);
+    }
+
+    // Local fallback if S3 isn't configured in development
+    if (!finalUrl || finalUrl.includes('mock-s3.local')) {
+      const localDir = path.join(__dirname, '../public/uploads/prescriptions');
+      if (!fs.existsSync(localDir)) {
+        fs.mkdirSync(localDir, { recursive: true });
+      }
+      const localFilePath = path.join(localDir, cleanFileName);
+      fs.writeFileSync(localFilePath, req.file.buffer);
+      finalUrl = `/uploads/prescriptions/${cleanFileName}`;
+    }
+
+    res.json({
+      success: true,
+      url: finalUrl,
+      fileName: req.file.originalname,
+      size: req.file.size,
+      mimeType: req.file.mimetype
+    });
+  } catch (err) {
+    console.error('Prescription upload route error:', err);
+    res.status(500).json({ error: err.message || 'Prescription upload failed' });
+  }
+});
 
 function calculateHaversineDistanceKm(lat1, lon1, lat2, lon2) {
   if (!lat1 || !lon1 || !lat2 || !lon2) return 3.5;
@@ -774,7 +835,21 @@ router.post('/', async (req, res) => {
           deliveryPincode,
           deliveryLat: orderLat,
           deliveryLng: orderLng,
-          notes: scheduledSlotInfo || req.body.notes || null,
+          notes: (() => {
+            const notesArr = [];
+            if (scheduledSlotInfo) notesArr.push(scheduledSlotInfo);
+            if (req.body.notes) notesArr.push(req.body.notes);
+            if (req.body.prescriptionUrl) {
+              const pDetails = [
+                `Rx Prescription: ${req.body.prescriptionUrl}`,
+                req.body.prescriptionPatient ? `Patient: ${req.body.prescriptionPatient}` : null,
+                req.body.prescriptionAge ? `Age: ${req.body.prescriptionAge}` : null,
+                req.body.prescriptionNotes ? `Rx Note: ${req.body.prescriptionNotes}` : null
+              ].filter(Boolean).join(' | ');
+              notesArr.push(`[${pDetails}]`);
+            }
+            return notesArr.join(' | ') || null;
+          })(),
           items: {
             create: groupItems.map((it) => ({
               productId: it.productId,

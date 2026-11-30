@@ -5,6 +5,7 @@ import { useCustomer } from '../context/CustomerContext';
 import { useIsMobile } from '../hooks/useMediaQuery';
 import { Star, ShoppingCart, Zap, ArrowLeft, Heart, Share2, MapPin, ChevronRight, ShieldCheck, Truck, RefreshCcw, Mic, Battery, Bluetooth, Cpu, Smartphone, Calendar, Wrench, CheckCircle2, Bell, Play } from 'lucide-react';
 import { requireCustomerAuth } from '../lib/customerAuth';
+import { TimeSlotWheelPickerModal, type SlotConfirmationData } from '../components/common/TimeSlotWheelPickerModal';
 import { motion } from 'framer-motion';
 import type { Product } from '../data/types';
 
@@ -14,6 +15,7 @@ export const ProductDetailPage: React.FC = () => {
   const isMobile = useIsMobile();
   const { products, loading } = useProducts();
   const [isNotified, setIsNotified] = useState(false);
+  const [isSlotPickerOpen, setIsSlotPickerOpen] = useState(false);
 
   const cartItemCount = (cart || []).reduce((acc, item) => acc + item.quantity, 0);
 
@@ -54,12 +56,21 @@ export const ProductDetailPage: React.FC = () => {
 
   const handleAddToCart = () => {
     if (!requireCustomerAuth('add this item to your cart')) return;
-    if (product) addToCart(product);
+    if (!product) return;
+    if (isServices) {
+      setIsSlotPickerOpen(true);
+      return;
+    }
+    addToCart(product);
   };
 
   const handleBuyNow = () => {
     if (!requireCustomerAuth('buy this product')) return;
     if (product) {
+      if (isServices) {
+        setIsSlotPickerOpen(true);
+        return;
+      }
       addToCart(product);
       navigateTo('cart');
     }
@@ -68,18 +79,37 @@ export const ProductDetailPage: React.FC = () => {
   const handleBookNow = () => {
     if (!requireCustomerAuth('book this service')) return;
     if (product) {
-      const bookingDetails = {
-        ...product,
-        deliveryTime: 'Tomorrow at 10:00 AM',
-        specs: {
-          ...product.specs,
-          'Scheduled Slot': 'Tomorrow, 10:00 AM',
-          'Technician': 'Certified Professional Assigned'
-        }
-      };
-      addToCart(bookingDetails);
-      navigateTo('cart');
+      setIsSlotPickerOpen(true);
     }
+  };
+
+  const handleConfirmSlotBooking = (slotData: SlotConfirmationData) => {
+    if (!product) return;
+    const isInstant = slotData.mode === 'instant';
+    const dateStr = isInstant ? 'Today' : (slotData.date || 'Tomorrow');
+    const timeStr = isInstant ? 'Instant Match (15–30 Min ETA)' : (slotData.time || '10:00 AM');
+    const formattedSlot = isInstant
+      ? '⚡ Instant Match (15–30 Min ETA)'
+      : `${dateStr} at ${timeStr}`;
+
+    const bookingDetails: Product = {
+      ...product,
+      deliveryTime: formattedSlot,
+      specs: {
+        ...product.specs,
+        'Scheduled Slot': formattedSlot,
+        'Booking Mode': isInstant ? 'instant' : 'scheduled',
+        'Address Details': slotData.addressDetails || '',
+        'Customer Phone': slotData.contactPhone || '',
+        'Customer WhatsApp': slotData.whatsappPhone || '',
+        'Special Notes': slotData.notes || '',
+        'Service Vertical': product.subVertical === 'vehicle_service' ? 'Vehicle Services' : 'Home Services',
+        'Technician': 'Certified Professional Assigned',
+      },
+    };
+    addToCart(bookingDetails);
+    setIsSlotPickerOpen(false);
+    navigateTo('cart');
   };
 
   const handleNotifyMe = async () => {
@@ -978,5 +1008,23 @@ export const ProductDetailPage: React.FC = () => {
     );
   };
 
-  return isMobile ? renderMobile() : renderDesktop();
+  return (
+    <>
+      {isMobile ? renderMobile() : renderDesktop()}
+      <TimeSlotWheelPickerModal
+        isOpen={isSlotPickerOpen}
+        onClose={() => setIsSlotPickerOpen(false)}
+        serviceTitle={product?.title || ''}
+        price={product?.price || 0}
+        supportedBookingModes={
+          product?.tags?.includes('instant_only')
+            ? 'instant'
+            : product?.tags?.includes('scheduled_only')
+            ? 'scheduled'
+            : 'both'
+        }
+        onConfirm={handleConfirmSlotBooking}
+      />
+    </>
+  );
 };

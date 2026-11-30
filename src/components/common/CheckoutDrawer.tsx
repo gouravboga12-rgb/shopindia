@@ -4,7 +4,8 @@ import { useCustomer } from '../../context/CustomerContext';
 import { useApp } from '../../context/AppContext';
 import { api } from '../../lib/api';
 import { getBrowserCoordinates, reverseGeocodeMapbox } from '../../lib/mapbox';
-import { X, ChevronRight, ShieldCheck, Loader2, MapPin, CheckCircle2 } from 'lucide-react';
+import { X, ChevronRight, ShieldCheck, Loader2, MapPin, CheckCircle2, FileText, Wrench } from 'lucide-react';
+import { PrescriptionUploadModal } from './PrescriptionUploadModal';
 
 interface CheckoutDrawerProps {
   isOpen: boolean;
@@ -18,7 +19,7 @@ interface CheckoutDrawerProps {
 
 export const CheckoutDrawer: React.FC<CheckoutDrawerProps> = ({ isOpen, onClose, subtotal, discount, delivery, platformFee = 0, total }) => {
   const { addresses, addAddress, profile } = useCustomer();
-  const { cart, placeOrder, currentVertical, setLocation } = useApp();
+  const { cart, placeOrder, updateCartItemProduct, currentVertical, setLocation } = useApp();
 
   const isShopVertical = currentVertical === 'shop' || cart.some(item => ((item.product as any)?.category?.vertical || (item.product as any)?.vertical || '').toLowerCase() === 'shop');
 
@@ -28,6 +29,7 @@ export const CheckoutDrawer: React.FC<CheckoutDrawerProps> = ({ isOpen, onClose,
   const [isLocating, setIsLocating] = useState(false);
   const [locationFeedback, setLocationFeedback] = useState<string | null>(null);
   const [detectedCoords, setDetectedCoords] = useState<{ latitude: number; longitude: number } | null>(null);
+  const [prescriptionModalProduct, setPrescriptionModalProduct] = useState<any>(null);
 
   // Inline forms state
   const [isAddingAddress, setIsAddingAddress] = useState(false);
@@ -101,6 +103,25 @@ export const CheckoutDrawer: React.FC<CheckoutDrawerProps> = ({ isOpen, onClose,
       specialProblemNote ? `Note: ${specialProblemNote}` : null
     ].filter(Boolean).join(' | ');
 
+    // Preserve Pharmacy Doctor Prescription details
+    const rxItem = cart.find(
+      item => item.product.specs?.['Prescription URL'] || item.product.requiresPrescription || (item.product as any)?.prescriptionOptional
+    );
+    const rxPrescriptionUrl = rxItem?.product.specs?.['Prescription URL'] || null;
+    const rxPatientName = rxItem?.product.specs?.['Patient Name'] || null;
+    const rxPatientAge = rxItem?.product.specs?.['Patient Age'] || null;
+    const rxNote = rxItem?.product.specs?.['Doctor Note'] || null;
+
+    // Validate mandatory doctor prescription
+    const mandatoryMissingRx = cart.find(
+      item => item.product.requiresPrescription && !item.product.specs?.['Prescription URL']
+    );
+    if (mandatoryMissingRx) {
+      setIsSubmitting(false);
+      setPrescriptionModalProduct(mandatoryMissingRx.product);
+      return;
+    }
+
     const payload = {
       addressId: selectedAddress,
       paymentMethodId: selectedPayment,
@@ -115,6 +136,10 @@ export const CheckoutDrawer: React.FC<CheckoutDrawerProps> = ({ isOpen, onClose,
       total,
       notes: combinedNotes || scheduledSlotInfo || undefined,
       bookingMode: bookingMode || undefined,
+      prescriptionUrl: rxPrescriptionUrl || undefined,
+      prescriptionPatient: rxPatientName || undefined,
+      prescriptionAge: rxPatientAge || undefined,
+      prescriptionNotes: rxNote || undefined,
       latitude: selectedAddrObj?.latitude || detectedCoords?.latitude,
       longitude: selectedAddrObj?.longitude || detectedCoords?.longitude,
     };
@@ -231,7 +256,104 @@ export const CheckoutDrawer: React.FC<CheckoutDrawerProps> = ({ isOpen, onClose,
             </div>
 
             {/* Content */}
-            <div className="flex-1 overflow-y-auto p-5 space-y-6">
+            <div className="flex-1 overflow-y-auto p-5 space-y-5">
+
+              {/* Service Timing Banner */}
+              {(() => {
+                const sItem = cart.find(i => i.product.vertical === 'services' || (i.product as any).type === 'hvac_service' || i.product.specs?.['Scheduled Slot'] || i.product.deliveryTime);
+                if (!sItem) return null;
+                const slot = sItem.product.deliveryTime || sItem.product.specs?.['Scheduled Slot'] || '⚡ Instant Match (15–30 Min ETA)';
+                const isInstant = sItem.product.specs?.['Booking Mode'] === 'instant' || slot.includes('Instant');
+
+                return (
+                  <div className="p-3.5 bg-gradient-to-r from-teal-50 to-emerald-50 border border-teal-200/90 rounded-2xl shadow-xs space-y-1">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-black uppercase tracking-wider text-teal-800 flex items-center gap-1.5">
+                        <Wrench size={12} className="text-teal-600" />
+                        <span>Glacons Service Timing</span>
+                      </span>
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wide bg-teal-600 text-white">
+                        {isInstant ? '⚡ Instant' : '📅 Scheduled'}
+                      </span>
+                    </div>
+                    <p className="text-xs font-bold text-slate-800 line-clamp-1">{sItem.product.title}</p>
+                    <p className="text-[11.5px] font-bold text-teal-900">{slot}</p>
+                  </div>
+                );
+              })()}
+
+              {/* Pharmacy Doctor Prescription (Rx) Banner */}
+              {(() => {
+                const pharmacyItem = cart.find(i => 
+                  i.product.requiresPrescription || 
+                  (i.product as any).prescriptionOptional ||
+                  i.product.specs?.['Prescription URL'] ||
+                  ((i.product as any).category?.name || '').toLowerCase().includes('pharmacy')
+                );
+                if (!pharmacyItem) return null;
+
+                const hasRx = Boolean(pharmacyItem.product.specs?.['Prescription URL']);
+                const fileName = pharmacyItem.product.specs?.['Prescription File'];
+                const patient = pharmacyItem.product.specs?.['Patient Name'];
+                const isRequired = pharmacyItem.product.requiresPrescription;
+
+                return (
+                  <div className={`p-3.5 rounded-2xl border shadow-xs space-y-2 ${
+                    hasRx 
+                      ? 'bg-emerald-50/80 border-emerald-200' 
+                      : isRequired 
+                      ? 'bg-red-50 border-red-200' 
+                      : 'bg-amber-50 border-amber-200'
+                  }`}>
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-black uppercase tracking-wider flex items-center gap-1.5 text-slate-800">
+                        <FileText size={12} className={hasRx ? 'text-emerald-600' : isRequired ? 'text-red-600' : 'text-amber-600'} />
+                        <span>Doctor's Prescription (Rx)</span>
+                      </span>
+                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wide ${
+                        hasRx 
+                          ? 'bg-emerald-600 text-white' 
+                          : isRequired 
+                          ? 'bg-red-600 text-white animate-pulse' 
+                          : 'bg-amber-100 text-amber-800'
+                      }`}>
+                        {hasRx ? '✓ Attached' : isRequired ? 'Mandatory' : 'Optional'}
+                      </span>
+                    </div>
+
+                    {hasRx ? (
+                      <div className="text-xs text-emerald-900 flex items-center justify-between">
+                        <div>
+                          <p className="font-bold text-emerald-800 line-clamp-1">✓ {fileName || 'Prescription Document'}</p>
+                          {patient && <p className="text-[11px] text-emerald-700">Patient: {patient}</p>}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setPrescriptionModalProduct(pharmacyItem.product)}
+                          className="px-2.5 py-1 text-[11px] font-bold rounded-lg bg-emerald-600 text-white cursor-pointer hover:bg-emerald-700 shadow-xs"
+                        >
+                          Change
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="flex items-center justify-between">
+                        <p className="text-xs font-semibold text-slate-700">
+                          {isRequired ? 'Upload prescription to proceed with order' : 'Attach doctor prescription if available'}
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => setPrescriptionModalProduct(pharmacyItem.product)}
+                          className={`px-3 py-1.5 text-xs font-black rounded-xl text-white cursor-pointer shadow-xs ${
+                            isRequired ? 'bg-red-600 hover:bg-red-700' : 'bg-emerald-600 hover:bg-emerald-700'
+                          }`}
+                        >
+                          Upload Rx
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
 
               {/* Delivery Address */}
               <div className="space-y-3">
@@ -516,6 +638,30 @@ export const CheckoutDrawer: React.FC<CheckoutDrawerProps> = ({ isOpen, onClose,
             </div>
           </motion.div>
         </>
+      )}
+      {prescriptionModalProduct && (
+        <PrescriptionUploadModal
+          isOpen={!!prescriptionModalProduct}
+          onClose={() => setPrescriptionModalProduct(null)}
+          productName={prescriptionModalProduct?.title}
+          isRequired={prescriptionModalProduct?.requiresPrescription}
+          onUploadSuccess={(data) => {
+            const updatedProduct = {
+              ...prescriptionModalProduct,
+              specs: {
+                ...prescriptionModalProduct.specs,
+                'Prescription URL': data.prescriptionUrl,
+                'Prescription File': data.fileName,
+                'Patient Name': data.patientName,
+                'Patient Age': data.patientAge || '',
+                'Doctor Note': data.notes || '',
+              },
+            };
+            updateCartItemProduct(updatedProduct);
+            setPrescriptionModalProduct(null);
+          }}
+          onSkip={() => setPrescriptionModalProduct(null)}
+        />
       )}
     </AnimatePresence>
   );

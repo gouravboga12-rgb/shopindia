@@ -81,6 +81,7 @@ interface AppContextType {
   setLocation: (loc: string, coords?: { lat?: number | null; lng?: number | null; city?: string; pincode?: string }) => void;
   cart: OrderItem[];
   addToCart: (product: Product) => void;
+  updateCartItemProduct: (product: Product) => void;
   removeFromCart: (productId: string) => void;
   updateQuantity: (productId: string, quantity: number) => void;
   clearCart: () => void;
@@ -503,6 +504,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
   };
 
+  const updateCartItemProduct = (product: Product) => {
+    setCart(prevCart =>
+      prevCart.map(item =>
+        item.product.id === product.id ? { ...item, product } : item
+      )
+    );
+  };
+
   const removeFromCart = (productId: string) => {
     setCart(prevCart => prevCart.filter(item => item.product.id !== productId));
   };
@@ -620,6 +629,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setLocation,
         cart,
         addToCart,
+        updateCartItemProduct,
         removeFromCart,
         updateQuantity,
         clearCart,

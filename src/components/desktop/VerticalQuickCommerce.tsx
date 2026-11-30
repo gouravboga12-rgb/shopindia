@@ -113,7 +113,7 @@ export const VerticalQuickCommerce: React.FC = () => {
       return;
     }
     if (!requireCustomerAuth('add quick commerce items to your cart')) return;
-    if (activeSubVertical === 'pharmacy' && product.requiresPrescription) {
+    if (activeSubVertical === 'pharmacy' && (product.requiresPrescription || (product as any).prescriptionOptional)) {
       setSelectedRxProduct(product);
       setRxModalOpen(true);
     } else {
@@ -587,7 +587,24 @@ export const VerticalQuickCommerce: React.FC = () => {
         isOpen={rxModalOpen}
         onClose={() => setRxModalOpen(false)}
         productName={selectedRxProduct?.title}
-        onUploadSuccess={() => {
+        isRequired={selectedRxProduct?.requiresPrescription}
+        onUploadSuccess={(data) => {
+          if (selectedRxProduct) {
+            const rxProduct: Product = {
+              ...selectedRxProduct,
+              specs: {
+                ...selectedRxProduct.specs,
+                'Prescription URL': data.prescriptionUrl,
+                'Prescription File': data.fileName,
+                'Patient Name': data.patientName,
+                'Patient Age': data.patientAge || '',
+                'Doctor Note': data.notes || '',
+              },
+            };
+            addToCart(rxProduct);
+          }
+        }}
+        onSkip={() => {
           if (selectedRxProduct) {
             addToCart(selectedRxProduct);
           }
