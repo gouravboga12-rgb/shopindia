@@ -8,7 +8,9 @@ export interface InvoiceOrderData {
   subtotal?: number;
   discount?: number;
   deliveryFee?: number;
+  shippingFee?: number;
   platformFee?: number;
+  courierName?: string;
   total: number;
   items?: Array<{
     name?: string;
@@ -107,12 +109,14 @@ export function generateAndPrintInvoice(order: InvoiceOrderData) {
   const grandTotal = Number(order.total) || itemsTotal;
   const rawDiff = Math.max(0, grandTotal - itemsTotal);
 
-  // Explicit breakdown of Delivery Fee and Platform Fee
-  let deliveryFee = typeof order.deliveryFee === 'number' ? order.deliveryFee : 0;
+  // Explicit breakdown of Delivery/Shipping Fee and Platform Fee (using saved order snapshot first)
+  let deliveryFee = typeof order.shippingFee === 'number'
+    ? order.shippingFee
+    : (typeof order.deliveryFee === 'number' ? order.deliveryFee : 0);
   let platformFee = typeof order.platformFee === 'number' ? order.platformFee : 0;
   const discount = typeof order.discount === 'number' ? order.discount : 0;
 
-  // If fees weren't explicitly passed, deduce them accurately from the difference
+  // If fees weren't explicitly saved (legacy orders), deduce them from the difference
   if (deliveryFee === 0 && platformFee === 0 && rawDiff > 0) {
     if (isQuick) {
       platformFee = rawDiff >= 6 ? 6 : Math.min(rawDiff, 5);
@@ -162,13 +166,13 @@ export function generateAndPrintInvoice(order: InvoiceOrderData) {
     ? 'Platform Booking & Safety Fee' 
     : isQuick 
     ? 'Platform Convenience Fee' 
-    : 'Platform Handling Fee';
+    : 'Platform Charge';
 
   const deliveryFeeLabel = isService 
     ? 'Technician Visiting & Inspection Fee' 
     : isQuick 
     ? 'Express 10-Min Delivery Fee' 
-    : 'Standard Courier Shipping Charges';
+    : `Shipping Charge (Shiprocket${order.courierName ? ` — ${order.courierName}` : ''})`;
 
   const html = `<!DOCTYPE html>
 <html lang="en">

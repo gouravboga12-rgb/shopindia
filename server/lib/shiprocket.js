@@ -1,98 +1,429 @@
+'use strict';
 /**
- * Shiprocket 3PL Logistics API Client
+ * Shiprocket 3PL Logistics API Client (Shop India Traditional E-Commerce)
  * Supports Master Platform Credentials with vendor-specific pickup locations,
- * auto-authentication, token caching, label generation, and live AWB tracking.
+ * live Courier Serviceability & Rate Calculation, parcel consolidation,
+ * 4-step AWB/Pickup/Label booking, cancellation, and live tracking.
  */
+
+const prisma = require('./prisma');
+
+const SHIPROCKET_BASE_URL = 'https://apiv2.shiprocket.in/v1/external';
+const RATE_CACHE_TTL_MS = 15 * 60 * 1000; // 15 minutes
+const API_TIMEOUT_MS = 5000;
 
 let cachedToken = null;
 let tokenExpiresAt = null;
+const _rateCache = new Map();
 
-const SHIPROCKET_EMAIL = process.env.SHIPROCKET_EMAIL || 'logistics@shopindia.com';
-const SHIPROCKET_PASSWORD = process.env.SHIPROCKET_PASSWORD || 'ShopIndiaShip@2026';
-const SHIPROCKET_BASE_URL = 'https://apiv2.shiprocket.in/v1/external';
+function isLiveConfigured() {
+  const email = (process.env.SHIPROCKET_EMAIL || '').trim();
+  const pass = (process.env.SHIPROCKET_PASSWORD || '').trim();
+  const mockFlag = String(process.env.SHIPROCKET_MOCK || '').toLowerCase() === 'true';
+  return Boolean(email && pass && !mockFlag);
+}
+
+function getShiprocketStatus() {
+  const live = isLiveConfigured();
+  return {
+    liveConfigured: live,
+    mode: live ? 'live' : 'sandbox_estimator',
+    courierSelection: (process.env.SHIPROCKET_COURIER_MODE || 'recommended').toLowerCase(),
+  };
+}
+
+function isValidIndianPincode(pin) {
+  if (!pin) return false;
+  const cleaned = String(pin).trim();
+  if (cleaned === '999999' || cleaned === '000000') return false;
+  return /^[1-9]\d{5}$/.test(cleaned);
+}
+
+async function fetchWithTimeout(url, options = {}, timeoutMs = API_TIMEOUT_MS) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...options, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 /**
  * Obtain / refresh Shiprocket JWT auth token
  */
-async function getShiprocketToken() {
-  if (cachedToken && tokenExpiresAt && Date.now() < tokenExpiresAt) {
+async function getShiprocketToken(forceRefresh = false) {
+  if (!isLiveConfigured()) {
+    return 'mock_shiprocket_jwt_token';
+  }
+
+  if (!forceRefresh && cachedToken && tokenExpiresAt && Date.now() < tokenExpiresAt) {
     return cachedToken;
   }
 
   try {
-    const res = await fetch(`${SHIPROCKET_BASE_URL}/auth/login`, {
+    const res = await fetchWithTimeout(`${SHIPROCKET_BASE_URL}/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        email: SHIPROCKET_EMAIL,
-        password: SHIPROCKET_PASSWORD,
+        email: process.env.SHIPROCKET_EMAIL.trim(),
+        password: process.env.SHIPROCKET_PASSWORD.trim(),
       }),
     });
 
     if (!res.ok) {
-      console.warn(`[Shiprocket] Auth failed (${res.status}). Using mock token for simulation.`);
+      console.warn(`[Shiprocket] Auth failed (${res.status}). Falling back to sandbox estimator.`);
       return 'mock_shiprocket_jwt_token';
     }
 
     const data = await res.json();
+    if (!data.token) {
+      return 'mock_shiprocket_jwt_token';
+    }
     cachedToken = data.token;
     // Shiprocket tokens last ~10 days; cache for 9 days
     tokenExpiresAt = Date.now() + 9 * 24 * 60 * 60 * 1000;
     return cachedToken;
   } catch (err) {
-    console.warn('[Shiprocket] Auth request failed:', err.message, '- Falling back to mock token.');
+    console.warn('[Shiprocket] Auth request failed:', err.message, '- Falling back to sandbox estimator.');
     return 'mock_shiprocket_jwt_token';
   }
 }
 
 /**
- * Register a vendor store as a Pickup Location in Shiprocket
+ * Consolidate multiple items/quantities from the SAME vendor into one Shiprocket parcel
  */
-async function registerPickupLocation(vendor) {
-  const token = await getShiprocketToken();
-  if (token === 'mock_shiprocket_jwt_token') {
-    return { success: true, pickup_location: vendor.businessName || 'Store_Default' };
+function computeParcelDimensions(items = []) {
+  if (!Array.isArray(items) || items.length === 0) {
+    return {
+      totalWeightGrams: 500,
+      weightKg: 0.5,
+      lengthCm: 15,
+      breadthCm: 15,
+      heightCm: 10,
+      volumetricWeightKg: 0.45,
+      chargeableWeightKg: 0.5,
+      dimensionsLabel: '15x15x10 cm',
+    };
   }
 
+  let totalWeightGrams = 0;
+  let maxLength = 10;
+  let maxBreadth = 10;
+  let stackedHeight = 0;
+  let totalVolumeCm3 = 0;
+
+  for (const it of items) {
+    const prod = it.product || it;
+    const qty = Math.max(1, Number(it.quantity) || 1);
+    const wGrams = Number(prod.weightGrams) > 0 ? Number(prod.weightGrams) : 500;
+    const l = Number(prod.lengthCm) > 0 ? Number(prod.lengthCm) : 15;
+    const b = Number(prod.breadthCm) > 0 ? Number(prod.breadthCm) : 15;
+    const h = Number(prod.heightCm) > 0 ? Number(prod.heightCm) : 10;
+
+    totalWeightGrams += wGrams * qty;
+    if (l > maxLength) maxLength = l;
+    if (b > maxBreadth) maxBreadth = b;
+    stackedHeight += h * qty;
+    totalVolumeCm3 += l * b * h * qty;
+  }
+
+  let finalLength = Math.ceil(maxLength);
+  let finalBreadth = Math.ceil(maxBreadth);
+  let finalHeight = Math.max(5, Math.ceil(stackedHeight));
+
+  // If stacked height exceeds 60 cm (e.g., high quantity), pack into a volume-preserving wider box
+  if (finalHeight > 60) {
+    const area = finalLength * finalBreadth;
+    const idealSide = Math.ceil(Math.cbrt(totalVolumeCm3));
+    if (area < idealSide * idealSide) {
+      finalLength = Math.max(finalLength, idealSide);
+      finalBreadth = Math.max(finalBreadth, idealSide);
+    }
+    finalHeight = Math.max(5, Math.ceil(totalVolumeCm3 / (finalLength * finalBreadth)));
+  }
+
+  const weightKg = Math.max(0.1, Number((totalWeightGrams / 1000).toFixed(3)));
+  const volumetricWeightKg = Number(((finalLength * finalBreadth * finalHeight) / 5000).toFixed(3));
+  const chargeableWeightKg = Number(Math.max(weightKg, volumetricWeightKg).toFixed(3));
+
+  return {
+    totalWeightGrams: Math.round(totalWeightGrams),
+    weightKg,
+    lengthCm: finalLength,
+    breadthCm: finalBreadth,
+    heightCm: finalHeight,
+    volumetricWeightKg,
+    chargeableWeightKg,
+    dimensionsLabel: `${finalLength}x${finalBreadth}x${finalHeight} cm`,
+  };
+}
+
+function buildSandboxRate({ pickupPincode, deliveryPincode, chargeableWeightKg }) {
+  const slabCount = Math.max(1, Math.ceil(chargeableWeightKg / 0.5));
+  const extraSlabs = slabCount - 1;
+
+  let baseRate = 92;
+  let perSlab = 38;
+  let estDays = '4-5';
+  let minDays = 4;
+  let courierName = 'Delhivery National (Est.)';
+  let isSurface = true;
+
+  if (pickupPincode.slice(0, 3) === deliveryPincode.slice(0, 3)) {
+    baseRate = 42;
+    perSlab = 18;
+    estDays = '1';
+    minDays = 1;
+    courierName = 'Delhivery Express (Est.)';
+    isSurface = false;
+  } else if (pickupPincode.slice(0, 2) === deliveryPincode.slice(0, 2)) {
+    baseRate = 58;
+    perSlab = 24;
+    estDays = '2-3';
+    minDays = 2;
+    courierName = 'BlueDart Surface (Est.)';
+  } else if (pickupPincode.slice(0, 1) === deliveryPincode.slice(0, 1)) {
+    baseRate = 74;
+    perSlab = 30;
+    estDays = '3-4';
+    minDays = 3;
+    courierName = 'Xpressbees Air (Est.)';
+    isSurface = false;
+  }
+
+  const rate = Math.ceil(baseRate + extraSlabs * perSlab);
+  const etdDate = new Date(Date.now() + minDays * 24 * 60 * 60 * 1000);
+  const etd = etdDate.toLocaleDateString('en-IN', { month: 'short', day: '2-digit', year: 'numeric' });
+
+  return {
+    serviceable: true,
+    rate,
+    courierCompanyId: null,
+    courierName,
+    estimatedDeliveryDays: estDays,
+    etd,
+    chargeableWeightKg,
+    isSurface,
+    isEstimated: true,
+  };
+}
+
+/**
+ * Query Shiprocket Courier Serviceability & Rate Calculation
+ */
+async function getShiprocketRates({
+  pickupPincode,
+  deliveryPincode,
+  weightKg = 0.5,
+  lengthCm = 15,
+  breadthCm = 15,
+  heightCm = 10,
+  declaredValue = 500,
+  cod = 0,
+} = {}) {
+  const pickupPin = String(pickupPincode || '').trim();
+  const deliveryPin = String(deliveryPincode || '').trim();
+
+  if (!isValidIndianPincode(pickupPin)) {
+    return {
+      serviceable: false,
+      reason: 'Vendor store pickup pincode is missing or invalid.',
+      chargeableWeightKg: weightKg,
+    };
+  }
+  if (!isValidIndianPincode(deliveryPin)) {
+    return {
+      serviceable: false,
+      reason: `Delivery pincode "${deliveryPin || 'N/A'}" is invalid or unserviceable.`,
+      chargeableWeightKg: weightKg,
+    };
+  }
+
+  const deadWeightKg = Math.max(0.1, Number(weightKg) || 0.5);
+  const l = Math.max(1, Math.ceil(Number(lengthCm) || 15));
+  const b = Math.max(1, Math.ceil(Number(breadthCm) || 15));
+  const h = Math.max(1, Math.ceil(Number(heightCm) || 10));
+  const volWeightKg = Number(((l * b * h) / 5000).toFixed(3));
+  const chargeableWeightKg = Number(Math.max(deadWeightKg, volWeightKg).toFixed(3));
+
+  const cacheSlab = Math.ceil(chargeableWeightKg * 2) / 2;
+  const cacheKey = `${pickupPin}_${deliveryPin}_${cacheSlab}_cod${cod ? 1 : 0}_${isLiveConfigured() ? 'live' : 'sim'}`;
+  const cached = _rateCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    return { ...cached.data, chargeableWeightKg };
+  }
+
+  if (!isLiveConfigured()) {
+    const simResult = buildSandboxRate({
+      pickupPincode: pickupPin,
+      deliveryPincode: deliveryPin,
+      chargeableWeightKg,
+    });
+    _rateCache.set(cacheKey, { data: simResult, expiresAt: Date.now() + RATE_CACHE_TTL_MS });
+    return simResult;
+  }
+
+  const executeLiveQuery = async (forceRefresh = false) => {
+    const token = await getShiprocketToken(forceRefresh);
+    if (token === 'mock_shiprocket_jwt_token') {
+      return null;
+    }
+
+    const qs = new URLSearchParams({
+      pickup_postcode: pickupPin,
+      delivery_postcode: deliveryPin,
+      cod: String(cod ? 1 : 0),
+      weight: String(deadWeightKg),
+      length: String(l),
+      breadth: String(b),
+      height: String(h),
+      declared_value: String(Math.max(1, Math.round(Number(declaredValue) || 500))),
+    });
+
+    const res = await fetchWithTimeout(`${SHIPROCKET_BASE_URL}/courier/serviceability/?${qs.toString()}`, {
+      method: 'GET',
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+    });
+    return res;
+  };
+
   try {
-    const res = await fetch(`${SHIPROCKET_BASE_URL}/settings/company/addpickup`, {
+    let res = await executeLiveQuery(false);
+    if (res && res.status === 401) {
+      res = await executeLiveQuery(true);
+    }
+
+    if (!res) {
+      const simResult = buildSandboxRate({ pickupPincode: pickupPin, deliveryPincode: deliveryPin, chargeableWeightKg });
+      return simResult;
+    }
+
+    if (!res.ok) {
+      const errText = await res.text().catch(() => '');
+      console.warn(`[Shiprocket] Serviceability HTTP ${res.status}:`, errText);
+      const simResult = buildSandboxRate({ pickupPincode: pickupPin, deliveryPincode: deliveryPin, chargeableWeightKg });
+      return { ...simResult, fallbackWarning: true };
+    }
+
+    const json = await res.json();
+    const companies = json?.data?.available_courier_companies || [];
+    if (!Array.isArray(companies) || companies.length === 0) {
+      return {
+        serviceable: false,
+        reason: `No Shiprocket courier partner services ${pickupPin} → ${deliveryPin}.`,
+        chargeableWeightKg,
+        isEstimated: false,
+      };
+    }
+
+    const mode = (process.env.SHIPROCKET_COURIER_MODE || 'recommended').toLowerCase();
+    const recId = json?.data?.recommended_courier_company_id;
+
+    let chosen = null;
+    if (mode !== 'cheapest' && recId) {
+      chosen = companies.find((c) => Number(c.courier_company_id) === Number(recId));
+    }
+    if (!chosen) {
+      const sorted = [...companies].sort((a, b) => Number(a.rate || a.freight_charge || 99999) - Number(b.rate || b.freight_charge || 99999));
+      chosen = sorted[0];
+    }
+
+    const result = {
+      serviceable: true,
+      rate: Math.ceil(Number(chosen.rate || chosen.freight_charge || 0)),
+      courierCompanyId: chosen.courier_company_id ? Number(chosen.courier_company_id) : null,
+      courierName: chosen.courier_name || 'Shiprocket Courier',
+      estimatedDeliveryDays: String(chosen.estimated_delivery_days || '3-4'),
+      etd: chosen.etd || null,
+      chargeableWeightKg: Number(chosen.chargeable_weight || chargeableWeightKg),
+      isSurface: Boolean(chosen.is_surface),
+      isEstimated: false,
+    };
+
+    _rateCache.set(cacheKey, { data: result, expiresAt: Date.now() + RATE_CACHE_TTL_MS });
+    return result;
+  } catch (err) {
+    console.warn('[Shiprocket] Serviceability request error:', err.message);
+    const simResult = buildSandboxRate({ pickupPincode: pickupPin, deliveryPincode: deliveryPin, chargeableWeightKg });
+    return { ...simResult, fallbackWarning: true };
+  }
+}
+
+/**
+ * Build deterministic 36-char sanitized pickup nickname and sync to Shiprocket
+ */
+async function ensureVendorPickupLocation(vendor) {
+  if (!vendor || !vendor.id) return 'Store_Default';
+  const cleanId = vendor.id.replace(/[^a-zA-Z0-9]/g, '').slice(0, 8).toUpperCase();
+  const nickname = (vendor.shiprocketPickupLocation || `SI_VND_${cleanId}`).slice(0, 36);
+
+  if (!isLiveConfigured() || vendor.shiprocketPickupSynced) {
+    return nickname;
+  }
+
+  const token = await getShiprocketToken();
+  if (token === 'mock_shiprocket_jwt_token') {
+    return nickname;
+  }
+
+  const cleanPhone = String(vendor.phone || '9999999999').replace(/\D/g, '').slice(-10).padStart(10, '9');
+  const cleanAddr = String(vendor.street || vendor.businessName || 'Store Address').trim().slice(0, 80);
+
+  try {
+    const res = await fetchWithTimeout(`${SHIPROCKET_BASE_URL}/settings/company/addpickup`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${token}`,
       },
       body: JSON.stringify({
-        pickup_location: vendor.businessName || `Vendor_${vendor.id.slice(0, 8)}`,
-        name: vendor.contactName || vendor.businessName,
-        email: vendor.email,
-        phone: vendor.phone || '9999999999',
-        address: vendor.street || 'Store Address',
+        pickup_location: nickname,
+        name: (vendor.contactName || vendor.businessName || 'Merchant').slice(0, 50),
+        email: vendor.email || 'vendor@shopindia.in',
+        phone: cleanPhone,
+        address: cleanAddr,
         city: vendor.city || 'Hyderabad',
         state: vendor.state || 'Telangana',
         country: 'India',
-        pin_code: vendor.pincode || '500001',
+        pin_code: String(vendor.pincode || '500001').trim(),
       }),
     });
 
-    const data = await res.json();
-    return data;
+    const data = await res.json().catch(() => ({}));
+    if (res.ok || String(data.message || '').toLowerCase().includes('already')) {
+      await prisma.vendor.update({
+        where: { id: vendor.id },
+        data: {
+          shiprocketPickupLocation: nickname,
+          shiprocketPickupSynced: true,
+        },
+      }).catch(() => {});
+    }
+    return nickname;
   } catch (err) {
-    console.error('[Shiprocket] Register pickup location failed:', err);
-    return { success: false, error: err.message };
+    console.warn('[Shiprocket] ensureVendorPickupLocation error:', err.message);
+    return nickname;
   }
 }
 
+async function registerPickupLocation(vendor) {
+  const nickname = await ensureVendorPickupLocation(vendor);
+  return { success: true, pickup_location: nickname };
+}
+
 /**
- * Create a Quick/Normal shipment on Shiprocket and generate AWB
+ * Create a 3PL shipment on Shiprocket (Ad-hoc Order -> Assign AWB -> Generate Pickup -> Label)
  */
 async function createShiprocketOrder({ order, vendor }) {
   const token = await getShiprocketToken();
+  const parcel = computeParcelDimensions(order.items || []);
 
-  // If in local/dev or using mock credentials, return a simulated successful AWB
-  if (token === 'mock_shiprocket_jwt_token' || process.env.NODE_ENV !== 'production') {
+  if (token === 'mock_shiprocket_jwt_token' || !isLiveConfigured()) {
     const randomAwb = `SR${Math.floor(100000000 + Math.random() * 900000000)}IN`;
-    const couriers = ['Delhivery Surface', 'BlueDart Express', 'Shadowfax 3PL', 'DTDC Premium'];
-    const chosenCourier = couriers[Math.floor(Math.random() * couriers.length)];
+    const chosenCourier = order.courierName || 'Delhivery Express (Est.)';
 
     return {
       success: true,
@@ -104,27 +435,29 @@ async function createShiprocketOrder({ order, vendor }) {
       manifestUrl: `https://apiv2.shiprocket.in/v1/external/manifests/print?order_id=${order.id}`,
       trackingUrl: `https://shiprocket.co/tracking/${randomAwb}`,
       currentStatus: 'AWB_ASSIGNED',
+      parcel,
     };
   }
 
   try {
     const customer = order.customer || {};
-    const deliveryAddress = [order.deliveryLine1, order.deliveryLine2].filter(Boolean).join(', ') || order.shippingAddress?.street || 'Customer Delivery Address';
-    const deliveryCity = order.deliveryCity || order.shippingAddress?.city || 'Hyderabad';
-    const deliveryPincode = order.deliveryPincode || order.shippingAddress?.pincode || '500001';
-    const deliveryState = order.deliveryState || order.shippingAddress?.state || 'Telangana';
-    const customerName = customer.name || order.shippingAddress?.name || 'Customer';
-    const customerPhone = customer.phone || order.shippingAddress?.phone || '9999999999';
-    const customerEmail = customer.email || order.shippingAddress?.email || 'customer@example.com';
-    const pickupLocation = vendor?.businessName || `Store_${vendor?.id?.slice(0, 6) || 'Main'}`;
+    const deliveryAddress = [order.deliveryLine1, order.deliveryLine2].filter(Boolean).join(', ') || 'Customer Delivery Address';
+    const deliveryCity = order.deliveryCity || 'Hyderabad';
+    const deliveryPincode = order.deliveryPincode || '500001';
+    const deliveryState = order.deliveryState || 'Telangana';
+    const customerName = customer.name || 'Customer';
+    const customerPhone = String(customer.phone || '9999999999').replace(/\D/g, '').slice(-10) || '9999999999';
+    const customerEmail = customer.email || 'customer@shopindia.in';
+    const pickupLocation = await ensureVendorPickupLocation(vendor);
 
     const payload = {
       order_id: order.orderNumber,
-      order_date: new Date().toISOString().slice(0, 10),
+      order_date: new Date().toISOString().slice(0, 19).replace('T', ' '),
       pickup_location: pickupLocation,
       billing_customer_name: customerName,
       billing_last_name: '',
-      billing_address: deliveryAddress,
+      billing_address: deliveryAddress.slice(0, 80),
+      billing_address_2: deliveryAddress.length > 80 ? deliveryAddress.slice(80, 160) : '',
       billing_city: deliveryCity,
       billing_pincode: deliveryPincode,
       billing_state: deliveryState,
@@ -134,36 +467,101 @@ async function createShiprocketOrder({ order, vendor }) {
       shipping_is_billing: true,
       order_items: (order.items || []).map((item) => ({
         name: item.name,
-        sku: item.sku || `SKU-${item.id?.slice(0, 6)}`,
+        sku: `SKU-${(item.productId || item.id || 'ITEM').slice(0, 8)}`,
         units: item.quantity,
-        selling_price: item.price,
+        selling_price: item.vendorPrice || item.price,
       })),
-      payment_method: order.paymentMethod === 'cod' ? 'COD' : 'Prepaid',
-      sub_total: order.total,
-      length: 15,
-      breadth: 15,
-      height: 10,
-      weight: 0.5,
+      payment_method: order.paymentMethod === 'cod' || order.paymentMethod === 'COD' ? 'COD' : 'Prepaid',
+      sub_total: order.subtotal || order.total,
+      length: parcel.lengthCm,
+      breadth: parcel.breadthCm,
+      height: parcel.heightCm,
+      weight: parcel.weightKg,
     };
 
-    const res = await fetch(`${SHIPROCKET_BASE_URL}/orders/create/adhoc`, {
+    const createRes = await fetchWithTimeout(`${SHIPROCKET_BASE_URL}/orders/create/adhoc`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${token}`,
       },
       body: JSON.stringify(payload),
-    });
+    }, 10000);
 
-    const data = await res.json();
+    const createData = await createRes.json();
+    if (!createRes.ok || !createData.shipment_id) {
+      throw new Error(createData.message || 'Shiprocket adhoc order creation failed');
+    }
+
+    const shipmentId = createData.shipment_id;
+    const shiprocketOrderId = createData.order_id;
+
+    // Step 2: Assign AWB (preferring courier quoted at checkout)
+    let awbCode = createData.awb_code || null;
+    let courierName = createData.courier_name || order.courierName || 'Shiprocket Courier';
+
+    try {
+      const awbPayload = { shipment_id: shipmentId };
+      if (order.courierCompanyId) {
+        awbPayload.courier_id = order.courierCompanyId;
+      }
+      const awbRes = await fetchWithTimeout(`${SHIPROCKET_BASE_URL}/courier/assign/awb`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(awbPayload),
+      }, 10000);
+      const awbJson = await awbRes.json().catch(() => ({}));
+      const awbDetails = awbJson?.response?.data || {};
+      if (awbDetails.awb_code) awbCode = awbDetails.awb_code;
+      if (awbDetails.courier_name) courierName = awbDetails.courier_name;
+    } catch (awbErr) {
+      console.warn('[Shiprocket] Assign AWB warning:', awbErr.message);
+    }
+
+    // Step 3: Schedule Pickup
+    try {
+      await fetchWithTimeout(`${SHIPROCKET_BASE_URL}/courier/generate/pickup`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ shipment_id: [shipmentId] }),
+      }, 8000);
+    } catch (pickupErr) {
+      console.warn('[Shiprocket] Generate pickup warning:', pickupErr.message);
+    }
+
+    // Step 4: Generate Printable PDF Label URL
+    let labelUrl = null;
+    try {
+      const labelRes = await fetchWithTimeout(`${SHIPROCKET_BASE_URL}/courier/generate/label`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ shipment_id: [shipmentId] }),
+      }, 8000);
+      const labelJson = await labelRes.json().catch(() => ({}));
+      labelUrl = labelJson.label_url || null;
+    } catch (labelErr) {
+      console.warn('[Shiprocket] Generate label warning:', labelErr.message);
+    }
+
     return {
       success: true,
-      shipmentId: data.shipment_id?.toString(),
-      shiprocketOrderId: data.order_id?.toString(),
-      awbCode: data.awb_code || `SR${Date.now().toString().slice(-9)}IN`,
-      courierName: data.courier_name || 'Delhivery',
-      labelUrl: data.label_url,
-      currentStatus: 'ORDER_GENERATED',
+      shipmentId: String(shipmentId),
+      shiprocketOrderId: shiprocketOrderId ? String(shiprocketOrderId) : null,
+      awbCode,
+      courierName,
+      labelUrl,
+      trackingUrl: awbCode ? `https://shiprocket.co/tracking/${awbCode}` : null,
+      currentStatus: awbCode ? 'AWB_ASSIGNED' : 'ORDER_GENERATED',
+      parcel,
     };
   } catch (err) {
     console.error('[Shiprocket] Order creation failed:', err);
@@ -172,25 +570,55 @@ async function createShiprocketOrder({ order, vendor }) {
 }
 
 /**
+ * Cancel Shiprocket order(s) when Shop India order is cancelled before dispatch
+ */
+async function cancelShiprocketOrder(shiprocketOrderIds = []) {
+  if (!isLiveConfigured() || !Array.isArray(shiprocketOrderIds) || shiprocketOrderIds.length === 0) {
+    return { success: true, skipped: true };
+  }
+  const numericIds = shiprocketOrderIds.map((id) => Number(id)).filter((n) => !isNaN(n) && n > 0);
+  if (numericIds.length === 0) return { success: true, skipped: true };
+
+  try {
+    const token = await getShiprocketToken();
+    if (token === 'mock_shiprocket_jwt_token') return { success: true, skipped: true };
+
+    const res = await fetchWithTimeout(`${SHIPROCKET_BASE_URL}/orders/cancel`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ ids: numericIds }),
+    }, 8000);
+    const data = await res.json().catch(() => ({}));
+    return { success: res.ok, data };
+  } catch (err) {
+    console.warn('[Shiprocket] Cancel order warning:', err.message);
+    return { success: false, error: err.message };
+  }
+}
+
+/**
  * Track an AWB tracking code
  */
 async function trackAwb(awbCode) {
   const token = await getShiprocketToken();
-  if (token === 'mock_shiprocket_jwt_token') {
+  if (token === 'mock_shiprocket_jwt_token' || !isLiveConfigured()) {
     return {
       awb: awbCode,
       status: 'IN_TRANSIT',
       activities: [
-        { date: new Date().toISOString(), activity: 'Package Picked Up from Vendor Hub', location: 'Hyderabad' },
+        { date: new Date().toISOString(), activity: 'Package Picked Up from Vendor Hub', location: 'Vendor Origin Hub' },
         { date: new Date(Date.now() - 3600000).toISOString(), activity: 'Manifest Generated', location: 'Vendor Store' },
       ],
     };
   }
 
   try {
-    const res = await fetch(`${SHIPROCKET_BASE_URL}/courier/track/awb/${awbCode}`, {
+    const res = await fetchWithTimeout(`${SHIPROCKET_BASE_URL}/courier/track/awb/${awbCode}`, {
       headers: { Authorization: `Bearer ${token}` },
-    });
+    }, 8000);
     return await res.json();
   } catch (err) {
     console.error('[Shiprocket] Track AWB error:', err);
@@ -199,8 +627,15 @@ async function trackAwb(awbCode) {
 }
 
 module.exports = {
+  isLiveConfigured,
+  getShiprocketStatus,
+  isValidIndianPincode,
   getShiprocketToken,
+  computeParcelDimensions,
+  getShiprocketRates,
+  ensureVendorPickupLocation,
   registerPickupLocation,
   createShiprocketOrder,
+  cancelShiprocketOrder,
   trackAwb,
 };

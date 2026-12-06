@@ -3,7 +3,7 @@ import { api } from '../../lib/api';
 import {
   ShoppingBag, Zap, ShieldCheck, History,
   Save, Plus, Trash2, CheckCircle2, AlertCircle, RefreshCw,
-  Sparkles, Moon, Clock, Calendar
+  Sparkles, Moon, Clock, Calendar, Truck
 } from 'lucide-react';
 
 interface PricingRule {
@@ -174,6 +174,7 @@ export const PricingSettingsPage: React.FC = () => {
   const [savingKey, setSavingKey] = useState<string | null>(null);
   const [toast, setToast] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
   const [liveOperatingStatus, setLiveOperatingStatus] = useState<any>(null);
+  const [shiprocketStatus, setShiprocketStatus] = useState<{ liveConfigured: boolean; mode: string; courierSelection: string } | null>(null);
 
   // Core Data
   const [rules, setRules] = useState<PricingRule[]>([]);
@@ -255,13 +256,15 @@ export const PricingSettingsPage: React.FC = () => {
   const loadData = async () => {
     setLoading(true);
     try {
-      const [rRes, dRes, sRes, catRes, venRes]: any = await Promise.all([
+      const [rRes, dRes, sRes, catRes, venRes, srRes]: any = await Promise.all([
         api.get('/api/admin/pricing/rules').catch(() => ({ rules: [] })),
         api.get('/api/admin/pricing/delivery-rules').catch(() => ({ rules: [] })),
         api.get('/api/admin/pricing/settings').catch(() => ({ settings: {} })),
         api.get('/api/categories').catch(() => ({ categories: [] })),
-        api.get('/api/admin/vendors').catch(() => ({ vendors: [] }))
+        api.get('/api/admin/vendors').catch(() => ({ vendors: [] })),
+        api.get('/api/shiprocket/status').catch(() => null)
       ]);
+      if (srRes) setShiprocketStatus(srRes);
 
       loadOperatingStatus();
 
@@ -646,106 +649,52 @@ export const PricingSettingsPage: React.FC = () => {
             </div>
           </div>
 
-          {/* Card 1: Delivery Charges & Free Threshold Policy */}
-          <div className="bg-white rounded-3xl p-6 md:p-8 border border-gray-100 shadow-sm space-y-6">
-            <div className="flex items-center justify-between border-b border-gray-100 pb-4">
-              <div>
-                <h2 className="text-base font-bold text-gray-900">Standard Customer Shipping Charges</h2>
-                <p className="text-xs text-gray-500">Configure what customers pay for courier shipping across India.</p>
+          {/* Card 1: Live Shiprocket Dynamic Shipping Status (Flat Shipping Fee Controls Removed) */}
+          <div className="bg-white rounded-3xl p-6 md:p-8 border border-gray-100 shadow-sm space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-gray-100 pb-4">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-2xl bg-blue-50 border border-blue-100 text-blue-600 flex items-center justify-center shrink-0">
+                  <Truck className="w-5 h-5" />
+                </div>
+                <div>
+                  <h2 className="text-base font-bold text-gray-900">Shiprocket Live Dynamic Shipping</h2>
+                  <p className="text-xs text-gray-500">
+                    Manual flat shipping fees are disabled for Shop India. Live rates are fetched per vendor store from Shiprocket based on pincode, package weight, and box dimensions.
+                  </p>
+                </div>
               </div>
-              <button
-                onClick={() =>
-                  saveSettingsBundle(
-                    {
-                      shiprocket_base_fee: settings.shiprocket_base_fee,
-                      shiprocket_free_delivery_enabled: settings.shiprocket_free_delivery_enabled,
-                      shiprocket_free_threshold: settings.shiprocket_free_threshold
-                    },
-                    undefined,
-                    'shop_shipping',
-                    'Shop India delivery settings saved successfully!'
-                  )
-                }
-                disabled={savingKey === 'shop_shipping'}
-                className="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold flex items-center gap-2 shadow-sm transition-all disabled:opacity-50"
+              <span
+                className={`px-3 py-1.5 rounded-full text-xs font-extrabold border inline-flex items-center gap-1.5 shrink-0 ${
+                  shiprocketStatus?.liveConfigured
+                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                    : 'bg-amber-50 text-amber-800 border-amber-200'
+                }`}
               >
-                <Save className="w-4 h-4" />
-                <span>{savingKey === 'shop_shipping' ? 'Saving...' : 'Save Shipping Settings'}</span>
-              </button>
+                <span className={`w-2 h-2 rounded-full ${shiprocketStatus?.liveConfigured ? 'bg-emerald-500' : 'bg-amber-500 animate-pulse'}`} />
+                {shiprocketStatus?.liveConfigured
+                  ? 'Live Shiprocket API Connected'
+                  : 'Zone Estimator Active (Awaiting API Keys)'}
+              </span>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              {/* Standard Base Shipping Charge */}
-              <div className="bg-gray-50/60 p-5 rounded-2xl border border-gray-100 space-y-2">
-                <label className="block text-xs font-bold text-gray-700">
-                  Standard Shipping Fee (₹)
-                </label>
-                <p className="text-[11px] text-gray-500">
-                  Charged on customer checkout for standard courier shipping.
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
+              <div className="p-4 rounded-2xl bg-slate-50 border border-slate-100 space-y-1">
+                <div className="font-bold text-slate-800">Multi-Vendor Parcel Splitting</div>
+                <p className="text-[11px] text-slate-500 leading-relaxed">
+                  Items from the same shop combine into 1 parcel. Items from different shops calculate individual courier charges matching split GST invoices.
                 </p>
-                <div className="relative mt-2">
-                  <span className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400 font-bold">₹</span>
-                  <input
-                    type="number"
-                    min="0"
-                    value={settings.shiprocket_base_fee}
-                    onChange={e => setSettings({ ...settings, shiprocket_base_fee: e.target.value })}
-                    className="w-full pl-9 pr-4 py-3 bg-white border border-gray-200 rounded-xl text-base font-bold text-gray-900 focus:ring-2 focus:ring-indigo-500 focus:outline-none"
-                  />
-                </div>
               </div>
-
-              {/* Free Shipping Policy & Toggle */}
-              <div className="bg-gray-50/60 p-5 rounded-2xl border border-gray-100 space-y-4">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <label className="block text-xs font-bold text-gray-700">
-                      Free Shipping on High-Value Carts
-                    </label>
-                    <p className="text-[11px] text-gray-500">
-                      When disabled, standard delivery is always charged regardless of order value.
-                    </p>
-                  </div>
-                  <label className="relative inline-flex items-center cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={settings.shiprocket_free_delivery_enabled === 'true'}
-                      onChange={e =>
-                        setSettings({
-                          ...settings,
-                          shiprocket_free_delivery_enabled: e.target.checked ? 'true' : 'false'
-                        })
-                      }
-                      className="sr-only peer"
-                    />
-                    <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-600"></div>
-                  </label>
-                </div>
-
-                {settings.shiprocket_free_delivery_enabled === 'true' ? (
-                  <div className="pt-2 border-t border-gray-200">
-                    <label className="block text-xs font-bold text-emerald-800 mb-1">
-                      Free Shipping Cart Threshold (₹)
-                    </label>
-                    <div className="relative">
-                      <span className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400 font-bold">₹</span>
-                      <input
-                        type="number"
-                        min="1"
-                        value={settings.shiprocket_free_threshold}
-                        onChange={e => setSettings({ ...settings, shiprocket_free_threshold: e.target.value })}
-                        className="w-full pl-9 pr-4 py-2.5 bg-white border border-emerald-300 rounded-xl text-sm font-bold text-gray-900 focus:ring-2 focus:ring-emerald-500 focus:outline-none"
-                      />
-                    </div>
-                    <span className="text-[11px] text-emerald-600 mt-1 block">
-                      Active: Orders with item subtotal ₹{settings.shiprocket_free_threshold} or more receive free delivery.
-                    </span>
-                  </div>
-                ) : (
-                  <div className="p-3 bg-amber-50/70 border border-amber-200 rounded-xl text-xs text-amber-800">
-                    <strong>Free Delivery Disabled:</strong> All customer orders will be charged the standard ₹{settings.shiprocket_base_fee} delivery fee.
-                  </div>
-                )}
+              <div className="p-4 rounded-2xl bg-slate-50 border border-slate-100 space-y-1">
+                <div className="font-bold text-slate-800">Courier Selection Mode</div>
+                <p className="text-[11px] text-slate-500 leading-relaxed">
+                  Using <strong className="text-slate-700 capitalize">{shiprocketStatus?.courierSelection || 'Recommended'}</strong> Shiprocket courier per pincode + volumetric weight slab.
+                </p>
+              </div>
+              <div className="p-4 rounded-2xl bg-slate-50 border border-slate-100 space-y-1">
+                <div className="font-bold text-slate-800">Quick Shopping &amp; Services</div>
+                <p className="text-[11px] text-slate-500 leading-relaxed">
+                  10-Min Delivery riders &amp; Glacons technicians remain completely isolated in the Quick Shopping &amp; Operating Hours tabs.
+                </p>
               </div>
             </div>
           </div>

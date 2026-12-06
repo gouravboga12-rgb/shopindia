@@ -257,31 +257,28 @@ async function calculateDeliveryPricing({
   fulfillmentType = 'traditional',
   subtotal = 0,
   distanceKm = 3.5,
-  zoneId = null
+  zoneId = null,
+  shiprocketRate = null
 } = {}) {
   const { rules, settings } = await getCachedRules();
 
-  // 1. Traditional Pan-India Delivery via Shiprocket 3PL
+  // 1. Traditional Pan-India Delivery via Shiprocket 3PL (Dynamic Live Rate)
   if (fulfillmentType === 'traditional' || fulfillmentType === 'shop') {
-    const baseFee = parseFloat(settings['shiprocket_base_fee'] || 49);
-    const freeDeliveryEnabled = String(settings['shiprocket_free_delivery_enabled']) === 'true';
-    const freeThreshold = parseFloat(settings['shiprocket_free_threshold'] || 499);
-    const estimatedCourierCost = parseFloat(settings['shiprocket_estimated_cost'] || 45);
-
-    const isFreeDelivery = freeDeliveryEnabled && (subtotal >= freeThreshold);
-    const customerDeliveryFee = isFreeDelivery ? 0 : baseFee;
+    const liveRate = shiprocketRate !== null && shiprocketRate !== undefined
+      ? Math.max(0, Number(shiprocketRate) || 0)
+      : parseFloat(settings['shiprocket_base_fee'] || 0);
 
     return {
       type: 'shiprocket',
       fulfillmentType: 'traditional',
-      customerDeliveryFee,
+      customerDeliveryFee: liveRate,
       riderPay: 0, // No local rider; handled by 3PL courier
-      isFreeDelivery,
-      freeDeliveryEnabled,
-      freeThreshold,
-      baseFee,
-      estimatedCourierCost,
-      adminMargin: isFreeDelivery ? -estimatedCourierCost : (customerDeliveryFee - estimatedCourierCost)
+      isFreeDelivery: false,
+      freeDeliveryEnabled: false,
+      freeThreshold: 0,
+      baseFee: liveRate,
+      estimatedCourierCost: liveRate,
+      adminMargin: 0
     };
   }
 
@@ -352,7 +349,8 @@ async function calculateCartTotals({
   fulfillmentType = 'traditional',
   distanceKm = 3.5,
   zoneId = null,
-  couponDiscount = 0
+  couponDiscount = 0,
+  shiprocketRate = null
 } = {}) {
   const { settings } = await getCachedRules();
   let subtotal = 0;
@@ -443,7 +441,8 @@ async function calculateCartTotals({
     fulfillmentType,
     subtotal,
     distanceKm,
-    zoneId
+    zoneId,
+    shiprocketRate
   });
 
   const discount = Math.min(subtotal, Math.max(0, Number(couponDiscount) || 0));

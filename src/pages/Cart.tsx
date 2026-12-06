@@ -51,8 +51,12 @@ export const CartPage: React.FC = () => {
       .catch(() => {});
   }, []);
 
+  const isShopItem = (p: Product) => (p.vertical || 'shop') === 'shop' && (p as any).type !== 'hvac_service';
+  const hasTraditionalOnly = cart.length > 0 && cart.every(i => isShopItem(i.product));
+  const hasAnyTraditional = cart.some(i => isShopItem(i.product));
+
   useEffect(() => {
-    if (cart.length === 0) {
+    if (cart.length === 0 || hasTraditionalOnly) {
       setPricingQuote(null);
       return;
     }
@@ -77,7 +81,7 @@ export const CartPage: React.FC = () => {
         }
       })
       .catch(() => {});
-  }, [cart, currentVertical]);
+  }, [cart, currentVertical, hasTraditionalOnly]);
 
   const cartTotal = getCartTotal();
   const discountVal = couponApplied ? Math.round(cartTotal * 0.1) : 0;
@@ -85,23 +89,25 @@ export const CartPage: React.FC = () => {
   const isQuick = currentVertical === 'quick';
   const baseDelivery = isQuick
     ? (parseFloat(pricingConfig.quick_customer_base_fee) || 35)
-    : (parseFloat(pricingConfig.shiprocket_base_fee) || 49);
+    : 0;
   const freeThreshold = isQuick
     ? (parseFloat(pricingConfig.quick_free_threshold) || 999)
-    : (parseFloat(pricingConfig.shiprocket_free_threshold) || 499);
+    : 0;
   const isFreeDeliveryEnabled = isQuick
     ? String(pricingConfig.quick_free_delivery_enabled) === 'true'
-    : String(pricingConfig.shiprocket_free_delivery_enabled) === 'true';
+    : false;
 
   const fallbackDelivery = cartTotal === 0 ? 0 : (isFreeDeliveryEnabled && cartTotal >= freeThreshold ? 0 : baseDelivery);
 
   const deliveryCharges = pricingQuote != null ? pricingQuote.deliveryFee : fallbackDelivery;
   const platformFee = pricingQuote != null
     ? pricingQuote.platformFee
-    : (cartTotal > 0 ? Math.round((cartTotal * 0.15 + (cartTotal + fallbackDelivery) * 0.03) * 100) / 100 : 0);
-  const finalTotal = pricingQuote != null
-    ? Math.max(0, pricingQuote.total - discountVal)
-    : Math.max(0, cartTotal - discountVal + deliveryCharges + platformFee);
+    : (cartTotal > 0 && !hasTraditionalOnly ? Math.round((cartTotal * 0.15 + (cartTotal + fallbackDelivery) * 0.03) * 100) / 100 : 0);
+  const finalTotal = hasTraditionalOnly
+    ? Math.max(0, cartTotal - discountVal)
+    : (pricingQuote != null
+        ? Math.max(0, pricingQuote.total - discountVal)
+        : Math.max(0, cartTotal - discountVal + deliveryCharges + platformFee));
 
   const handleApplyCoupon = (e: React.FormEvent) => {
     e.preventDefault();
@@ -348,7 +354,7 @@ export const CartPage: React.FC = () => {
                 </span>
                 <div className="flex flex-col gap-2.5 text-xs text-brand-slate font-bold">
                   <div className="flex justify-between items-center">
-                    <span>Items Subtotal</span>
+                    <span>{hasTraditionalOnly ? 'Product Charge (Items)' : 'Items Subtotal'}</span>
                     <span className="text-brand-graphite">₹{cartTotal.toLocaleString('en-IN')}</span>
                   </div>
                   {couponApplied && (
@@ -357,24 +363,32 @@ export const CartPage: React.FC = () => {
                       <span>- ₹{discountVal.toLocaleString('en-IN')}</span>
                     </div>
                   )}
-                  <div className="flex justify-between items-center">
-                    <span>Delivery Charges</span>
-                    <span className={deliveryCharges === 0 ? 'text-brand-green' : 'text-brand-graphite'}>
-                      {deliveryCharges === 0 ? 'FREE' : `₹${deliveryCharges}`}
-                    </span>
-                  </div>
-                  {platformFee > 0 && (
-                    <div className="flex justify-between items-center">
-                      <span>Platform Fee</span>
-                      <span className="text-brand-graphite">₹{platformFee.toLocaleString('en-IN')}</span>
+                  {hasAnyTraditional ? (
+                    <div className="p-2.5 rounded-xl bg-blue-50 border border-blue-200 text-[11px] font-semibold text-blue-900 leading-snug">
+                      📦 Platform charge &amp; live Shiprocket courier fee (with delivery date) are calculated at Checkout when you select your delivery pincode.
                     </div>
+                  ) : (
+                    <>
+                      <div className="flex justify-between items-center">
+                        <span>Delivery Charges</span>
+                        <span className={deliveryCharges === 0 ? 'text-brand-green' : 'text-brand-graphite'}>
+                          {deliveryCharges === 0 ? 'FREE' : `₹${deliveryCharges}`}
+                        </span>
+                      </div>
+                      {platformFee > 0 && (
+                        <div className="flex justify-between items-center">
+                          <span>Platform Fee</span>
+                          <span className="text-brand-graphite">₹{platformFee.toLocaleString('en-IN')}</span>
+                        </div>
+                      )}
+                    </>
                   )}
                   <div className="flex justify-between items-center border-b border-brand-border pb-3.5 text-[11px] text-gray-400 font-normal">
                     <span>Taxes (GST Included)</span>
                     <span>Included</span>
                   </div>
                   <div className="flex justify-between items-center text-sm font-black text-brand-graphite pt-1 leading-none">
-                    <span>Total Amount to Pay</span>
+                    <span>{hasTraditionalOnly ? 'Product Subtotal' : 'Total Amount to Pay'}</span>
                     <span>₹{finalTotal.toLocaleString('en-IN')}</span>
                   </div>
                 </div>
@@ -538,27 +552,35 @@ export const CartPage: React.FC = () => {
               </span>
               <div className="flex flex-col gap-3.5 text-xs text-slate-500 font-bold">
                 <div className="flex justify-between items-center">
-                  <span>Subtotal</span>
+                  <span>{hasTraditionalOnly ? 'Product Charge (Items)' : 'Subtotal'}</span>
                   <span className="text-zinc-800 font-extrabold text-[13px]">₹{cartTotal.toLocaleString('en-IN')}</span>
                 </div>
-                <div className="flex justify-between items-center">
-                  <span>Delivery fee</span>
-                  <span className={deliveryCharges === 0 ? 'text-[#17B169] font-black' : 'text-zinc-800'}>
-                    {deliveryCharges === 0 ? 'FREE' : `₹${deliveryCharges}`}
-                  </span>
-                </div>
-                {platformFee > 0 && (
-                  <div className="flex justify-between items-center">
-                    <span>Platform Fee</span>
-                    <span className="text-zinc-800 font-bold">₹{platformFee.toLocaleString('en-IN')}</span>
+                {hasAnyTraditional ? (
+                  <div className="p-2.5 rounded-xl bg-blue-50 border border-blue-200 text-[11px] font-semibold text-blue-900 leading-snug">
+                    📦 Platform fee, live Shiprocket shipping charges &amp; estimated delivery date will be calculated at Checkout based on your delivery pincode.
                   </div>
+                ) : (
+                  <>
+                    <div className="flex justify-between items-center">
+                      <span>Delivery fee</span>
+                      <span className={deliveryCharges === 0 ? 'text-[#17B169] font-black' : 'text-zinc-800'}>
+                        {deliveryCharges === 0 ? 'FREE' : `₹${deliveryCharges}`}
+                      </span>
+                    </div>
+                    {platformFee > 0 && (
+                      <div className="flex justify-between items-center">
+                        <span>Platform Fee</span>
+                        <span className="text-zinc-800 font-bold">₹{platformFee.toLocaleString('en-IN')}</span>
+                      </div>
+                    )}
+                  </>
                 )}
                 <div className="flex justify-between items-center text-[11px] text-gray-400 font-normal">
                   <span>Taxes (GST Included)</span>
                   <span>Included</span>
                 </div>
                 <div className="flex justify-between items-center text-sm font-black text-zinc-900 pt-3 border-t border-slate-100 leading-none">
-                  <span>Total Amount</span>
+                  <span>{hasTraditionalOnly ? 'Product Subtotal' : 'Total Amount'}</span>
                   <span className="text-lg tracking-tight">₹{finalTotal.toLocaleString('en-IN')}</span>
                 </div>
               </div>
@@ -583,7 +605,9 @@ export const CartPage: React.FC = () => {
             )}
             <div className="flex items-center justify-between">
               <div className="flex flex-col leading-none font-numbers">
-                <span className="text-xs text-slate-500 font-bold uppercase tracking-wider mb-1 font-sans">Total Payable</span>
+                <span className="text-xs text-slate-500 font-bold uppercase tracking-wider mb-1 font-sans">
+                  {hasTraditionalOnly ? 'Product Subtotal' : 'Total Payable'}
+                </span>
                 <span className="text-[22px] font-black text-zinc-900 tracking-tighter">₹{finalTotal.toLocaleString('en-IN')}</span>
               </div>
               <motion.button
@@ -614,6 +638,7 @@ export const CartPage: React.FC = () => {
         delivery={deliveryCharges}
         platformFee={platformFee}
         total={finalTotal}
+        couponCode={couponApplied ? couponCode.toUpperCase() : undefined}
       />
       <PlatformOperatingHoursModal
         isOpen={showOperatingModal}

@@ -6,11 +6,13 @@ const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const prisma = require('../lib/prisma');
 const customerAuth = require('../middleware/customerAuth');
-const { calculateItemPricing, calculateDeliveryPricing, calculateCartTotals, getCachedRules } = require('../lib/pricing');
+const { getCachedRules } = require('../lib/pricing');
 const { verifyPaymentSignature } = require('../lib/razorpay');
 const { getPlatformOperatingStatus } = require('../lib/operatingHours');
 const { notifyNewOrder, notifyOrderStatus } = require('../lib/socket');
 const { uploadToS3 } = require('../lib/s3');
+const { buildAuthoritativeQuote } = require('../lib/quoteEngine');
+const { cancelShiprocketOrder } = require('../lib/shiprocket');
 
 const router = express.Router();
 
@@ -136,138 +138,36 @@ router.get('/pricing-config', async (req, res) => {
   }
 });
 
-/** POST /api/orders/quote — Real-time dynamic checkout bill calculation */
+/** POST /api/orders/quote — Real-time dynamic checkout bill calculation (incl. live Shiprocket & Nearby Vendor Routing) */
 router.post('/quote', async (req, res) => {
   try {
-    const { items = [], vertical = 'traditional', latitude, longitude, addressId } = req.body || {};
-
-    let userLat = latitude ? parseFloat(latitude) : null;
-    let userLng = longitude ? parseFloat(longitude) : null;
-    if ((!userLat || !userLng) && addressId) {
-      try {
-        const addr = await prisma.address.findUnique({ where: { id: addressId } });
-        if (addr) {
-          userLat = addr.latitude || userLat;
-          userLng = addr.longitude || userLng;
-        }
-      } catch (_) { }
-    }
-
-    const productIds = items.map(i => i.productId).filter(Boolean);
-    const products = await prisma.product.findMany({
-      where: { id: { in: productIds } },
-      select: {
-        id: true,
-        basePrice: true,
-        vendorId: true,
-        categoryId: true,
-        fulfillmentType: true,
-        category: { select: { vertical: true, name: true } }
-      }
+    const { items = [], addressId, deliveryPincode, latitude, longitude, location, couponCode } = req.body || {};
+    const quote = await buildAuthoritativeQuote({
+      items,
+      addressId,
+      deliveryPincode,
+      latitude,
+      longitude,
+      location,
+      couponCode,
     });
-    const pMap = new Map(products.map(p => [p.id, p]));
-
-    const resolved = items.map(it => {
-      const p = pMap.get(it.productId);
-      const catV = (p?.category?.vertical || '').toLowerCase();
-      let itemChannel = p?.fulfillmentType;
-      if (!itemChannel || itemChannel === 'traditional') {
-        if (catV === 'quick' || catV === 'quick_commerce') {
-          itemChannel = 'quick_commerce';
-        } else if (catV === 'services' || catV === 'hvac_service' || catV === 'hvac') {
-          itemChannel = 'hvac_service';
-        } else {
-          itemChannel = 'traditional';
-        }
-      }
-      const itemVertical = (itemChannel === 'hvac_service' || catV === 'services' || catV === 'hvac')
-        ? 'services'
-        : (itemChannel === 'quick_commerce' || catV === 'quick')
-          ? 'quick'
-          : 'shop';
-
-      return {
-        productId: it.productId,
-        vendorId: p?.vendorId || it.vendorId,
-        categoryId: p?.categoryId || it.categoryId,
-        price: p?.basePrice || it.price || 0,
-        quantity: it.quantity || 1,
-        fulfillmentType: itemChannel,
-        vertical: itemVertical
-      };
-    });
-
-    // Partition items by channel and vendor store for accurate multi-order quotation
-    const itemGroups = new Map();
-    for (const it of resolved) {
-      const channel = it.fulfillmentType || 'traditional';
-      const gKey = channel === 'hvac_service'
-        ? `services_${it.categoryId || 'appointment'}`
-        : `${channel}_${it.vendorId || 'platform_direct'}`;
-
-      if (!itemGroups.has(gKey)) {
-        itemGroups.set(gKey, {
-          channel,
-          vendorId: channel === 'hvac_service' ? null : (it.vendorId || null),
-          items: []
-        });
-      }
-      itemGroups.get(gKey).items.push(it);
-    }
-
-    const uniqueVendors = Array.from(new Set(Array.from(itemGroups.values()).map(g => g.vendorId).filter(Boolean)));
-
-    let quoteSubtotal = 0;
-    let quoteDeliveryFee = 0;
-    let quotePlatformFee = 0;
-    let quoteDiscount = 0;
-    let quoteTotal = 0;
-    let isStoreOnline = true;
-    let maxDistKm = 3.5;
-    let isFreeDelivery = false;
-
-    for (const group of itemGroups.values()) {
-      let gDistKm = 3.5;
-      if (group.vendorId) {
-        const v = await prisma.vendor.findUnique({
-          where: { id: group.vendorId },
-          select: { lat: true, lng: true, isOnline: true }
-        });
-        if (v?.isOnline === false && group.channel === 'quick_commerce') {
-          isStoreOnline = false;
-        }
-        if (v?.lat && v?.lng && userLat && userLng) {
-          gDistKm = calculateHaversineDistanceKm(v.lat, v.lng, userLat, userLng);
-        }
-      }
-      if (gDistKm > maxDistKm) maxDistKm = gDistKm;
-
-      const gTotals = await calculateCartTotals({
-        items: group.items,
-        fulfillmentType: group.channel,
-        distanceKm: gDistKm
-      });
-
-      quoteSubtotal += gTotals.subtotal;
-      quoteDeliveryFee += gTotals.deliveryFee;
-      quotePlatformFee += gTotals.customerPlatformFee;
-      quoteDiscount += gTotals.discount;
-      quoteTotal += gTotals.finalCustomerTotal;
-      if (gTotals.delivery?.isFreeDelivery) isFreeDelivery = true;
-    }
 
     res.json({
       success: true,
       quote: {
-        subtotal: quoteSubtotal,
-        deliveryFee: quoteDeliveryFee,
-        platformFee: quotePlatformFee,
-        discount: quoteDiscount,
-        total: quoteTotal,
-        distanceKm: maxDistKm,
-        isStoreOnline,
-        isFreeDelivery,
-        storeCount: uniqueVendors.length || 1
+        subtotal: quote.subtotal,
+        deliveryFee: quote.deliveryFee,
+        platformFee: quote.platformFee,
+        discount: quote.discount,
+        total: quote.total,
+        distanceKm: quote.distanceKm,
+        isStoreOnline: quote.isStoreOnline,
+        isFreeDelivery: quote.isFreeDelivery,
+        pincodeRequired: quote.pincodeRequired,
+        allServiceable: quote.allServiceable,
+        unserviceableMessage: quote.unserviceableMessage,
+        storeCount: quote.storeCount,
+        storeBreakdown: quote.storeBreakdown,
       }
     });
   } catch (err) {
@@ -377,19 +277,22 @@ router.get('/', customerAuth, async (req, res) => {
       const orderSubtotal = o.subtotal ?? itemsSubtotal;
       const orderDiff = Math.max(0, (o.total || 0) - orderSubtotal);
 
-      let deliveryFee = o.delivery?.deliveryFee ?? 0;
-      let platformFee = 0;
+      let deliveryFee = o.delivery?.deliveryFee ?? (o.shippingFee || 0);
+      let platformFee = o.platformFee || 0;
       if (vert === 'quick') {
-        if (orderDiff > 0) {
+        if (orderDiff > 0 && platformFee === 0) {
           platformFee = 6;
           deliveryFee = Math.max(0, orderDiff - platformFee);
         }
       } else if (vert === 'services') {
-        if (orderDiff > 0) {
+        if (orderDiff > 0 && deliveryFee === 0) {
           deliveryFee = orderDiff;
         }
       } else {
-        if (orderDiff > 0) {
+        if (o.shippingFee > 0 || o.platformFee > 0) {
+          deliveryFee = o.shippingFee || 0;
+          platformFee = o.platformFee || 0;
+        } else if (orderDiff > 0) {
           deliveryFee = orderDiff;
         }
       }
@@ -402,7 +305,10 @@ router.get('/', customerAuth, async (req, res) => {
         subtotal: orderSubtotal,
         discount: o.discount ?? 0,
         deliveryFee,
+        shippingFee: o.shippingFee ?? deliveryFee,
         platformFee,
+        courierName: o.courierName || null,
+        estimatedDeliveryDays: o.estimatedDeliveryDays || null,
         total: o.total,
         status: o.status,
         paymentMethod: o.paymentMethod,
@@ -467,7 +373,7 @@ router.get('/', customerAuth, async (req, res) => {
 /** POST /api/orders — place a storefront order (binds to customer if token sent) */
 router.post('/', async (req, res) => {
   try {
-    const { items, vertical, location, paymentMethod, paymentMethodId, addressId, latitude, longitude, razorpayPayment } = req.body || {};
+    const { items, vertical, location, paymentMethod, paymentMethodId, addressId, deliveryPincode: reqPincode, couponCode, latitude, longitude, razorpayPayment } = req.body || {};
 
     if (!Array.isArray(items) || items.length === 0) {
       return res.status(400).json({ error: 'Cart is empty.' });
@@ -478,84 +384,50 @@ router.post('/', async (req, res) => {
       }
     }
 
-    // Resolve prices and names from the database (never trust client-sent details)
-    const productIds = items.map((it) => it.productId);
+    // Authoritative quote + Smart Nearby Vendor Routing (for Shop India) + live Shiprocket rate lookup
+    const authoritativeQuote = await buildAuthoritativeQuote({
+      items,
+      addressId,
+      deliveryPincode: reqPincode,
+      latitude,
+      longitude,
+      location,
+      couponCode,
+    });
+
+    if (authoritativeQuote.pincodeRequired) {
+      return res.status(400).json({ error: 'Delivery 6-digit pincode is required to book Shop India orders.' });
+    }
+    if (!authoritativeQuote.allServiceable) {
+      return res.status(400).json({ error: authoritativeQuote.unserviceableMessage || 'Selected delivery pincode is not serviceable.' });
+    }
+
+    const resolved = authoritativeQuote.routedGroups.flatMap((grp) => grp.items);
+    if (resolved.length === 0) {
+      return res.status(400).json({ error: 'No valid products found in order.' });
+    }
+
+    // Pre-verify stock availability for the routed products
+    const routedProductIds = Array.from(new Set(resolved.map((r) => r.productId).filter(Boolean)));
     const products = await prisma.product.findMany({
-      where: { id: { in: productIds }, status: 'active' },
+      where: { id: { in: routedProductIds }, status: 'active' },
       select: {
         id: true,
         name: true,
-        basePrice: true,
-        vendorPrice: true,
-        mrp: true,
-        vendorId: true,
         stock: true,
         isOutOfStock: true,
-        fulfillmentType: true,
-        categoryId: true,
         category: { select: { vertical: true, name: true } }
       },
     });
     const productMap = new Map(products.map((p) => [p.id, p]));
-
-    const resolved = [];
-
-    for (const it of items) {
-      const product = productMap.get(it.productId);
+    for (const r of resolved) {
+      const product = productMap.get(r.productId);
       if (!product) {
-        return res.status(400).json({ error: `Unknown product ID: ${it.productId}` });
+        return res.status(400).json({ error: `Unknown product ID: ${r.productId}` });
       }
-      if (product.isOutOfStock || product.stock < it.quantity) {
-        return res.status(400).json({ error: `Product "${product.name}" is out of stock.` });
+      if (product.isOutOfStock || product.stock < r.quantity) {
+        return res.status(400).json({ error: `Product "${product.name}" is out of stock or has insufficient units.` });
       }
-
-      const rawVertical = (product.category?.vertical || '').toLowerCase();
-      let itemChannel = product.fulfillmentType;
-      if (!itemChannel || itemChannel === 'traditional') {
-        if (rawVertical === 'quick' || rawVertical === 'quick_commerce') {
-          itemChannel = 'quick_commerce';
-        } else if (rawVertical === 'services' || rawVertical === 'hvac_service' || rawVertical === 'hvac') {
-          itemChannel = 'hvac_service';
-        } else {
-          itemChannel = 'traditional';
-        }
-      }
-
-      const itemVertical = (itemChannel === 'hvac_service' || rawVertical === 'services' || rawVertical === 'hvac')
-        ? 'services'
-        : (itemChannel === 'quick_commerce' || rawVertical === 'quick')
-          ? 'quick'
-          : 'shop';
-
-      // Resolve pricing breakdown per item via Central Pricing Engine with strict vertical isolation
-      const itemPricing = await calculateItemPricing({
-        vendorPrice: product.vendorPrice,
-        basePrice: product.basePrice,
-        mrp: product.mrp,
-        context: {
-          productId: product.id,
-          vendorId: product.vendorId,
-          categoryId: product.categoryId,
-          vertical: itemVertical
-        }
-      });
-
-      const qty = Number(it.quantity) || 1;
-
-      resolved.push({
-        productId: product.id,
-        vendorId: product.vendorId,
-        name: product.name,
-        price: product.basePrice,
-        quantity: qty,
-        vendorPrice: itemPricing.vendorPrice,
-        platformFee: itemPricing.platformFee,
-        gatewayFeeShare: itemPricing.gatewayBuffer,
-        fulfillmentType: itemChannel,
-        vertical: itemVertical,
-        categoryId: product.categoryId,
-        categoryName: product.category?.name
-      });
     }
 
     // Auto-detect vertical if not passed
@@ -679,50 +551,14 @@ router.post('/', async (req, res) => {
       }
     }
 
-    // Resolve delivery GPS coordinates
-    let orderLat = latitude ? parseFloat(latitude) : null;
-    let orderLng = longitude ? parseFloat(longitude) : null;
-    if ((!orderLat || !orderLng) && addressId) {
-      try {
-        const userAddr = await prisma.address.findUnique({ where: { id: addressId } });
-        if (userAddr) {
-          if (!orderLat && userAddr.latitude) orderLat = userAddr.latitude;
-          if (!orderLng && userAddr.longitude) orderLng = userAddr.longitude;
-        }
-      } catch (_addrErr) {
-        // ignore
-      }
-    }
+    // Resolve delivery GPS coordinates & structured address fields from quote context
+    const orderLat = authoritativeQuote.deliveryContext.userLat;
+    const orderLng = authoritativeQuote.deliveryContext.userLng;
+    const deliveryAddrObj = authoritativeQuote.deliveryContext.address;
+    const branchId = authoritativeQuote.deliveryContext.branchId;
+    const deliveryPincode = authoritativeQuote.deliveryContext.deliveryPincode;
 
     const customerId = resolveCustomerId(req) || (await getGuestCustomer()).id;
-
-    // Geographic Routing based on Pincode
-    let branchId = null;
-    let deliveryPincode = null;
-    if (location) {
-      const match = location.match(/\b\d{6}\b/);
-      if (match) {
-        deliveryPincode = match[0];
-
-        // 1. Try checking ServiceArea mapping
-        const sap = await prisma.serviceAreaPincode.findFirst({
-          where: { pincode: deliveryPincode },
-          include: { serviceArea: true },
-        });
-
-        if (sap && sap.serviceArea && sap.serviceArea.branchId) {
-          branchId = sap.serviceArea.branchId;
-        } else {
-          // 2. Fallback: Check if it's the primary pincode of any branch
-          const directBranch = await prisma.branch.findFirst({
-            where: { pincode: deliveryPincode, isActive: true }
-          });
-          if (directBranch) {
-            branchId = directBranch.id;
-          }
-        }
-      }
-    }
 
     const fulfillmentType = mapType(resolvedVertical);
     const isQuickOrder = fulfillmentType === 'quick_commerce';
@@ -747,135 +583,157 @@ router.post('/', async (req, res) => {
       masterDeliveryPin = String(1000 + Math.abs(hash));
     }
 
-    // Partition items strictly by fulfillment channel FIRST, then by vendor store:
-    // 1. 'hvac_service' -> Glacons services (handled by field technicians)
-    // 2. 'quick_commerce' -> Quick 10-min delivery (handled by local store vendor + bike rider)
-    // 3. 'traditional' -> Pan-India e-commerce (handled by warehouse/store vendor + Shiprocket courier)
-    const itemGroups = new Map();
-    for (const it of resolved) {
-      const channel = it.fulfillmentType || 'traditional';
-      const gKey = channel === 'hvac_service'
-        ? `services_${it.categoryId || 'appointment'}`
-        : `${channel}_${it.vendorId || 'platform_direct'}`;
-
-      if (!itemGroups.has(gKey)) {
-        itemGroups.set(gKey, {
-          channel,
-          vendorId: channel === 'hvac_service' ? null : (it.vendorId || null),
-          items: []
-        });
-      }
-      itemGroups.get(gKey).items.push(it);
-    }
-
-    const isMultiStore = itemGroups.size > 1;
+    // Create split sub-orders inside an atomic stock-checked transaction using authoritative routed groups
+    const isMultiStore = authoritativeQuote.routedGroups.length > 1;
     const masterOrderNumber = isMultiStore
       ? 'MST-' + Date.now().toString(36).toUpperCase() + Math.floor(1000 + Math.random() * 9000)
       : null;
 
-    const createdOrders = [];
-    let subOrderIdx = 1;
-
-    for (const [groupKey, groupData] of itemGroups.entries()) {
-      const { channel: groupChannel, vendorId: gVendorId, items: groupItems } = groupData;
-      const groupIsServiceOrder = groupChannel === 'hvac_service';
-      const groupIsQuickOrder = groupChannel === 'quick_commerce';
-      const groupIsTraditionalOrder = groupChannel === 'traditional';
-
-      let gDistKm = 3.5;
-      let vendorRecord = null;
-
-      if (gVendorId) {
-        vendorRecord = await prisma.vendor.findUnique({
+    // Pre-fetch vendor records & validate online status before transaction
+    const vendorCache = new Map();
+    for (const groupData of authoritativeQuote.routedGroups) {
+      const gVendorId = groupData.vendorId;
+      if (gVendorId && !vendorCache.has(gVendorId)) {
+        const vendorRecord = await prisma.vendor.findUnique({
           where: { id: gVendorId },
           select: { id: true, businessName: true, phone: true, street: true, city: true, state: true, pincode: true, lat: true, lng: true, isOnline: true, isActive: true }
         });
-
-        if (vendorRecord) {
-          if (vendorRecord.isOnline === false && groupIsQuickOrder) {
-            return res.status(400).json({
-              error: `Merchant "${vendorRecord.businessName || 'Store'}" is currently offline and not accepting orders. Please try again when the store is open.`
-            });
-          }
-          if (vendorRecord.lat && vendorRecord.lng && orderLat && orderLng) {
-            gDistKm = calculateHaversineDistanceKm(vendorRecord.lat, vendorRecord.lng, orderLat, orderLng);
-          }
+        if (vendorRecord?.isOnline === false && groupData.channel === 'quick_commerce') {
+          return res.status(400).json({
+            error: `Merchant "${vendorRecord.businessName || 'Store'}" is currently offline and not accepting orders. Please try again when the store is open.`
+          });
         }
+        vendorCache.set(gVendorId, vendorRecord || null);
+      }
+    }
+
+    const createdOrders = await prisma.$transaction(async (tx) => {
+      // Atomic stock decrement (prevents overselling when 2 users buy last unit simultaneously)
+      for (const it of resolved) {
+        const updatedStock = await tx.product.updateMany({
+          where: {
+            id: it.productId,
+            stock: { gte: it.quantity },
+            isOutOfStock: false,
+          },
+          data: {
+            stock: { decrement: it.quantity },
+          },
+        });
+        if (updatedStock.count === 0) {
+          throw new Error(`Insufficient stock for "${it.name}". Please refresh your cart.`);
+        }
+        await tx.product.updateMany({
+          where: { id: it.productId, stock: { lte: 0 } },
+          data: { isOutOfStock: true },
+        });
       }
 
-      const groupTotals = await calculateCartTotals({
-        items: groupItems,
-        fulfillmentType: groupChannel,
-        distanceKm: gDistKm,
-        zoneId: branchId
-      });
+      const ordersList = [];
+      let subOrderIdx = 1;
 
-      const orderNumber = isMultiStore
-        ? `${masterOrderNumber}-${subOrderIdx}`
-        : ('OD-' + Date.now().toString(36).toUpperCase() + Math.floor(1000 + Math.random() * 9000));
+      for (const groupData of authoritativeQuote.routedGroups) {
+        const { channel: groupChannel, vendorId: gVendorId, items: groupItems, totals: groupTotals, parcel, shiprocket } = groupData;
+        const groupIsQuickOrder = groupChannel === 'quick_commerce';
+        const groupIsServiceOrder = groupChannel === 'hvac_service';
+        const gDistKm = groupData.distanceKm || 3.5;
+        const vendorRecord = gVendorId ? vendorCache.get(gVendorId) : null;
 
-      const subOrder = await prisma.order.create({
-        data: {
-          orderNumber,
-          masterOrderNumber,
-          isSubOrder: isMultiStore,
-          customerId,
-          vendorId: gVendorId,
-          branchId,
-          type: groupChannel,
-          status: groupIsQuickOrder ? 'confirmed' : 'placed',
-          subtotal: groupTotals.subtotal,
-          discount: groupTotals.discount || 0,
-          commission: groupTotals.totalAdminCommission,
-          total: groupTotals.finalCustomerTotal,
-          paymentMethod: isOnlinePayment ? 'razorpay' : 'COD',
-          paymentStatus: isOnlinePayment ? 'paid' : 'pending',
-          paymentRef: isOnlinePayment ? razorpayPayment.paymentId : null,
-          deliveryLine1: location || '',
-          deliveryPincode,
-          deliveryLat: orderLat,
-          deliveryLng: orderLng,
-          notes: (() => {
-            const notesArr = [];
-            if (scheduledSlotInfo) notesArr.push(scheduledSlotInfo);
-            if (req.body.notes) notesArr.push(req.body.notes);
-            if (req.body.prescriptionUrl) {
-              const pDetails = [
-                `Rx Prescription: ${req.body.prescriptionUrl}`,
-                req.body.prescriptionPatient ? `Patient: ${req.body.prescriptionPatient}` : null,
-                req.body.prescriptionAge ? `Age: ${req.body.prescriptionAge}` : null,
-                req.body.prescriptionNotes ? `Rx Note: ${req.body.prescriptionNotes}` : null
-              ].filter(Boolean).join(' | ');
-              notesArr.push(`[${pDetails}]`);
-            }
-            return notesArr.join(' | ') || null;
-          })(),
-          items: {
-            create: groupItems.map((it) => ({
-              productId: it.productId,
-              vendorId: groupIsServiceOrder ? null : it.vendorId,
-              name: it.name,
-              price: it.price,
-              quantity: it.quantity,
-              vendorPrice: it.vendorPrice,
-              platformFee: it.platformFee,
-              gatewayFeeShare: it.gatewayFeeShare,
-              vendorPaidOut: false
-            })),
+        const orderNumber = isMultiStore
+          ? `${masterOrderNumber}-${subOrderIdx}`
+          : ('OD-' + Date.now().toString(36).toUpperCase() + Math.floor(1000 + Math.random() * 9000));
+
+        const deliveryLine1 = deliveryAddrObj?.line1 || location || '';
+        const deliveryLine2 = deliveryAddrObj?.line2 || null;
+        const deliveryCity = deliveryAddrObj?.city || null;
+        const deliveryState = deliveryAddrObj?.state || null;
+
+        const subOrder = await tx.order.create({
+          data: {
+            orderNumber,
+            masterOrderNumber,
+            isSubOrder: isMultiStore,
+            customerId,
+            vendorId: gVendorId,
+            branchId,
+            type: groupChannel,
+            status: groupIsQuickOrder ? 'confirmed' : 'placed',
+            subtotal: groupTotals.subtotal,
+            discount: groupTotals.discount || 0,
+            commission: groupTotals.totalAdminCommission,
+            shippingFee: groupTotals.deliveryFee || 0,
+            platformFee: groupTotals.customerPlatformFee || 0,
+            courierCompanyId: shiprocket?.courierCompanyId || null,
+            courierName: shiprocket?.courierName || null,
+            estimatedDeliveryDays: shiprocket?.estimatedDeliveryDays || null,
+            parcelWeightGrams: parcel?.totalWeightGrams || null,
+            parcelDimensions: parcel?.dimensionsLabel || null,
+            total: groupTotals.finalCustomerTotal,
+            paymentMethod: isOnlinePayment ? 'razorpay' : 'COD',
+            paymentStatus: isOnlinePayment ? 'paid' : 'pending',
+            paymentRef: isOnlinePayment ? razorpayPayment.paymentId : null,
+            deliveryLine1,
+            deliveryLine2,
+            deliveryCity,
+            deliveryState,
+            deliveryPincode,
+            deliveryLat: orderLat,
+            deliveryLng: orderLng,
+            notes: (() => {
+              const notesArr = [];
+              if (scheduledSlotInfo) notesArr.push(scheduledSlotInfo);
+              if (req.body.notes) notesArr.push(req.body.notes);
+              if (req.body.prescriptionUrl) {
+                const pDetails = [
+                  `Rx Prescription: ${req.body.prescriptionUrl}`,
+                  req.body.prescriptionPatient ? `Patient: ${req.body.prescriptionPatient}` : null,
+                  req.body.prescriptionAge ? `Age: ${req.body.prescriptionAge}` : null,
+                  req.body.prescriptionNotes ? `Rx Note: ${req.body.prescriptionNotes}` : null
+                ].filter(Boolean).join(' | ');
+                notesArr.push(`[${pDetails}]`);
+              }
+              return notesArr.join(' | ') || null;
+            })(),
+            items: {
+              create: groupItems.map((it) => ({
+                productId: it.productId,
+                vendorId: groupIsServiceOrder ? null : it.vendorId,
+                name: it.name,
+                price: it.price,
+                quantity: it.quantity,
+                vendorPrice: it.vendorPrice,
+                platformFee: it.commissionAmountPerUnit || 0,
+                gatewayFeeShare: it.gatewayFeeShare || 0,
+                vendorPaidOut: false
+              })),
+            },
           },
-        },
-        include: {
-          items: {
-            include: {
-              product: {
-                include: {
-                  images: true
+          include: {
+            items: {
+              include: {
+                product: {
+                  include: {
+                    images: true
+                  }
                 }
               }
             }
-          }
-        },
-      });
+          },
+        });
+
+        ordersList.push({ subOrder, groupChannel, gVendorId, vendorRecord, groupTotals, gDistKm, groupItems });
+        subOrderIdx++;
+      }
+
+      return ordersList;
+    });
+
+    // Post-transaction async dispatches (Quick riders, Glacons technicians, WebSocket alerts)
+    const finalCreatedOrders = [];
+    for (const entry of createdOrders) {
+      const { subOrder, groupChannel, gVendorId, vendorRecord, groupTotals, gDistKm, groupItems } = entry;
+      const groupIsQuickOrder = groupChannel === 'quick_commerce';
+      const groupIsServiceOrder = groupChannel === 'hvac_service';
 
       // Auto-create Delivery record and broadcast to nearby riders ONLY for Quick Shopping
       if (groupIsQuickOrder && gVendorId && vendorRecord) {
@@ -954,43 +812,22 @@ router.post('/', async (req, res) => {
       }
 
       // Traditional Shop India courier orders DO NOT create local Delivery or dispatch riders/technicians.
-      // They are fulfilled directly by vendor/courier (Shiprocket).
-
-      // Real-time WebSocket announcement per sub-order
       try {
         notifyNewOrder(subOrder);
       } catch (_wsErr) {
         console.warn('WebSocket notifyNewOrder error:', _wsErr.message);
       }
 
-      createdOrders.push(subOrder);
-      subOrderIdx++;
+      finalCreatedOrders.push(subOrder);
     }
 
-    // Decrement stock for all ordered items
-    await Promise.all(
-      resolved.map(async (it) => {
-        const prod = await prisma.product.findUnique({ where: { id: it.productId } });
-        if (prod) {
-          const newStock = Math.max(0, prod.stock - it.quantity);
-          await prisma.product.update({
-            where: { id: it.productId },
-            data: {
-              stock: newStock,
-              isOutOfStock: newStock <= 0 ? true : prod.isOutOfStock
-            }
-          });
-        }
-      })
-    );
-
-    const masterTotal = createdOrders.reduce((sum, o) => sum + (o.total || 0), 0);
+    const masterTotal = finalCreatedOrders.reduce((sum, o) => sum + (o.total || 0), 0);
 
     // If online payment was verified, create PaymentRecord in captured state
-    if (isOnlinePayment && razorpayPayment && createdOrders.length > 0) {
+    if (isOnlinePayment && razorpayPayment && finalCreatedOrders.length > 0) {
       await prisma.paymentRecord.create({
         data: {
-          orderId: createdOrders[0].id,
+          orderId: finalCreatedOrders[0].id,
           razorpayOrderId: razorpayPayment.orderId,
           razorpayPaymentId: razorpayPayment.paymentId,
           amount: masterTotal,
@@ -1001,34 +838,34 @@ router.post('/', async (req, res) => {
     }
 
     // Save notification to PostgreSQL for the customer
-    if (customerId && createdOrders.length > 0) {
+    if (customerId && finalCreatedOrders.length > 0) {
       const isQuick = fulfillmentType === 'quick_commerce';
       const isService = fulfillmentType === 'hvac_service';
-      const notifOrderRef = masterOrderNumber || createdOrders[0].orderNumber;
+      const notifOrderRef = masterOrderNumber || finalCreatedOrders[0].orderNumber;
       await prisma.userNotification.create({
         data: {
           userId: customerId,
           category: 'order',
           title: isQuick
-            ? (isMultiStore ? `Arriving in 10-25 mins! ⚡ (${createdOrders.length} Stores)` : 'Arriving in 10-15 mins! ⚡')
+            ? (isMultiStore ? `Arriving in 10-25 mins! ⚡ (${finalCreatedOrders.length} Stores)` : 'Arriving in 10-15 mins! ⚡')
             : isService
               ? 'Service Booked Successfully 🛠️'
               : 'Order Placed Successfully! 🎉',
           message: isMultiStore
-            ? `Your multi-store order #${notifOrderRef} has been placed. ${createdOrders.length} separate delivery riders are being assigned to pick up from each store.`
+            ? `Your multi-store order #${notifOrderRef} has been placed across ${finalCreatedOrders.length} shipments.`
             : isQuick
               ? `Your 10-Min order #${notifOrderRef} is placed and being packed at the dark store.`
               : isService
                 ? `Your service appointment #${notifOrderRef} has been booked. Technician will arrive at scheduled time.`
-                : `Your E-Commerce order #${notifOrderRef} is confirmed! Estimated delivery in 2-4 business days.`,
+                : `Your E-Commerce order #${notifOrderRef} is confirmed! Courier tracking will update once dispatched.`,
           channel: 'IN_APP',
           isRead: false,
-          link: `/orders/${createdOrders[0].id}`,
+          link: `/orders/${finalCreatedOrders[0].id}`,
         }
       }).catch(err => console.error('Failed to create order placement notification', err));
     }
 
-    const primaryOrder = createdOrders[0];
+    const primaryOrder = finalCreatedOrders[0];
     res.status(201).json({
       id: primaryOrder.id,
       orderNumber: primaryOrder.orderNumber,
@@ -1036,7 +873,7 @@ router.post('/', async (req, res) => {
       total: masterTotal,
       status: primaryOrder.status,
       date: new Date(primaryOrder.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }),
-      items: createdOrders.flatMap(o => o.items.map((it) => ({
+      items: finalCreatedOrders.flatMap(o => o.items.map((it) => ({
         product: {
           id: it.productId,
           title: it.name,
@@ -1045,7 +882,7 @@ router.post('/', async (req, res) => {
         },
         quantity: it.quantity,
       }))),
-      subOrders: createdOrders.map(o => ({
+      subOrders: finalCreatedOrders.map(o => ({
         id: o.id,
         orderNumber: o.orderNumber,
         vendorId: o.vendorId,
@@ -1064,7 +901,7 @@ router.post('/:id/cancel', customerAuth, async (req, res) => {
   try {
     const order = await prisma.order.findFirst({
       where: { id: req.params.id, customerId: req.user.userId },
-      include: { items: true },
+      include: { items: true, shiprocketShipment: true },
     });
     if (!order) return res.status(404).json({ error: 'Order not found.' });
     if (!['placed', 'pending', 'confirmed', 'processing', 'packing'].includes(order.status)) {
@@ -1072,8 +909,18 @@ router.post('/:id/cancel', customerAuth, async (req, res) => {
     }
     await prisma.order.update({ where: { id: order.id }, data: { status: 'cancelled' } });
     await Promise.all(order.items.map((it) =>
-      prisma.product.updateMany({ where: { id: it.productId }, data: { stock: { increment: it.quantity } } })
+      prisma.product.updateMany({
+        where: { id: it.productId },
+        data: { stock: { increment: it.quantity }, isOutOfStock: false }
+      })
     ));
+    if (order.shiprocketShipment?.shiprocketOrderId) {
+      await prisma.shiprocketShipment.update({
+        where: { id: order.shiprocketShipment.id },
+        data: { currentStatus: 'CANCELLED' },
+      }).catch(() => {});
+      cancelShiprocketOrder([order.shiprocketShipment.shiprocketOrderId]).catch(() => {});
+    }
     res.json({ ok: true, status: 'cancelled' });
   } catch (err) {
     res.status(500).json({ error: err.message });

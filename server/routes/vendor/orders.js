@@ -3,6 +3,8 @@ const prisma = require('../../lib/prisma');
 const { verifyToken } = require('../../middleware/auth');
 const { requireRole } = require('../../middleware/rbac');
 const { recordVendorCredit } = require('../../lib/ledger');
+const { settleTraditionalOrderDelivery } = require('../../lib/settlement');
+const { cancelShiprocketOrder } = require('../../lib/shiprocket');
 
 const router = express.Router();
 router.use(verifyToken, requireRole('vendor'));
@@ -91,46 +93,51 @@ router.patch('/:id/status', async (req, res) => {
 
     let order;
     if (status === 'delivered' && existing.status !== 'delivered') {
-      // Fetch vendor to get commission rate
-      const vendor = await prisma.vendor.findUnique({ where: { id: req.user.vendorId } });
-      const commRateRaw = Number(vendor?.commissionRate) || 10;
-      const commRate = commRateRaw > 1 ? commRateRaw / 100 : commRateRaw;
-      const commission = parseFloat(((existing.total || 0) * commRate).toFixed(2));
-      const netEarnings = parseFloat(((existing.total || 0) - commission).toFixed(2));
+      if (existing.type === 'traditional') {
+        const settled = await settleTraditionalOrderDelivery(existing.id);
+        order = settled.order;
+      } else {
+        // Quick Commerce / Service Jobs wallet settlement
+        const vendor = await prisma.vendor.findUnique({ where: { id: req.user.vendorId } });
+        const commRateRaw = Number(vendor?.commissionRate) || 10;
+        const commRate = commRateRaw > 1 ? commRateRaw / 100 : commRateRaw;
+        const commission = parseFloat(((existing.total || 0) * commRate).toFixed(2));
+        const netEarnings = parseFloat(((existing.total || 0) - commission).toFixed(2));
 
-      await prisma.$transaction(async (tx) => {
-        order = await tx.order.update({
-          where: { id: req.params.id },
-          data: {
-            status: 'delivered',
-            paymentStatus: 'paid',
+        await prisma.$transaction(async (tx) => {
+          order = await tx.order.update({
+            where: { id: req.params.id },
+            data: {
+              status: 'delivered',
+              paymentStatus: 'paid',
+              commission,
+            },
+            include: { items: true },
+          });
+
+          await tx.vendor.update({
+            where: { id: req.user.vendorId },
+            data: {
+              walletBalance: { increment: netEarnings },
+            },
+          });
+
+          // Mark all items as paid out
+          await tx.orderItem.updateMany({
+            where: { orderId: req.params.id },
+            data: { vendorPaidOut: true },
+          });
+
+          // Write immutable ledger entries (VENDOR_CREDIT + PLATFORM_FEE)
+          await recordVendorCredit(tx, {
+            orderId: req.params.id,
+            vendorId: req.user.vendorId,
+            vendorAmount: netEarnings,
             commission,
-          },
-          include: { items: true },
+            orderTotal: existing.total || 0,
+          });
         });
-
-        await tx.vendor.update({
-          where: { id: req.user.vendorId },
-          data: {
-            walletBalance: { increment: netEarnings },
-          },
-        });
-
-        // Mark all items as paid out
-        await tx.orderItem.updateMany({
-          where: { orderId: req.params.id },
-          data: { vendorPaidOut: true },
-        });
-
-        // Write immutable ledger entries (VENDOR_CREDIT + PLATFORM_FEE)
-        await recordVendorCredit(tx, {
-          orderId: req.params.id,
-          vendorId: req.user.vendorId,
-          vendorAmount: netEarnings,
-          commission,
-          orderTotal: existing.total || 0,
-        });
-      });
+      }
     } else {
       order = await prisma.order.update({
         where: { id: req.params.id },
@@ -461,7 +468,7 @@ router.post('/:id/cancel', async (req, res) => {
 
     const order = await prisma.order.findFirst({
       where: { id: req.params.id, vendorId: req.user.vendorId },
-      include: { items: true, delivery: true },
+      include: { items: true, delivery: true, shiprocketShipment: true },
     });
 
     if (!order) return res.status(404).json({ error: 'Order not found.' });
@@ -502,7 +509,20 @@ router.post('/:id/cancel', async (req, res) => {
           data: { status: 'cancelled' },
         }).catch(() => {});
       }
+
+      // 4. If Shiprocket shipment exists, mark cancelled locally
+      if (order.shiprocketShipment) {
+        await tx.shiprocketShipment.update({
+          where: { id: order.shiprocketShipment.id },
+          data: { currentStatus: 'CANCELLED' },
+        }).catch(() => {});
+      }
     });
+
+    // Cancel pickup on Shiprocket if booked
+    if (order.shiprocketShipment?.shiprocketOrderId) {
+      cancelShiprocketOrder([order.shiprocketShipment.shiprocketOrderId]).catch(() => {});
+    }
 
     // 4. Notify customer
     if (order.customerId) {

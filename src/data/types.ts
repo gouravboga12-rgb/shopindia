@@ -25,6 +25,10 @@ export interface Product {
   quantity?: number;
   stock?: number;
   isOutOfStock?: boolean;
+  weightGrams?: number | null;
+  lengthCm?: number | null;
+  breadthCm?: number | null;
+  heightCm?: number | null;
   vendorId?: string;
   categoryId?: string;
   images?: string[];

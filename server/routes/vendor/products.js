@@ -5,6 +5,7 @@ const { uploadToS3 }   = require('../../lib/s3');
 const { verifyToken }  = require('../../middleware/auth');
 const { requireRole }  = require('../../middleware/rbac');
 const { calculateItemPricing } = require('../../lib/pricing');
+const { isValidIndianPincode } = require('../../lib/shiprocket');
 
 const router = express.Router();
 router.use(verifyToken, requireRole('vendor'));
@@ -14,13 +15,27 @@ const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 *
 /** POST /api/vendor/products/preview-price — Live preview of customer price & commission */
 router.post('/preview-price', async (req, res) => {
   try {
-    const { vendorPrice, basePrice, mrp, categoryId } = req.body;
+    const { vendorPrice, basePrice, mrp, categoryId, fulfillmentType } = req.body;
+    const isTraditional = fulfillmentType === 'traditional' || fulfillmentType === 'shop';
     const pricing = await calculateItemPricing({
       vendorPrice: vendorPrice != null ? parseFloat(vendorPrice) : undefined,
       basePrice: basePrice != null ? parseFloat(basePrice) : undefined,
       mrp: mrp ? parseFloat(mrp) : null,
-      context: { vendorId: req.user.vendorId, categoryId }
+      context: { vendorId: req.user.vendorId, categoryId, vertical: isTraditional ? 'shop' : 'quick' }
     });
+    if (isTraditional) {
+      const cleanPrice = Number(vendorPrice || basePrice || pricing.vendorPrice || 0);
+      return res.json({
+        success: true,
+        pricing: {
+          ...pricing,
+          customerPrice: cleanPrice,
+          vendorPrice: cleanPrice,
+          checkoutCommissionEstimate: pricing.commissionAmount,
+          mrpExceeded: Boolean(mrp && cleanPrice > parseFloat(mrp))
+        }
+      });
+    }
     res.json({ success: true, pricing });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -101,13 +116,50 @@ router.post('/', async (req, res) => {
     if (data.fulfillmentType && !['traditional', 'quick_commerce'].includes(data.fulfillmentType)) {
       data.fulfillmentType = 'traditional';
     }
+    const isTraditional = !data.fulfillmentType || data.fulfillmentType === 'traditional';
 
-    // Apply central pricing engine calculation
-    if (data.vendorPrice != null && Number(data.vendorPrice) > 0) {
+    // For Shop India (Shiprocket), verify vendor pincode and realistic weight & box dimensions
+    if (isTraditional) {
+      const vendor = await prisma.vendor.findUnique({
+        where: { id: req.user.vendorId },
+        select: { pincode: true }
+      });
+      if (!vendor || !isValidIndianPincode(vendor.pincode)) {
+        return res.status(400).json({
+          error: 'Please set a valid 6-digit store pincode in Store Settings before adding Shop India products so Shiprocket can calculate live shipping.'
+        });
+      }
+
+      const w = parseFloat(data.weightGrams);
+      const l = parseFloat(data.lengthCm);
+      const b = parseFloat(data.breadthCm);
+      const h = parseFloat(data.heightCm);
+      if (isNaN(w) || w < 50 || isNaN(l) || l < 5 || isNaN(b) || b < 5 || isNaN(h) || h < 2) {
+        return res.status(400).json({
+          error: 'Please enter valid shipping package weight (min 50g) and box dimensions (min 5x5x2 cm) for Shiprocket delivery.'
+        });
+      }
+      data.weightGrams = w;
+      data.lengthCm = l;
+      data.breadthCm = b;
+      data.heightCm = h;
+    }
+
+    // Apply central pricing engine calculation (Shop India avoids pre-bake double commission; Quick Commerce unchanged)
+    if (isTraditional) {
+      const cleanVendorPrice = parseFloat(data.vendorPrice || data.basePrice || 0);
+      if (data.mrp && cleanVendorPrice > parseFloat(data.mrp)) {
+        return res.status(400).json({
+          error: `Product price (₹${cleanVendorPrice}) exceeds MRP (₹${data.mrp}). Please reduce price or increase MRP.`
+        });
+      }
+      data.basePrice = cleanVendorPrice;
+      data.vendorPrice = cleanVendorPrice;
+    } else if (data.vendorPrice != null && Number(data.vendorPrice) > 0) {
       const pricing = await calculateItemPricing({
         vendorPrice: parseFloat(data.vendorPrice),
         mrp: data.mrp ? parseFloat(data.mrp) : null,
-        context: { vendorId: req.user.vendorId, categoryId: data.categoryId }
+        context: { vendorId: req.user.vendorId, categoryId: data.categoryId, vertical: 'quick' }
       });
 
       if (data.mrp && pricing.customerPrice > data.mrp) {
@@ -122,7 +174,7 @@ router.post('/', async (req, res) => {
       const pricing = await calculateItemPricing({
         basePrice: parseFloat(data.basePrice),
         mrp: data.mrp ? parseFloat(data.mrp) : null,
-        context: { vendorId: req.user.vendorId, categoryId: data.categoryId }
+        context: { vendorId: req.user.vendorId, categoryId: data.categoryId, vertical: 'quick' }
       });
       data.vendorPrice = pricing.vendorPrice;
     }
@@ -234,12 +286,41 @@ router.put('/:id', async (req, res) => {
     });
     if (!existing) return res.status(404).json({ error: 'Product not found.' });
 
-    // Apply central pricing engine calculation
-    if (data.vendorPrice != null && Number(data.vendorPrice) > 0) {
+    const effectiveChannel = data.fulfillmentType || existing.fulfillmentType;
+    const isTraditional = effectiveChannel === 'traditional';
+
+    if (isTraditional && (data.weightGrams !== undefined || data.lengthCm !== undefined || data.breadthCm !== undefined || data.heightCm !== undefined)) {
+      const w = data.weightGrams !== undefined ? parseFloat(data.weightGrams) : (existing.weightGrams || 500);
+      const l = data.lengthCm !== undefined ? parseFloat(data.lengthCm) : (existing.lengthCm || 15);
+      const b = data.breadthCm !== undefined ? parseFloat(data.breadthCm) : (existing.breadthCm || 15);
+      const h = data.heightCm !== undefined ? parseFloat(data.heightCm) : (existing.heightCm || 10);
+      if (isNaN(w) || w < 50 || isNaN(l) || l < 5 || isNaN(b) || b < 5 || isNaN(h) || h < 2) {
+        return res.status(400).json({
+          error: 'Shipping weight must be at least 50g and dimensions at least 5x5x2 cm.'
+        });
+      }
+      data.weightGrams = w;
+      data.lengthCm = l;
+      data.breadthCm = b;
+      data.heightCm = h;
+    }
+
+    // Apply central pricing engine calculation (Shop India avoids pre-bake double commission; Quick Commerce unchanged)
+    if (isTraditional) {
+      const cleanVendorPrice = parseFloat(data.vendorPrice ?? data.basePrice ?? existing.vendorPrice ?? existing.basePrice);
+      const effectiveMrp = data.mrp ? parseFloat(data.mrp) : existing.mrp;
+      if (effectiveMrp && cleanVendorPrice > effectiveMrp) {
+        return res.status(400).json({
+          error: `Product price (₹${cleanVendorPrice}) exceeds MRP (₹${effectiveMrp}). Please reduce price or increase MRP.`
+        });
+      }
+      data.basePrice = cleanVendorPrice;
+      data.vendorPrice = cleanVendorPrice;
+    } else if (data.vendorPrice != null && Number(data.vendorPrice) > 0) {
       const pricing = await calculateItemPricing({
         vendorPrice: parseFloat(data.vendorPrice),
         mrp: data.mrp ? parseFloat(data.mrp) : existing.mrp,
-        context: { vendorId: req.user.vendorId, categoryId: data.categoryId || existing.categoryId }
+        context: { vendorId: req.user.vendorId, categoryId: data.categoryId || existing.categoryId, vertical: 'quick' }
       });
 
       const effectiveMrp = data.mrp ? parseFloat(data.mrp) : existing.mrp;
@@ -255,7 +336,7 @@ router.put('/:id', async (req, res) => {
       const pricing = await calculateItemPricing({
         basePrice: parseFloat(data.basePrice),
         mrp: data.mrp ? parseFloat(data.mrp) : existing.mrp,
-        context: { vendorId: req.user.vendorId, categoryId: data.categoryId || existing.categoryId }
+        context: { vendorId: req.user.vendorId, categoryId: data.categoryId || existing.categoryId, vertical: 'quick' }
       });
       data.vendorPrice = pricing.vendorPrice;
     }

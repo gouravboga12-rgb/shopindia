@@ -1,0 +1,391 @@
+'use strict';
+/**
+ * Authoritative Checkout Quote Engine — ShopIndia Platform
+ * Computes server-side Product Charge, Platform Charge (Commission + 3% Razorpay buffer),
+ * and Live Delivery/Shipping Charge across all three isolated verticals:
+ *   - Shop India ('traditional'): Smart Nearby Vendor Routing + Live Shiprocket Rate per store
+ *   - Quick Shopping ('quick_commerce'): Unchanged hyperlocal distance rider pricing
+ *   - Glacons Services ('hvac_service'): Unchanged catalog service pricing
+ */
+
+const prisma = require('./prisma');
+const { calculateCartTotals } = require('./pricing');
+const { isValidIndianPincode } = require('./shiprocket');
+const { routeTraditionalItems } = require('./vendorRouter');
+
+function calculateHaversineDistanceKm(lat1, lon1, lat2, lon2) {
+  if (!lat1 || !lon1 || !lat2 || !lon2) return 3.5;
+  const R = 6371;
+  const dLat = ((lat2 - lat1) * Math.PI) / 180;
+  const dLon = ((lon2 - lon1) * Math.PI) / 180;
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos((lat1 * Math.PI) / 180) *
+      Math.cos((lat2 * Math.PI) / 180) *
+      Math.sin(dLon / 2) *
+      Math.sin(dLon / 2);
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  return Math.max(0.5, Math.round(R * c * 10) / 10);
+}
+
+async function resolveDiscountAmount({ couponCode, subtotal }) {
+  if (!couponCode || subtotal <= 0) return 0;
+  const code = String(couponCode).trim().toUpperCase();
+  if (code === 'WELCOME10') {
+    return Math.round(subtotal * 0.1);
+  }
+  try {
+    const coupon = await prisma.coupon.findUnique({ where: { code } });
+    const now = new Date();
+    if (
+      coupon &&
+      coupon.isActive &&
+      subtotal >= (coupon.minOrderValue || 0) &&
+      (!coupon.validUntil || new Date(coupon.validUntil) >= now) &&
+      (coupon.usageLimit === 0 || coupon.usedCount < coupon.usageLimit)
+    ) {
+      if (coupon.discountType === 'PERCENTAGE') {
+        const rawDisc = Math.round((subtotal * coupon.discountValue) / 100);
+        return coupon.maxDiscount ? Math.min(rawDisc, coupon.maxDiscount) : rawDisc;
+      }
+      return Math.min(subtotal, Math.round(coupon.discountValue));
+    }
+  } catch (_) {}
+  return 0;
+}
+
+async function resolveDeliveryContext({ addressId, deliveryPincode, latitude, longitude, location }) {
+  let resolvedPin = deliveryPincode ? String(deliveryPincode).trim() : null;
+  let userLat = latitude != null && latitude !== '' ? parseFloat(latitude) : null;
+  let userLng = longitude != null && longitude !== '' ? parseFloat(longitude) : null;
+  let resolvedAddress = null;
+
+  if (addressId) {
+    try {
+      const addr = await prisma.address.findUnique({ where: { id: addressId } });
+      if (addr) {
+        resolvedAddress = addr;
+        if (!resolvedPin && addr.pincode) resolvedPin = String(addr.pincode).trim();
+        if (userLat == null && addr.latitude != null) userLat = addr.latitude;
+        if (userLng == null && addr.longitude != null) userLng = addr.longitude;
+      }
+    } catch (_) {}
+  }
+
+  if (!resolvedPin && location) {
+    const m = String(location).match(/\b[1-9]\d{5}\b/);
+    if (m) resolvedPin = m[0];
+  }
+
+  // Resolve Regional Branch ID from pincode (for existing order tracking)
+  let branchId = null;
+  if (resolvedPin) {
+    try {
+      const sap = await prisma.serviceAreaPincode.findFirst({
+        where: { pincode: resolvedPin },
+        include: { serviceArea: true },
+      });
+      if (sap?.serviceArea?.branchId) {
+        branchId = sap.serviceArea.branchId;
+      } else {
+        const directBranch = await prisma.branch.findFirst({
+          where: { pincode: resolvedPin, isActive: true },
+        });
+        if (directBranch) branchId = directBranch.id;
+      }
+    } catch (_) {}
+  }
+
+  return {
+    deliveryPincode: resolvedPin,
+    userLat,
+    userLng,
+    address: resolvedAddress,
+    branchId,
+  };
+}
+
+/**
+ * Compute authoritative checkout quote across Shop India (Shiprocket), Quick Shopping, and Services.
+ */
+async function buildAuthoritativeQuote({
+  items = [],
+  addressId = null,
+  deliveryPincode = null,
+  latitude = null,
+  longitude = null,
+  location = null,
+  couponCode = null,
+} = {}) {
+  const ctx = await resolveDeliveryContext({ addressId, deliveryPincode, latitude, longitude, location });
+  const productIds = Array.from(new Set(items.map((i) => i.productId).filter(Boolean)));
+
+  const products = await prisma.product.findMany({
+    where: { id: { in: productIds } },
+    select: {
+      id: true,
+      name: true,
+      basePrice: true,
+      vendorPrice: true,
+      mrp: true,
+      vendorId: true,
+      categoryId: true,
+      fulfillmentType: true,
+      weightGrams: true,
+      lengthCm: true,
+      breadthCm: true,
+      heightCm: true,
+      category: { select: { vertical: true, name: true } },
+    },
+  });
+  const pMap = new Map(products.map((p) => [p.id, p]));
+
+  const resolved = items.map((it) => {
+    const p = pMap.get(it.productId);
+    const catV = (p?.category?.vertical || '').toLowerCase();
+    let itemChannel = p?.fulfillmentType;
+    if (!itemChannel || itemChannel === 'traditional') {
+      if (catV === 'quick' || catV === 'quick_commerce') {
+        itemChannel = 'quick_commerce';
+      } else if (catV === 'services' || catV === 'hvac_service' || catV === 'hvac') {
+        itemChannel = 'hvac_service';
+      } else {
+        itemChannel = 'traditional';
+      }
+    }
+    const itemVertical =
+      itemChannel === 'hvac_service' || catV === 'services' || catV === 'hvac'
+        ? 'services'
+        : itemChannel === 'quick_commerce' || catV === 'quick'
+          ? 'quick'
+          : 'shop';
+
+    return {
+      productId: it.productId,
+      vendorId: p?.vendorId || it.vendorId,
+      categoryId: p?.categoryId || it.categoryId,
+      categoryName: p?.category?.name,
+      name: p?.name || it.name || 'Product Item',
+      price: Number(p?.basePrice ?? it.price ?? 0),
+      vendorPrice: p?.vendorPrice != null ? Number(p.vendorPrice) : Number(p?.basePrice ?? it.price ?? 0),
+      mrp: p?.mrp,
+      quantity: Math.max(1, Number(it.quantity) || 1),
+      fulfillmentType: itemChannel,
+      vertical: itemVertical,
+      weightGrams: p?.weightGrams,
+      lengthCm: p?.lengthCm,
+      breadthCm: p?.breadthCm,
+      heightCm: p?.heightCm,
+      deliveryTime: it.deliveryTime,
+      specs: it.specs,
+    };
+  });
+
+  const traditionalItems = resolved.filter((r) => r.fulfillmentType === 'traditional');
+  const otherItems = resolved.filter((r) => r.fulfillmentType !== 'traditional');
+
+  let quoteSubtotal = 0;
+  let quoteDeliveryFee = 0;
+  let quotePlatformFee = 0;
+  let quoteDiscount = 0;
+  let quoteTotal = 0;
+  let isStoreOnline = true;
+  let maxDistKm = 3.5;
+  let isFreeDelivery = false;
+  let allServiceable = true;
+  let unserviceableMessage = null;
+  let pincodeRequired = false;
+  const storeBreakdown = [];
+  const routedGroups = [];
+
+  // Compute raw subtotal upfront so coupon allocation works proportionally across sub-orders
+  const rawCartSubtotal = resolved.reduce((s, r) => s + r.price * r.quantity, 0);
+  const totalCouponDiscount = await resolveDiscountAmount({ couponCode, subtotal: rawCartSubtotal });
+
+  // ─── 1. SHOP INDIA ('traditional') -> Smart Nearby Vendor Router + Live Shiprocket ─
+  if (traditionalItems.length > 0) {
+    if (!ctx.deliveryPincode) {
+      pincodeRequired = true;
+      const tradSub = traditionalItems.reduce((s, r) => s + r.price * r.quantity, 0);
+      quoteSubtotal += tradSub;
+    } else if (!isValidIndianPincode(ctx.deliveryPincode)) {
+      allServiceable = false;
+      unserviceableMessage = `Delivery pincode "${ctx.deliveryPincode}" is not valid or not serviceable for courier shipping.`;
+      const tradSub = traditionalItems.reduce((s, r) => s + r.price * r.quantity, 0);
+      quoteSubtotal += tradSub;
+    } else {
+      const routing = await routeTraditionalItems({
+        traditionalItems,
+        deliveryPincode: ctx.deliveryPincode,
+        deliveryLat: ctx.userLat,
+        deliveryLng: ctx.userLng,
+      });
+
+      if (!routing.allServiceable) {
+        allServiceable = false;
+        const bad = routing.groups.find((g) => !g.shiprocket.serviceable);
+        unserviceableMessage = bad?.shiprocket?.reason || `Courier delivery is unavailable to pincode ${ctx.deliveryPincode}.`;
+      }
+
+      for (const grp of routing.groups) {
+        const grpSub = grp.items.reduce((s, it) => s + it.price * it.quantity, 0);
+        const grpDisc = rawCartSubtotal > 0 ? Math.round((totalCouponDiscount * grpSub) / rawCartSubtotal) : 0;
+        const shipRate = grp.shiprocket.serviceable ? grp.shiprocket.rate : 0;
+
+        const gTotals = await calculateCartTotals({
+          items: grp.items,
+          fulfillmentType: 'traditional',
+          shiprocketRate: shipRate,
+          couponDiscount: grpDisc,
+        });
+
+        quoteSubtotal += gTotals.subtotal;
+        quoteDeliveryFee += gTotals.deliveryFee;
+        quotePlatformFee += gTotals.customerPlatformFee;
+        quoteDiscount += gTotals.discount;
+        quoteTotal += gTotals.finalCustomerTotal;
+
+        storeBreakdown.push({
+          channel: 'traditional',
+          vendorId: grp.vendorId,
+          vendorName: grp.vendorName,
+          originCity: grp.vendorCity,
+          pickupPincode: grp.pickupPincode,
+          deliveryPincode: ctx.deliveryPincode,
+          itemCount: grp.items.reduce((s, it) => s + it.quantity, 0),
+          itemsSubtotal: gTotals.subtotal,
+          platformFee: gTotals.customerPlatformFee,
+          shippingFee: gTotals.deliveryFee,
+          chargeableWeightKg: grp.parcel.chargeableWeightKg,
+          dimensionsLabel: grp.parcel.dimensionsLabel,
+          courierCompanyId: grp.shiprocket.courierCompanyId || null,
+          courierName: grp.shiprocket.courierName || 'Shiprocket Courier',
+          estimatedDeliveryDays: grp.shiprocket.estimatedDeliveryDays || '3-4',
+          etd: grp.shiprocket.etd || null,
+          serviceable: grp.shiprocket.serviceable,
+          isEstimated: Boolean(grp.shiprocket.isEstimated),
+          reason: grp.shiprocket.reason || null,
+        });
+
+        routedGroups.push({
+          channel: 'traditional',
+          vendorId: grp.vendorId,
+          vendorName: grp.vendorName,
+          items: gTotals.items,
+          totals: gTotals,
+          parcel: grp.parcel,
+          shiprocket: grp.shiprocket,
+        });
+      }
+    }
+  }
+
+  // ─── 2. QUICK COMMERCE & GLACONS SERVICES -> 100% Unchanged Existing Logic ─────
+  if (otherItems.length > 0) {
+    const otherGroups = new Map();
+    for (const it of otherItems) {
+      const channel = it.fulfillmentType;
+      const gKey =
+        channel === 'hvac_service'
+          ? `services_${it.categoryId || 'appointment'}`
+          : `${channel}_${it.vendorId || 'platform_direct'}`;
+      if (!otherGroups.has(gKey)) {
+        otherGroups.set(gKey, {
+          channel,
+          vendorId: channel === 'hvac_service' ? null : it.vendorId || null,
+          items: [],
+        });
+      }
+      otherGroups.get(gKey).items.push(it);
+    }
+
+    for (const group of otherGroups.values()) {
+      let gDistKm = 3.5;
+      let vendorName = group.channel === 'hvac_service' ? 'Glacons Certified Partner' : 'Local Quick Store';
+      if (group.vendorId) {
+        const v = await prisma.vendor.findUnique({
+          where: { id: group.vendorId },
+          select: { lat: true, lng: true, isOnline: true, businessName: true },
+        });
+        if (v?.businessName) vendorName = v.businessName;
+        if (v?.isOnline === false && group.channel === 'quick_commerce') {
+          isStoreOnline = false;
+        }
+        if (v?.lat && v?.lng && ctx.userLat && ctx.userLng) {
+          gDistKm = calculateHaversineDistanceKm(v.lat, v.lng, ctx.userLat, ctx.userLng);
+        }
+      }
+      if (gDistKm > maxDistKm) maxDistKm = gDistKm;
+
+      const grpSub = group.items.reduce((s, it) => s + it.price * it.quantity, 0);
+      const grpDisc = rawCartSubtotal > 0 ? Math.round((totalCouponDiscount * grpSub) / rawCartSubtotal) : 0;
+
+      const gTotals = await calculateCartTotals({
+        items: group.items,
+        fulfillmentType: group.channel,
+        distanceKm: gDistKm,
+        zoneId: ctx.branchId,
+        couponDiscount: grpDisc,
+      });
+
+      quoteSubtotal += gTotals.subtotal;
+      quoteDeliveryFee += gTotals.deliveryFee;
+      quotePlatformFee += gTotals.customerPlatformFee;
+      quoteDiscount += gTotals.discount;
+      quoteTotal += gTotals.finalCustomerTotal;
+      if (gTotals.delivery?.isFreeDelivery) isFreeDelivery = true;
+
+      storeBreakdown.push({
+        channel: group.channel,
+        vendorId: group.vendorId,
+        vendorName,
+        itemCount: group.items.reduce((s, it) => s + it.quantity, 0),
+        itemsSubtotal: gTotals.subtotal,
+        platformFee: gTotals.customerPlatformFee,
+        shippingFee: gTotals.deliveryFee,
+        estimatedDeliveryDays: group.channel === 'quick_commerce' ? '10-20 mins' : 'As scheduled',
+        serviceable: true,
+      });
+
+      routedGroups.push({
+        channel: group.channel,
+        vendorId: group.vendorId,
+        vendorName,
+        distanceKm: gDistKm,
+        items: gTotals.items,
+        totals: gTotals,
+      });
+    }
+  }
+
+  // Round aggregated currency totals cleanly
+  quoteSubtotal = Math.round(quoteSubtotal * 100) / 100;
+  quoteDeliveryFee = Math.round(quoteDeliveryFee * 100) / 100;
+  quotePlatformFee = Math.round(quotePlatformFee * 100) / 100;
+  quoteDiscount = Math.round(quoteDiscount * 100) / 100;
+  quoteTotal = Math.round(quoteTotal * 100) / 100;
+
+  return {
+    deliveryContext: ctx,
+    subtotal: quoteSubtotal,
+    deliveryFee: pincodeRequired && otherItems.length === 0 ? null : quoteDeliveryFee,
+    platformFee: pincodeRequired && otherItems.length === 0 ? null : quotePlatformFee,
+    discount: quoteDiscount,
+    total: pincodeRequired && otherItems.length === 0 ? quoteSubtotal : quoteTotal,
+    distanceKm: maxDistKm,
+    isStoreOnline,
+    isFreeDelivery,
+    pincodeRequired,
+    allServiceable,
+    unserviceableMessage,
+    storeCount: storeBreakdown.length || 1,
+    storeBreakdown,
+    routedGroups,
+  };
+}
+
+module.exports = {
+  buildAuthoritativeQuote,
+  resolveDeliveryContext,
+  calculateHaversineDistanceKm,
+};

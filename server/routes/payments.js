@@ -11,6 +11,7 @@ const express = require('express');
 const prisma = require('../lib/prisma');
 const { verifyToken } = require('../middleware/auth');
 const { createOrder, verifyPaymentSignature } = require('../lib/razorpay');
+const { buildAuthoritativeQuote } = require('../lib/quoteEngine');
 
 const router = express.Router();
 
@@ -22,9 +23,29 @@ const router = express.Router();
  */
 router.post('/create-intent', verifyToken, async (req, res) => {
   try {
-    const { items, total, vertical } = req.body || {};
-    
+    const { items, total, vertical, addressId, deliveryPincode, latitude, longitude, location, couponCode } = req.body || {};
+
     let finalAmountINR = Number(total);
+
+    // Server-side authoritative amount verification when items and address/pincode are provided
+    if (Array.isArray(items) && items.length > 0 && (addressId || deliveryPincode || location)) {
+      const quote = await buildAuthoritativeQuote({
+        items,
+        addressId,
+        deliveryPincode,
+        latitude,
+        longitude,
+        location,
+        couponCode,
+      });
+
+      if (!quote.allServiceable) {
+        return res.status(400).json({ error: quote.unserviceableMessage || 'Delivery pincode is not serviceable.' });
+      }
+      if (!quote.pincodeRequired && quote.total > 0) {
+        finalAmountINR = quote.total;
+      }
+    }
 
     if (!finalAmountINR || finalAmountINR <= 0) {
       if (Array.isArray(items) && items.length > 0) {

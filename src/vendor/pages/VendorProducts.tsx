@@ -69,6 +69,15 @@ export const VendorProducts: React.FC = () => {
   const [mrp, setMrp] = useState<number>(0);
   const [pricePreview, setPricePreview] = useState<any>(null);
 
+  // Shipping Package Weight & Dimensions (Shop India -> Shiprocket)
+  const [sizePreset, setSizePreset] = useState<'small' | 'medium' | 'large' | 'custom'>('medium');
+  const [weightValue, setWeightValue] = useState<number>(500);
+  const [weightUnit, setWeightUnit] = useState<'g' | 'kg'>('g');
+  const [lengthCm, setLengthCm] = useState<number>(25);
+  const [breadthCm, setBreadthCm] = useState<number>(20);
+  const [heightCm, setHeightCm] = useState<number>(10);
+  const [stockSavingId, setStockSavingId] = useState<string | null>(null);
+
   const load = () => {
     setLoading(true);
     let url = `/api/vendor/products?limit=100`;
@@ -117,16 +126,17 @@ export const VendorProducts: React.FC = () => {
       api.post('/api/vendor/products/preview-price', {
         vendorPrice: val,
         mrp: mrp > 0 ? mrp : null,
-        categoryId: categoryId || undefined
+        categoryId: categoryId || undefined,
+        fulfillmentType
       }).then((res: any) => {
         if (res?.pricing) setPricePreview(res.pricing);
       }).catch(() => {
         const comm = Math.round(val * 0.1);
         const buf = Math.round(val * 0.0236);
-        const cust = val + comm + buf;
+        const cust = fulfillmentType === 'traditional' ? val : val + comm + buf;
         setPricePreview({
           customerPrice: cust,
-          platformFee: comm + buf,
+          platformFee: fulfillmentType === 'traditional' ? 0 : comm + buf,
           commissionPct: 10,
           mrpExceeded: mrp > 0 && cust > mrp
         });
@@ -134,7 +144,7 @@ export const VendorProducts: React.FC = () => {
     } else {
       setPricePreview(null);
     }
-  }, [vendorPrice, price, mrp, categoryId]);
+  }, [vendorPrice, price, mrp, categoryId, fulfillmentType]);
 
   const resetForm = () => {
     setEditingId(null);
@@ -160,6 +170,12 @@ export const VendorProducts: React.FC = () => {
     setVideoFile(null);
     if (videoPreview) URL.revokeObjectURL(videoPreview);
     setVideoPreview(null);
+    setSizePreset('medium');
+    setWeightValue(500);
+    setWeightUnit('g');
+    setLengthCm(25);
+    setBreadthCm(20);
+    setHeightCm(10);
   };
 
   const openAdd = () => { resetForm(); setModal(true); };
@@ -221,7 +237,54 @@ export const VendorProducts: React.FC = () => {
     setVideoFile(null);
     if (videoPreview) URL.revokeObjectURL(videoPreview);
     setVideoPreview(null);
+
+    const wGrams = Number(p.weightGrams) > 0 ? Number(p.weightGrams) : 500;
+    const lVal = Number(p.lengthCm) > 0 ? Number(p.lengthCm) : 25;
+    const bVal = Number(p.breadthCm) > 0 ? Number(p.breadthCm) : 20;
+    const hVal = Number(p.heightCm) > 0 ? Number(p.heightCm) : 10;
+    if (wGrams >= 1000 && wGrams % 100 === 0) {
+      setWeightUnit('kg');
+      setWeightValue(wGrams / 1000);
+    } else {
+      setWeightUnit('g');
+      setWeightValue(wGrams);
+    }
+    setLengthCm(lVal);
+    setBreadthCm(bVal);
+    setHeightCm(hVal);
+    if (wGrams === 250 && lVal === 15 && bVal === 10 && hVal === 5) setSizePreset('small');
+    else if (wGrams === 500 && lVal === 25 && bVal === 20 && hVal === 10) setSizePreset('medium');
+    else if (wGrams === 1500 && lVal === 35 && bVal === 25 && hVal === 15) setSizePreset('large');
+    else setSizePreset('custom');
+
     setModal(true);
+  };
+
+  const applyBoxPreset = (preset: 'small' | 'medium' | 'large' | 'custom') => {
+    setSizePreset(preset);
+    if (preset === 'small') {
+      setWeightUnit('g'); setWeightValue(250);
+      setLengthCm(15); setBreadthCm(10); setHeightCm(5);
+    } else if (preset === 'medium') {
+      setWeightUnit('g'); setWeightValue(500);
+      setLengthCm(25); setBreadthCm(20); setHeightCm(10);
+    } else if (preset === 'large') {
+      setWeightUnit('kg'); setWeightValue(1.5);
+      setLengthCm(35); setBreadthCm(25); setHeightCm(15);
+    }
+  };
+
+  const updateStockCount = async (id: string, nextStock: number) => {
+    const safeStock = Math.max(0, nextStock);
+    setStockSavingId(id);
+    try {
+      await api.patch(`/api/vendor/products/${id}/stock`, { stock: safeStock });
+      setProducts(prev => prev.map(p => (p.id || p._id) === id ? { ...p, stock: safeStock, isOutOfStock: safeStock <= 0 } : p));
+    } catch (err: any) {
+      alert(err.message || 'Failed to update stock count');
+    } finally {
+      setStockSavingId(null);
+    }
   };
 
   const toggleStock = async (id: string, currentOut: boolean) => {
@@ -362,6 +425,20 @@ export const VendorProducts: React.FC = () => {
         fulfillmentType,
         tags,
       };
+
+      if (fulfillmentType === 'traditional') {
+        const computedGrams = weightUnit === 'kg'
+          ? Math.round((Number(weightValue) || 0) * 1000)
+          : Math.round(Number(weightValue) || 0);
+        if (computedGrams < 50 || Number(lengthCm) < 5 || Number(breadthCm) < 5 || Number(heightCm) < 2) {
+          alert('Please enter realistic shipping weight (min 50g) and box dimensions (min 5 x 5 x 2 cm) for Shiprocket delivery.');
+          return;
+        }
+        payload.weightGrams = computedGrams;
+        payload.lengthCm = Number(lengthCm);
+        payload.breadthCm = Number(breadthCm);
+        payload.heightCm = Number(heightCm);
+      }
 
       if (categoryId) payload.categoryId = categoryId;
       
@@ -600,9 +677,39 @@ export const VendorProducts: React.FC = () => {
                   </td>
 
                   <td className="px-5 py-4 font-numbers">
-                    <span className={`font-semibold ${isOut ? 'text-red-600' : 'text-gray-700'}`}>
-                      {p.stock} units
-                    </span>
+                    <div className="flex flex-col gap-1">
+                      <div className="inline-flex items-center gap-1.5 bg-gray-50 border border-gray-200 rounded-xl px-1.5 py-1 w-fit">
+                        <button
+                          type="button"
+                          disabled={stockSavingId === (p.id || p._id) || p.stock <= 0}
+                          onClick={() => updateStockCount(p.id || p._id, (p.stock || 0) - 1)}
+                          className="w-6 h-6 rounded-lg bg-white border border-gray-200 hover:bg-gray-100 text-gray-700 font-bold text-xs flex items-center justify-center cursor-pointer disabled:opacity-40"
+                          title="Decrease stock"
+                        >
+                          -
+                        </button>
+                        <span className={`min-w-[44px] text-center text-xs font-bold ${isOut ? 'text-red-600' : p.stock <= 5 ? 'text-amber-700' : 'text-gray-800'}`}>
+                          {p.stock} units
+                        </span>
+                        <button
+                          type="button"
+                          disabled={stockSavingId === (p.id || p._id)}
+                          onClick={() => updateStockCount(p.id || p._id, (p.stock || 0) + 1)}
+                          className="w-6 h-6 rounded-lg bg-white border border-gray-200 hover:bg-gray-100 text-gray-700 font-bold text-xs flex items-center justify-center cursor-pointer disabled:opacity-40"
+                          title="Increase stock"
+                        >
+                          +
+                        </button>
+                      </div>
+                      {!isOut && p.stock <= 5 && (
+                        <span className="text-[10px] font-bold text-amber-600">Low stock ({p.stock} left)</span>
+                      )}
+                      {!isQuick && p.weightGrams && (
+                        <span className="text-[10px] text-gray-400">
+                          {p.weightGrams >= 1000 ? `${(p.weightGrams / 1000).toFixed(2)} kg` : `${p.weightGrams} g`} • {p.lengthCm}×{p.breadthCm}×{p.heightCm} cm
+                        </span>
+                      )}
+                    </div>
                   </td>
 
                   <td className="px-5 py-4">
@@ -909,6 +1016,158 @@ export const VendorProducts: React.FC = () => {
               />
             </div>
 
+            {/* Shipping Package Weight & Box Size — STRICTLY for Shop India (Shiprocket) */}
+            {fulfillmentType === 'traditional' && (
+              <div className="p-4 bg-indigo-50/70 border border-indigo-200/80 rounded-2xl space-y-3">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <span className="text-xs font-extrabold text-indigo-950 block">
+                      📦 Shipping Package Weight &amp; Box Size (For Shiprocket) *
+                    </span>
+                    <span className="text-[10.5px] text-indigo-700">
+                      Measure the packed box/polybag. Tip: 1 standard school ruler = 15 cm.
+                    </span>
+                  </div>
+                </div>
+
+                {/* 1-Tap Simple Box Presets */}
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  {[
+                    { id: 'small', title: 'Small Packet', sub: '250g • 15×10×5' },
+                    { id: 'medium', title: 'Medium Box', sub: '500g • 25×20×10' },
+                    { id: 'large', title: 'Large Box', sub: '1.5kg • 35×25×15' },
+                    { id: 'custom', title: 'Custom Size', sub: 'Enter exact' },
+                  ].map((preset) => (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => applyBoxPreset(preset.id as any)}
+                      className={`p-2 rounded-xl border text-left transition-all cursor-pointer ${
+                        sizePreset === preset.id
+                          ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
+                          : 'bg-white text-gray-700 border-indigo-200 hover:bg-indigo-100/40'
+                      }`}
+                    >
+                      <div className="text-[11px] font-extrabold leading-tight">{preset.title}</div>
+                      <div className={`text-[9.5px] mt-0.5 ${sizePreset === preset.id ? 'text-indigo-100' : 'text-gray-400'}`}>
+                        {preset.sub}
+                      </div>
+                    </button>
+                  ))}
+                </div>
+
+                {/* Weight (g / kg toggle) + L × B × H (cm) */}
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                  <div>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="text-[11px] font-bold text-gray-700">Weight *</label>
+                      <div className="inline-flex rounded-md border border-indigo-200 overflow-hidden bg-white text-[9.5px] font-bold">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (weightUnit === 'kg') {
+                              setWeightUnit('g');
+                              setWeightValue(Math.round((Number(weightValue) || 0) * 1000));
+                            }
+                          }}
+                          className={`px-1.5 py-0.5 cursor-pointer ${weightUnit === 'g' ? 'bg-indigo-600 text-white' : 'text-gray-600'}`}
+                        >
+                          g
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (weightUnit === 'g') {
+                              setWeightUnit('kg');
+                              setWeightValue(Number(((Number(weightValue) || 0) / 1000).toFixed(2)));
+                            }
+                          }}
+                          className={`px-1.5 py-0.5 cursor-pointer ${weightUnit === 'kg' ? 'bg-indigo-600 text-white' : 'text-gray-600'}`}
+                        >
+                          kg
+                        </button>
+                      </div>
+                    </div>
+                    <input
+                      type="number"
+                      required
+                      step={weightUnit === 'kg' ? '0.05' : '10'}
+                      min={weightUnit === 'kg' ? 0.05 : 50}
+                      value={weightValue || ''}
+                      onChange={e => {
+                        setWeightValue(Number(e.target.value));
+                        setSizePreset('custom');
+                      }}
+                      placeholder={weightUnit === 'kg' ? '0.5' : '500'}
+                      className="w-full px-2.5 py-2 border border-indigo-200 rounded-xl text-xs font-numbers font-bold bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold text-gray-700 mb-1">Length (cm) *</label>
+                    <input
+                      type="number"
+                      required
+                      min={5}
+                      value={lengthCm || ''}
+                      onChange={e => {
+                        setLengthCm(Number(e.target.value));
+                        setSizePreset('custom');
+                      }}
+                      className="w-full px-2.5 py-2 border border-indigo-200 rounded-xl text-xs font-numbers font-bold bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold text-gray-700 mb-1">Breadth (cm) *</label>
+                    <input
+                      type="number"
+                      required
+                      min={5}
+                      value={breadthCm || ''}
+                      onChange={e => {
+                        setBreadthCm(Number(e.target.value));
+                        setSizePreset('custom');
+                      }}
+                      className="w-full px-2.5 py-2 border border-indigo-200 rounded-xl text-xs font-numbers font-bold bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold text-gray-700 mb-1">Height (cm) *</label>
+                    <input
+                      type="number"
+                      required
+                      min={2}
+                      value={heightCm || ''}
+                      onChange={e => {
+                        setHeightCm(Number(e.target.value));
+                        setSizePreset('custom');
+                      }}
+                      className="w-full px-2.5 py-2 border border-indigo-200 rounded-xl text-xs font-numbers font-bold bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+                    />
+                  </div>
+                </div>
+
+                {/* Live Chargeable Weight Preview */}
+                {(() => {
+                  const deadKg = weightUnit === 'kg' ? (Number(weightValue) || 0) : (Number(weightValue) || 0) / 1000;
+                  const volKg = ((Number(lengthCm) || 0) * (Number(breadthCm) || 0) * (Number(heightCm) || 0)) / 5000;
+                  const billKg = Math.max(deadKg, volKg);
+                  return (
+                    <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 bg-white rounded-xl border border-indigo-100 text-[11px]">
+                      <span className="text-gray-600">
+                        Actual: <strong>{deadKg.toFixed(2)} kg</strong> • Volumetric: <strong>{volKg.toFixed(2)} kg</strong>
+                      </span>
+                      <span className="font-extrabold text-indigo-700">
+                        Shiprocket Billable Weight: {billKg.toFixed(2)} kg
+                      </span>
+                    </div>
+                  );
+                })()}
+              </div>
+            )}
+
             {/* Category Dropdown (Dynamically Loaded from Admin categories) */}
             <div>
               <div className="flex items-center justify-between mb-1">
@@ -981,12 +1240,21 @@ export const VendorProducts: React.FC = () => {
                     : 'bg-emerald-50/80 border-emerald-200/80 text-emerald-950'
                 }`}>
                   <div className="flex justify-between items-center font-bold">
-                    <span>Customer Storefront Price:</span>
+                    <span>{fulfillmentType === 'traditional' ? 'Clean Product Price Shown Before Checkout:' : 'Customer Storefront Price:'}</span>
                     <span className="text-sm font-black font-numbers">₹{pricePreview.customerPrice}</span>
                   </div>
                   <div className="flex justify-between text-[11px] text-gray-500 font-medium border-t border-black/5 pt-1">
-                    <span>Platform Fee ({pricePreview.commissionPct || 10}% commission + buffer):</span>
-                    <span>+₹{pricePreview.platformFee}</span>
+                    {fulfillmentType === 'traditional' ? (
+                      <>
+                        <span>Platform Charge &amp; Shiprocket Fee:</span>
+                        <span>Added at Checkout (You receive 100%)</span>
+                      </>
+                    ) : (
+                      <>
+                        <span>Platform Fee ({pricePreview.commissionPct || 10}% commission + buffer):</span>
+                        <span>+₹{pricePreview.platformFee}</span>
+                      </>
+                    )}
                   </div>
                   {pricePreview.mrpExceeded && (
                     <span className="text-[11px] font-bold text-red-600 mt-1">

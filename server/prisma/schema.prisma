@@ -261,6 +261,10 @@ model Vendor {
   isActive    Boolean @default(true)
   isOnline    Boolean @default(true)
 
+  // Shiprocket Multi-Vendor Pickup Sync
+  shiprocketPickupLocation String?
+  shiprocketPickupSynced   Boolean @default(false)
+
   documents   VendorDocument[]
   products    Product[]
   orders      Order[]
@@ -309,6 +313,12 @@ model Product {
   serviceSlots    String[]        @default([])
   durationEstimate String?
   videoUrl        String?
+
+  // Package Dimensions & Weight for Shiprocket 3PL Rate Calculation (Shop India)
+  weightGrams     Float?
+  lengthCm        Float?
+  breadthCm       Float?
+  heightCm        Float?
 
   // NEW: Pricing engine — vendor receives exactly vendorPrice; platform fee is added on top
   vendorPrice     Float?   // What vendor actually receives (set by vendor, overrides basePrice if set)
@@ -372,6 +382,13 @@ model Order {
   subtotal   Float?
   discount   Float  @default(0)
   commission Float  @default(0)
+  shippingFee           Float   @default(0)
+  platformFee           Float   @default(0)
+  courierCompanyId      Int?
+  courierName           String?
+  estimatedDeliveryDays String?
+  parcelWeightGrams     Float?
+  parcelDimensions      String?
   total      Float?
 
   deliveryLine1   String?

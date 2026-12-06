@@ -287,6 +287,10 @@ router.get('/', async (req, res) => {
         subVertical,
         stock: p.stock,
         isOutOfStock: p.isOutOfStock || p.stock <= 0,
+        weightGrams: p.weightGrams || null,
+        lengthCm: p.lengthCm || null,
+        breadthCm: p.breadthCm || null,
+        heightCm: p.heightCm || null,
         isAssured: false,
         // Hyper-local vendor metadata
         vendor: {

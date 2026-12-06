@@ -662,11 +662,30 @@ export const VendorOrders: React.FC = () => {
                                 <span>📦 Ship via Shiprocket</span>
                               </button>
                             )}
+                            {o.parcelWeightGrams && (
+                              <div className="text-[10px] text-gray-500 bg-gray-50 border border-gray-200 rounded-lg px-2 py-1">
+                                Parcel: <strong>{(o.parcelWeightGrams / 1000).toFixed(2)} kg</strong> {o.parcelDimensions ? `(${o.parcelDimensions})` : ''}
+                                {o.courierName && <span className="block text-indigo-700 font-semibold">{o.courierName} {o.estimatedDeliveryDays ? `• ${o.estimatedDeliveryDays}d ETA` : ''}</span>}
+                              </div>
+                            )}
                             {o.shiprocketShipment?.awbCode && (
-                              <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-blue-100 text-blue-800 border border-blue-200 flex items-center gap-1">
-                                <Box size={10} />
-                                <span>AWB: {o.shiprocketShipment.awbCode}</span>
-                              </span>
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-blue-100 text-blue-800 border border-blue-200 flex items-center gap-1">
+                                  <Box size={10} />
+                                  <span>AWB: {o.shiprocketShipment.awbCode}</span>
+                                </span>
+                                {o.shiprocketShipment.labelUrl && (
+                                  <a
+                                    href={o.shiprocketShipment.labelUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border border-indigo-200 inline-flex items-center gap-1"
+                                  >
+                                    <Download size={10} />
+                                    <span>Print Label</span>
+                                  </a>
+                                )}
+                              </div>
                             )}
                             {o.status === 'packing' && (
                               <button

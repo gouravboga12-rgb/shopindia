@@ -4,8 +4,42 @@ import { useCustomer } from '../../context/CustomerContext';
 import { useApp } from '../../context/AppContext';
 import { api } from '../../lib/api';
 import { getBrowserCoordinates, reverseGeocodeMapbox } from '../../lib/mapbox';
-import { X, ChevronRight, ShieldCheck, Loader2, MapPin, CheckCircle2, FileText, Wrench } from 'lucide-react';
+import { X, ChevronRight, ShieldCheck, Loader2, MapPin, CheckCircle2, FileText, Wrench, Truck, AlertTriangle } from 'lucide-react';
 import { PrescriptionUploadModal } from './PrescriptionUploadModal';
+
+interface StoreQuoteBreakdown {
+  channel: string;
+  vendorId?: string | null;
+  vendorName: string;
+  originCity?: string;
+  pickupPincode?: string;
+  deliveryPincode?: string;
+  itemCount: number;
+  itemsSubtotal: number;
+  platformFee: number;
+  shippingFee: number;
+  chargeableWeightKg?: number;
+  dimensionsLabel?: string;
+  courierName?: string;
+  estimatedDeliveryDays?: string;
+  etd?: string | null;
+  serviceable: boolean;
+  isEstimated?: boolean;
+  reason?: string | null;
+}
+
+interface LiveCheckoutQuote {
+  subtotal: number;
+  deliveryFee: number | null;
+  platformFee: number | null;
+  discount: number;
+  total: number;
+  pincodeRequired?: boolean;
+  allServiceable: boolean;
+  unserviceableMessage?: string | null;
+  storeCount: number;
+  storeBreakdown?: StoreQuoteBreakdown[];
+}
 
 interface CheckoutDrawerProps {
   isOpen: boolean;
@@ -15,9 +49,10 @@ interface CheckoutDrawerProps {
   delivery: number;
   platformFee?: number;
   total: number;
+  couponCode?: string;
 }
 
-export const CheckoutDrawer: React.FC<CheckoutDrawerProps> = ({ isOpen, onClose, subtotal, discount, delivery, platformFee = 0, total }) => {
+export const CheckoutDrawer: React.FC<CheckoutDrawerProps> = ({ isOpen, onClose, subtotal, discount, delivery, platformFee = 0, total, couponCode }) => {
   const { addresses, addAddress, profile } = useCustomer();
   const { cart, placeOrder, updateCartItemProduct, currentVertical, setLocation } = useApp();
 
@@ -30,6 +65,9 @@ export const CheckoutDrawer: React.FC<CheckoutDrawerProps> = ({ isOpen, onClose,
   const [locationFeedback, setLocationFeedback] = useState<string | null>(null);
   const [detectedCoords, setDetectedCoords] = useState<{ latitude: number; longitude: number } | null>(null);
   const [prescriptionModalProduct, setPrescriptionModalProduct] = useState<any>(null);
+  const [liveQuote, setLiveQuote] = useState<LiveCheckoutQuote | null>(null);
+  const [quoteLoading, setQuoteLoading] = useState(false);
+  const [quoteError, setQuoteError] = useState<string | null>(null);
 
   // Inline forms state
   const [isAddingAddress, setIsAddingAddress] = useState(false);
@@ -46,6 +84,58 @@ export const CheckoutDrawer: React.FC<CheckoutDrawerProps> = ({ isOpen, onClose,
       setSelectedPayment('razorpay');
     }
   }, [isShopVertical, selectedPayment]);
+
+  // Live Shiprocket & Nearby Vendor Routing quote recalculation whenever drawer opens or selected address changes
+  React.useEffect(() => {
+    if (!isOpen || cart.length === 0) return;
+    const addrObj = addresses.find(a => a.id === selectedAddress);
+    if (!addrObj && !isAddingAddress) {
+      setLiveQuote(null);
+      return;
+    }
+    const targetPin = addrObj?.pincode || (newAddr.pincode.length === 6 ? newAddr.pincode : undefined);
+    if (!addrObj?.id && !targetPin) return;
+
+    let cancelled = false;
+    setQuoteLoading(true);
+    setQuoteError(null);
+
+    api.post<{ success?: boolean; quote?: LiveCheckoutQuote }>('/api/orders/quote', {
+      items: cart.map(item => ({
+        productId: item.product.id,
+        vendorId: item.product.vendorId,
+        categoryId: item.product.categoryId,
+        price: item.product.price,
+        quantity: item.quantity,
+      })),
+      addressId: addrObj?.id,
+      deliveryPincode: targetPin,
+      latitude: addrObj?.latitude || detectedCoords?.latitude,
+      longitude: addrObj?.longitude || detectedCoords?.longitude,
+      couponCode: couponCode || undefined,
+      vertical: currentVertical === 'quick' ? 'quick_commerce' : (currentVertical === 'services' ? 'hvac_service' : 'traditional'),
+    })
+      .then(res => {
+        if (!cancelled && res?.success && res.quote) {
+          setLiveQuote(res.quote);
+        }
+      })
+      .catch((err: any) => {
+        if (!cancelled) setQuoteError(err?.message || 'Unable to fetch shipping quote.');
+      })
+      .finally(() => {
+        if (!cancelled) setQuoteLoading(false);
+      });
+
+    return () => { cancelled = true; };
+  }, [isOpen, selectedAddress, addresses, cart, couponCode, currentVertical, isAddingAddress, newAddr.pincode, detectedCoords]);
+
+  const effectiveSubtotal = liveQuote?.subtotal ?? subtotal;
+  const effectiveDiscount = liveQuote?.discount ?? discount;
+  const effectiveDelivery = liveQuote?.deliveryFee != null ? liveQuote.deliveryFee : delivery;
+  const effectivePlatformFee = liveQuote?.platformFee != null ? liveQuote.platformFee : platformFee;
+  const effectiveTotal = liveQuote && !liveQuote.pincodeRequired ? liveQuote.total : total;
+  const isCheckoutBlockedByServiceability = Boolean(liveQuote && !liveQuote.allServiceable) || Boolean(isShopVertical && liveQuote?.pincodeRequired);
 
   const handleAutoFillGps = async () => {
     setIsLocating(true);
@@ -124,6 +214,8 @@ export const CheckoutDrawer: React.FC<CheckoutDrawerProps> = ({ isOpen, onClose,
 
     const payload = {
       addressId: selectedAddress,
+      deliveryPincode: selectedAddrObj?.pincode,
+      couponCode: couponCode || undefined,
       paymentMethodId: selectedPayment,
       paymentMethod: selectedPayment === 'COD' ? 'cod' : 'razorpay',
       items: cart.map(item => ({
@@ -133,7 +225,7 @@ export const CheckoutDrawer: React.FC<CheckoutDrawerProps> = ({ isOpen, onClose,
         deliveryTime: item.product.deliveryTime,
         specs: item.product.specs,
       })),
-      total,
+      total: effectiveTotal,
       notes: combinedNotes || scheduledSlotInfo || undefined,
       bookingMode: bookingMode || undefined,
       prescriptionUrl: rxPrescriptionUrl || undefined,
@@ -154,8 +246,7 @@ export const CheckoutDrawer: React.FC<CheckoutDrawerProps> = ({ isOpen, onClose,
         return;
       }
 
-      // Online Payment via Razorpay — Atomic Pre-order Intent Flow
-      // Does NOT create an order in the database yet.
+      // Online Payment via Razorpay — Atomic Pre-order Intent Flow (Server-verified amount)
       const res = await api.post<{
         razorpayOrderId: string;
         amount: number;
@@ -164,7 +255,12 @@ export const CheckoutDrawer: React.FC<CheckoutDrawerProps> = ({ isOpen, onClose,
         receiptNumber: string;
       }>('/api/payments/create-intent', {
         items: payload.items,
-        total,
+        total: effectiveTotal,
+        addressId: selectedAddress,
+        deliveryPincode: selectedAddrObj?.pincode,
+        latitude: payload.latitude,
+        longitude: payload.longitude,
+        couponCode: couponCode || undefined,
         vertical: currentVertical,
       });
 
@@ -507,6 +603,85 @@ export const CheckoutDrawer: React.FC<CheckoutDrawerProps> = ({ isOpen, onClose,
                 )}
               </div>
 
+            {/* Delivery & Shiprocket Live Store Breakdown */}
+              {(quoteLoading || quoteError || (liveQuote?.storeBreakdown && liveQuote.storeBreakdown.some(s => s.channel === 'traditional'))) && (
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-xs font-black uppercase tracking-wider text-brand-slate font-heading flex items-center gap-1.5">
+                      <Truck className="w-3.5 h-3.5 text-brand-blue" />
+                      <span>Shiprocket Courier &amp; ETA</span>
+                    </h3>
+                    {liveQuote?.storeBreakdown && liveQuote.storeBreakdown.filter(s => s.channel === 'traditional').length > 1 && (
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">
+                        {liveQuote.storeBreakdown.filter(s => s.channel === 'traditional').length} Separate Vendor Shipments
+                      </span>
+                    )}
+                  </div>
+
+                  {quoteLoading ? (
+                    <div className="p-3.5 rounded-xl border border-blue-200 bg-blue-50/70 flex items-center gap-2 text-xs font-bold text-blue-900">
+                      <Loader2 className="w-4 h-4 animate-spin text-brand-blue shrink-0" />
+                      <span>Calculating live Shiprocket shipping &amp; delivery date for your pincode...</span>
+                    </div>
+                  ) : quoteError ? (
+                    <div className="p-3 rounded-xl border border-red-200 bg-red-50 text-xs font-semibold text-red-700 flex items-center gap-2">
+                      <AlertTriangle className="w-4 h-4 shrink-0" />
+                      <span>{quoteError}</span>
+                    </div>
+                  ) : liveQuote?.unserviceableMessage ? (
+                    <div className="p-3 rounded-xl border border-red-200 bg-red-50 text-xs font-bold text-red-700 flex items-start gap-2">
+                      <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                      <span>{liveQuote.unserviceableMessage}</span>
+                    </div>
+                  ) : (
+                    <div className="space-y-2">
+                      {liveQuote?.storeBreakdown
+                        ?.filter(s => s.channel === 'traditional')
+                        .map((st, idx) => {
+                          const minDays = parseInt(String(st.estimatedDeliveryDays || '3').match(/\d+/)?.[0] || '3', 10);
+                          const etaBadge = !st.serviceable
+                            ? 'Not Serviceable'
+                            : minDays === 0
+                            ? '⚡ Same-Day Delivery'
+                            : minDays === 1
+                            ? '🚀 Delivery Tomorrow (1 Day)'
+                            : `🚚 Delivery in ${st.estimatedDeliveryDays} Days${st.etd ? ` (by ${st.etd})` : ''}`;
+
+                          return (
+                            <div
+                              key={`${st.vendorId || 'store'}-${idx}`}
+                              className={`p-3 rounded-xl border text-xs space-y-1 ${
+                                st.serviceable ? 'bg-slate-50 border-slate-200' : 'bg-red-50 border-red-200'
+                              }`}
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="font-extrabold text-brand-graphite truncate">{st.vendorName}</span>
+                                <span className="font-black text-brand-graphite font-numbers shrink-0">
+                                  {st.serviceable ? `₹${st.shippingFee}` : 'Unavailable'}
+                                </span>
+                              </div>
+                              <div className="flex items-center justify-between gap-2 text-[10.5px] text-slate-500 font-semibold">
+                                <span>
+                                  From {st.originCity || 'Vendor'} ({st.pickupPincode || 'Store'}) → {st.deliveryPincode} • {st.chargeableWeightKg || 0.5} kg
+                                </span>
+                                <span className="text-slate-600">{st.courierName}</span>
+                              </div>
+                              <div className="flex items-center justify-between pt-1">
+                                <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
+                                  st.serviceable ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-red-100 text-red-700'
+                                }`}>
+                                  {etaBadge}
+                                </span>
+                                <span className="text-[10px] text-slate-400">{st.itemCount} item(s) • Separate GST Invoice</span>
+                              </div>
+                            </div>
+                          );
+                        })}
+                    </div>
+                  )}
+                </div>
+              )}
+
               {/* Payment Method */}
               <div className="space-y-3">
                 <div className="flex items-center justify-between">
@@ -582,39 +757,43 @@ export const CheckoutDrawer: React.FC<CheckoutDrawerProps> = ({ isOpen, onClose,
             <div className="bg-white border-t border-brand-border p-5 pb-safe">
               <div className="flex flex-col gap-2 mb-4 font-numbers text-xs text-brand-slate font-bold">
                 <div className="flex justify-between">
-                  <span>Subtotal ({cart.length} items)</span>
-                  <span className="text-brand-graphite">₹{subtotal.toLocaleString('en-IN')}</span>
+                  <span>1. Product Charge ({cart.length} items)</span>
+                  <span className="text-brand-graphite">₹{effectiveSubtotal.toLocaleString('en-IN')}</span>
                 </div>
-                {discount > 0 && (
+                {effectiveDiscount > 0 && (
                   <div className="flex justify-between text-brand-green">
                     <span>Discount applied</span>
-                    <span>- ₹{discount.toLocaleString('en-IN')}</span>
+                    <span>- ₹{effectiveDiscount.toLocaleString('en-IN')}</span>
                   </div>
                 )}
                 <div className="flex justify-between">
-                  <span>Delivery Fee</span>
-                  <span className={delivery === 0 ? 'text-brand-green' : 'text-brand-graphite'}>
-                    {delivery === 0 ? 'FREE' : `₹${delivery}`}
+                  <span>2. Platform Charge</span>
+                  <span className="text-brand-graphite">
+                    {quoteLoading && isShopVertical ? 'Calculating...' : `₹${(effectivePlatformFee || 0).toLocaleString('en-IN')}`}
                   </span>
                 </div>
-                {platformFee != null && platformFee > 0 && (
-                  <div className="flex justify-between">
-                    <span>Platform Fee</span>
-                    <span className="text-brand-graphite">₹{platformFee.toLocaleString('en-IN')}</span>
-                  </div>
-                )}
+                <div className="flex justify-between">
+                  <span>3. {isShopVertical ? 'Shipping Charge (Shiprocket)' : 'Delivery Fee'}</span>
+                  <span className={effectiveDelivery === 0 ? 'text-brand-green' : 'text-brand-graphite'}>
+                    {quoteLoading && isShopVertical
+                      ? 'Calculating...'
+                      : effectiveDelivery === 0
+                      ? 'FREE'
+                      : `₹${effectiveDelivery.toLocaleString('en-IN')}`}
+                  </span>
+                </div>
                 <div className="flex justify-between border-b border-brand-border pb-3 text-[11px] text-gray-400 font-normal">
                   <span>Taxes (GST Included)</span>
                   <span>Included</span>
                 </div>
                 <div className="flex justify-between pt-1 text-sm font-black text-brand-graphite">
                   <span>Total Payable</span>
-                  <span>₹{total.toLocaleString('en-IN')}</span>
+                  <span>₹{effectiveTotal.toLocaleString('en-IN')}</span>
                 </div>
               </div>
 
               <button
-                disabled={isSubmitting || !selectedAddress || (!selectedPayment && selectedPayment !== 'COD')}
+                disabled={isSubmitting || quoteLoading || isCheckoutBlockedByServiceability || !selectedAddress || (!selectedPayment && selectedPayment !== 'COD')}
                 onClick={handlePlaceOrder}
                 className="w-full py-3.5 bg-brand-green hover:bg-emerald-650 text-white rounded-button text-xs font-black uppercase tracking-widest flex items-center justify-center gap-2 shadow-premium disabled:opacity-50 transition-colors cursor-pointer"
               >
@@ -625,7 +804,7 @@ export const CheckoutDrawer: React.FC<CheckoutDrawerProps> = ({ isOpen, onClose,
                   </>
                 ) : (
                   <>
-                    <span>Confirm Order — ₹{total.toLocaleString('en-IN')}</span>
+                    <span>Confirm Order — ₹{effectiveTotal.toLocaleString('en-IN')}</span>
                     <ChevronRight className="w-4 h-4" />
                   </>
                 )}
