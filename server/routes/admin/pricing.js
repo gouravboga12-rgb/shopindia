@@ -3,11 +3,157 @@ const router = express.Router();
 const prisma = require('../../lib/prisma');
 const { verifyToken } = require('../../middleware/auth');
 const { requireRole } = require('../../middleware/rbac');
-const { simulatePricing, invalidatePricingCache } = require('../../lib/pricing');
+const { simulatePricing, invalidatePricingCache, DEFAULT_COMMISSION_SLABS } = require('../../lib/pricing');
 
 // Super admin only access for financial pricing controls
 router.use(verifyToken);
 router.use(requireRole('super_admin'));
+
+/**
+ * GET /api/admin/pricing/slabs/:vertical
+ * Returns relational CommissionSlab rows strictly for 'shop' or 'quick' (auto-seeds defaults if empty)
+ */
+router.get('/slabs/:vertical', async (req, res) => {
+  try {
+    const vertical = String(req.params.vertical || '').toLowerCase();
+    if (!['shop', 'quick'].includes(vertical)) {
+      return res.status(400).json({ error: 'Invalid vertical. Must be "shop" or "quick".' });
+    }
+
+    let slabs = await prisma.commissionSlab.findMany({
+      where: { vertical, isActive: true },
+      orderBy: [{ sortOrder: 'asc' }, { minPrice: 'asc' }],
+    });
+
+    if (slabs.length === 0) {
+      await prisma.commissionSlab.createMany({
+        data: DEFAULT_COMMISSION_SLABS.map((s, idx) => ({
+          vertical,
+          minPrice: s.minPrice,
+          maxPrice: s.maxPrice,
+          commissionPct: s.commissionPct,
+          sortOrder: idx + 1,
+          isActive: true,
+        })),
+      });
+      slabs = await prisma.commissionSlab.findMany({
+        where: { vertical, isActive: true },
+        orderBy: [{ sortOrder: 'asc' }, { minPrice: 'asc' }],
+      });
+      invalidatePricingCache();
+    }
+
+    res.json({
+      success: true,
+      vertical,
+      slabs: slabs.map((s) => ({
+        ...s,
+        commissionPct: parseFloat(s.commissionPct),
+      })),
+    });
+  } catch (err) {
+    console.error('[AdminPricing] Error fetching slabs:', err);
+    res.status(500).json({ error: 'Failed to fetch commission slabs' });
+  }
+});
+
+/**
+ * PUT /api/admin/pricing/slabs/:vertical
+ * Atomically replaces relational CommissionSlab rows for 'shop' or 'quick' without affecting the other vertical
+ */
+router.put('/slabs/:vertical', async (req, res) => {
+  try {
+    const vertical = String(req.params.vertical || '').toLowerCase();
+    if (!['shop', 'quick'].includes(vertical)) {
+      return res.status(400).json({ error: 'Invalid vertical. Must be "shop" or "quick".' });
+    }
+
+    const { slabs } = req.body || {};
+    if (!Array.isArray(slabs) || slabs.length === 0) {
+      return res.status(400).json({ error: 'At least one commission slab tier is required.' });
+    }
+
+    const normalized = slabs.map((s, idx) => ({
+      minPrice: Number(s.minPrice),
+      maxPrice: s.maxPrice === null || s.maxPrice === undefined || s.maxPrice === '' ? null : Number(s.maxPrice),
+      commissionPct: parseFloat(s.commissionPct),
+      sortOrder: idx + 1,
+    }));
+
+    // Validate contiguous, non-overlapping tiers
+    if (normalized[0].minPrice !== 0) {
+      return res.status(400).json({ error: 'First tier must start at ₹0.' });
+    }
+    for (let i = 0; i < normalized.length; i++) {
+      const cur = normalized[i];
+      if (isNaN(cur.minPrice) || cur.minPrice < 0) {
+        return res.status(400).json({ error: `Tier ${i + 1}: Invalid minimum price.` });
+      }
+      if (isNaN(cur.commissionPct) || cur.commissionPct < 0 || cur.commissionPct > 75) {
+        return res.status(400).json({ error: `Tier ${i + 1}: Commission % must be between 0% and 75%.` });
+      }
+      if (i < normalized.length - 1) {
+        if (cur.maxPrice === null || isNaN(cur.maxPrice) || cur.maxPrice <= cur.minPrice) {
+          return res.status(400).json({ error: `Tier ${i + 1}: Maximum price must be greater than minimum price.` });
+        }
+        const next = normalized[i + 1];
+        if (Number(cur.maxPrice) !== Number(next.minPrice)) {
+          return res.status(400).json({
+            error: `Tier ${i + 1} max (₹${cur.maxPrice}) must match Tier ${i + 2} min (₹${next.minPrice}) with no gaps.`,
+          });
+        }
+      } else {
+        // Last tier must be open-ended ("Above ₹X")
+        cur.maxPrice = null;
+      }
+    }
+
+    const oldSlabs = await prisma.commissionSlab.findMany({
+      where: { vertical },
+      orderBy: { sortOrder: 'asc' },
+    });
+
+    await prisma.$transaction(async (tx) => {
+      await tx.commissionSlab.deleteMany({ where: { vertical } });
+      await tx.commissionSlab.createMany({
+        data: normalized.map((s) => ({
+          vertical,
+          minPrice: s.minPrice,
+          maxPrice: s.maxPrice,
+          commissionPct: s.commissionPct,
+          sortOrder: s.sortOrder,
+          isActive: true,
+        })),
+      });
+    });
+
+    await prisma.settingsAuditLog.create({
+      data: {
+        settingKey: `commission_slabs_${vertical}`,
+        oldValue: JSON.stringify(oldSlabs),
+        newValue: JSON.stringify(normalized),
+        changedBy: req.user?.id || 'super_admin',
+      },
+    }).catch(() => {});
+
+    invalidatePricingCache();
+
+    const saved = await prisma.commissionSlab.findMany({
+      where: { vertical, isActive: true },
+      orderBy: { sortOrder: 'asc' },
+    });
+
+    res.json({
+      success: true,
+      vertical,
+      message: `${vertical === 'shop' ? 'Shop India' : 'Quick Shopping'} commission slabs updated and synced live!`,
+      slabs: saved.map((s) => ({ ...s, commissionPct: parseFloat(s.commissionPct) })),
+    });
+  } catch (err) {
+    console.error('[AdminPricing] Error saving slabs:', err);
+    res.status(500).json({ error: err.message || 'Failed to save commission slabs' });
+  }
+});
 
 /**
  * GET /api/admin/pricing/rules

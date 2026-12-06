@@ -160,14 +160,19 @@ async function buildAuthoritativeQuote({
           ? 'quick'
           : 'shop';
 
+    const cleanUnitPrice =
+      itemVertical === 'services'
+        ? Number(p?.basePrice ?? it.price ?? 0)
+        : Number(p?.vendorPrice != null && p.vendorPrice > 0 ? p.vendorPrice : (p?.basePrice ?? it.price ?? 0));
+
     return {
       productId: it.productId,
       vendorId: p?.vendorId || it.vendorId,
       categoryId: p?.categoryId || it.categoryId,
       categoryName: p?.category?.name,
       name: p?.name || it.name || 'Product Item',
-      price: Number(p?.basePrice ?? it.price ?? 0),
-      vendorPrice: p?.vendorPrice != null ? Number(p.vendorPrice) : Number(p?.basePrice ?? it.price ?? 0),
+      price: cleanUnitPrice,
+      vendorPrice: p?.vendorPrice != null && p.vendorPrice > 0 ? Number(p.vendorPrice) : Number(p?.basePrice ?? it.price ?? 0),
       mrp: p?.mrp,
       quantity: Math.max(1, Number(it.quantity) || 1),
       fulfillmentType: itemChannel,

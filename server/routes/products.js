@@ -68,6 +68,9 @@ function parseProductDescription(raw) {
 /** GET /api/products — public storefront catalog */
 router.get('/', async (req, res) => {
   try {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
     const { lat, lng, city, pincode, vertical: requestedVertical } = req.query;
 
     const customerLat = lat !== undefined && lat !== '' && !isNaN(parseFloat(lat)) ? parseFloat(lat) : null;
@@ -254,14 +257,18 @@ router.get('/', async (req, res) => {
 
       const { description: cleanDesc, showcaseReviews } = parseProductDescription(p.description);
 
+      const cleanMerchantPrice = (vertical === 'shop' || vertical === 'quick') && p.vendorPrice != null && p.vendorPrice > 0
+        ? p.vendorPrice
+        : p.basePrice;
+
       mapped.push({
         id: p.id,
         title: p.name,
         name: p.name,
         description: cleanDesc,
         showcaseReviews: showcaseReviews || [],
-        price: p.basePrice,
-        originalPrice: p.mrp || p.basePrice,
+        price: cleanMerchantPrice,
+        originalPrice: p.mrp || cleanMerchantPrice,
         rating: p.ratingAvg,
         ratingCount: p.ratingCount,
         image: p.images && p.images.length ? p.images[0].url : '',

@@ -14,29 +14,38 @@
 
 const prisma = require('./prisma');
 
-// In-memory cache for pricing rules & settings (TTL: 60s)
+// In-memory cache for pricing rules, slabs & settings (TTL: 60s)
 let _ruleCache = null;
+let _slabsCache = null;
 let _settingsCache = null;
 let _cacheTimestamp = 0;
 const CACHE_TTL_MS = 60 * 1000;
 
+const DEFAULT_COMMISSION_SLABS = [
+  { minPrice: 0, maxPrice: 10000, commissionPct: 10, sortOrder: 1 },
+  { minPrice: 10000, maxPrice: 100000, commissionPct: 8, sortOrder: 2 },
+  { minPrice: 100000, maxPrice: 1000000, commissionPct: 5, sortOrder: 3 },
+  { minPrice: 1000000, maxPrice: null, commissionPct: 3, sortOrder: 4 },
+];
+
 function invalidatePricingCache() {
   _ruleCache = null;
+  _slabsCache = null;
   _settingsCache = null;
   _cacheTimestamp = 0;
 }
 
 /**
- * Fetch and cache all active pricing rules, delivery pay rules, and platform settings.
+ * Fetch and cache all active pricing rules, commission slabs, delivery pay rules, and platform settings.
  */
 async function getCachedRules() {
   const now = Date.now();
-  if (_ruleCache && _settingsCache && (now - _cacheTimestamp < CACHE_TTL_MS)) {
-    return { rules: _ruleCache, settings: _settingsCache };
+  if (_ruleCache && _slabsCache && _settingsCache && (now - _cacheTimestamp < CACHE_TTL_MS)) {
+    return { rules: _ruleCache, slabs: _slabsCache, settings: _settingsCache };
   }
 
   try {
-    const [pricingRules, deliveryRules, settings] = await Promise.all([
+    const [pricingRules, deliveryRules, commissionSlabs, settings] = await Promise.all([
       prisma.pricingRule.findMany({
         where: { isActive: true },
         orderBy: { createdAt: 'desc' }
@@ -45,6 +54,10 @@ async function getCachedRules() {
         where: { isActive: true },
         orderBy: { createdAt: 'desc' }
       }),
+      prisma.commissionSlab.findMany({
+        where: { isActive: true },
+        orderBy: [{ sortOrder: 'asc' }, { minPrice: 'asc' }]
+      }).catch(() => []),
       prisma.appSetting.findMany()
     ]);
 
@@ -54,25 +67,48 @@ async function getCachedRules() {
     });
 
     _ruleCache = { pricingRules, deliveryRules };
+    _slabsCache = commissionSlabs || [];
     _settingsCache = settingsMap;
     _cacheTimestamp = now;
 
-    return { rules: _ruleCache, settings: _settingsCache };
+    return { rules: _ruleCache, slabs: _slabsCache, settings: _settingsCache };
   } catch (err) {
     console.warn('[PricingEngine] Failed to load rules from DB, using defaults:', err.message);
     return {
       rules: { pricingRules: [], deliveryRules: [] },
+      slabs: [],
       settings: {}
     };
   }
 }
 
 /**
+ * Resolve commission % from relational CommissionSlab rows strictly for 'shop' or 'quick'
+ */
+function resolveSlabCommissionPct(slabsList = [], vertical = 'shop', itemPrice = 0) {
+  const price = Math.max(0, Number(itemPrice) || 0);
+  const verticalSlabs = (slabsList || [])
+    .filter(s => s.vertical === vertical && s.isActive !== false)
+    .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0) || a.minPrice - b.minPrice);
+
+  const activeSlabs = verticalSlabs.length > 0 ? verticalSlabs : DEFAULT_COMMISSION_SLABS;
+
+  for (const slab of activeSlabs) {
+    const minP = Number(slab.minPrice) || 0;
+    const maxP = slab.maxPrice !== null && slab.maxPrice !== undefined ? Number(slab.maxPrice) : null;
+    if (price >= minP && (maxP === null || price <= maxP)) {
+      return parseFloat(slab.commissionPct);
+    }
+  }
+  return parseFloat(activeSlabs[activeSlabs.length - 1]?.commissionPct ?? 10);
+}
+
+/**
  * Resolve the most specific pricing rule for a given context.
  * Priority: Product > Vendor > Category > Vertical > Global
  */
-async function resolvePricingRule({ productId, vendorId, categoryId, vertical = 'shop' } = {}) {
-  const { rules } = await getCachedRules();
+async function resolvePricingRule({ productId, vendorId, categoryId, vertical = 'shop', itemPrice = null } = {}) {
+  const { rules, slabs, settings } = await getCachedRules();
   const list = rules.pricingRules || [];
 
   // 1. Product level
@@ -101,12 +137,27 @@ async function resolvePricingRule({ productId, vendorId, categoryId, vertical = 
       ? 'services'
       : 'shop';
 
-  // 4a. Check database vertical pricing rule
+  // 4a. For Shop India & Quick Shopping: use relational CommissionSlab tiers when itemPrice is known
+  if ((canonicalVertical === 'shop' || canonicalVertical === 'quick') && itemPrice != null) {
+    const verticalSlabs = (slabs || []).filter(s => s.vertical === canonicalVertical);
+    if (verticalSlabs.length > 0) {
+      const slabPct = resolveSlabCommissionPct(verticalSlabs, canonicalVertical, itemPrice);
+      return {
+        id: `slab_${canonicalVertical}`,
+        scope: 'slab',
+        vertical: canonicalVertical,
+        commissionPct: slabPct,
+        includeGateway: true,
+        isActive: true
+      };
+    }
+  }
+
+  // 4b. Check database vertical pricing rule (and keep Services untouched)
   const verticalRule = list.find(r => r.scope === 'vertical' && (r.vertical === canonicalVertical || r.vertical === normVertical));
   if (verticalRule) return verticalRule;
 
-  // 4b. Strict isolated fallback to appSetting for the specific vertical (no cross-vertical leaking)
-  const { settings } = await getCachedRules();
+  // 4c. Strict isolated fallback to appSetting or default slabs
   if (canonicalVertical === 'services') {
     const pct = settings && settings['service_commission_pct'] != null ? parseFloat(settings['service_commission_pct']) : 15.0;
     return {
@@ -119,7 +170,9 @@ async function resolvePricingRule({ productId, vendorId, categoryId, vertical = 
     };
   }
   if (canonicalVertical === 'quick') {
-    const pct = settings && settings['quick_commission_pct'] != null ? parseFloat(settings['quick_commission_pct']) : 10.0;
+    const pct = itemPrice != null
+      ? resolveSlabCommissionPct(DEFAULT_COMMISSION_SLABS, 'quick', itemPrice)
+      : (settings && settings['quick_commission_pct'] != null ? parseFloat(settings['quick_commission_pct']) : 10.0);
     return {
       id: 'settings_quick',
       scope: 'vertical',
@@ -130,7 +183,9 @@ async function resolvePricingRule({ productId, vendorId, categoryId, vertical = 
     };
   }
   if (canonicalVertical === 'shop') {
-    const pct = settings && settings['shop_commission_pct'] != null ? parseFloat(settings['shop_commission_pct']) : 10.0;
+    const pct = itemPrice != null
+      ? resolveSlabCommissionPct(DEFAULT_COMMISSION_SLABS, 'shop', itemPrice)
+      : (settings && settings['shop_commission_pct'] != null ? parseFloat(settings['shop_commission_pct']) : 10.0);
     return {
       id: 'settings_shop',
       scope: 'vertical',
@@ -174,7 +229,10 @@ async function calculateItemPricing({
   rule = null,
   context = {}
 } = {}) {
-  const resolvedRule = rule || await resolvePricingRule(context);
+  const effectiveItemPrice = vendorPrice != null && Number(vendorPrice) > 0
+    ? Number(vendorPrice)
+    : Number(basePrice || 0);
+  const resolvedRule = rule || await resolvePricingRule({ ...context, itemPrice: effectiveItemPrice });
   const commissionPct = parseFloat(resolvedRule.commissionPct || 10.00);
   const includeGateway = resolvedRule.includeGateway !== false;
 
@@ -363,7 +421,7 @@ async function calculateCartTotals({
 
   for (const item of items) {
     const qty = Number(item.quantity) || 1;
-    const basePrice = Number(item.price || item.basePrice || item.vendorPrice || 0);
+    const basePrice = Number(item.vendorPrice ?? item.price ?? item.basePrice ?? 0);
 
     // Defense-in-depth: Determine if the specific item is a physical good or a service
     const isPhysicalItem = item.fulfillmentType === 'traditional' || 
@@ -582,6 +640,8 @@ async function simulatePricing({
 }
 
 module.exports = {
+  DEFAULT_COMMISSION_SLABS,
+  resolveSlabCommissionPct,
   resolvePricingRule,
   calculateItemPricing,
   calculateDeliveryPricing,

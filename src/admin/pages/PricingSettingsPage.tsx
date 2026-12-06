@@ -6,6 +6,31 @@ import {
   Sparkles, Moon, Clock, Calendar, Truck
 } from 'lucide-react';
 
+interface CommissionSlabItem {
+  id?: string;
+  vertical?: string;
+  minPrice: number;
+  maxPrice: number | null;
+  commissionPct: number;
+  sortOrder?: number;
+}
+
+const DEFAULT_UI_SLABS: CommissionSlabItem[] = [
+  { minPrice: 0, maxPrice: 10000, commissionPct: 10, sortOrder: 1 },
+  { minPrice: 10000, maxPrice: 100000, commissionPct: 8, sortOrder: 2 },
+  { minPrice: 100000, maxPrice: 1000000, commissionPct: 5, sortOrder: 3 },
+  { minPrice: 1000000, maxPrice: null, commissionPct: 3, sortOrder: 4 },
+];
+
+function matchSlabForPreview(slabs: CommissionSlabItem[], price: number) {
+  for (const s of slabs) {
+    if (price >= s.minPrice && (s.maxPrice === null || price <= s.maxPrice)) {
+      return s;
+    }
+  }
+  return slabs[slabs.length - 1] || DEFAULT_UI_SLABS[0];
+}
+
 interface PricingRule {
   id: string;
   scope: string;
@@ -178,6 +203,8 @@ export const PricingSettingsPage: React.FC = () => {
 
   // Core Data
   const [rules, setRules] = useState<PricingRule[]>([]);
+  const [shopSlabs, setShopSlabs] = useState<CommissionSlabItem[]>(DEFAULT_UI_SLABS);
+  const [quickSlabs, setQuickSlabs] = useState<CommissionSlabItem[]>(DEFAULT_UI_SLABS);
   const [deliveryRule, setDeliveryRule] = useState<DeliveryPayRule>({
     scope: 'global',
     basePayPerOrder: '30',
@@ -256,15 +283,19 @@ export const PricingSettingsPage: React.FC = () => {
   const loadData = async () => {
     setLoading(true);
     try {
-      const [rRes, dRes, sRes, catRes, venRes, srRes]: any = await Promise.all([
+      const [rRes, dRes, sRes, catRes, venRes, srRes, shopSlabRes, quickSlabRes]: any = await Promise.all([
         api.get('/api/admin/pricing/rules').catch(() => ({ rules: [] })),
         api.get('/api/admin/pricing/delivery-rules').catch(() => ({ rules: [] })),
         api.get('/api/admin/pricing/settings').catch(() => ({ settings: {} })),
         api.get('/api/categories').catch(() => ({ categories: [] })),
         api.get('/api/admin/vendors').catch(() => ({ vendors: [] })),
-        api.get('/api/shiprocket/status').catch(() => null)
+        api.get('/api/shiprocket/status').catch(() => null),
+        api.get('/api/admin/pricing/slabs/shop').catch(() => null),
+        api.get('/api/admin/pricing/slabs/quick').catch(() => null)
       ]);
       if (srRes) setShiprocketStatus(srRes);
+      if (shopSlabRes?.slabs?.length) setShopSlabs(shopSlabRes.slabs);
+      if (quickSlabRes?.slabs?.length) setQuickSlabs(quickSlabRes.slabs);
 
       loadOperatingStatus();
 
@@ -309,6 +340,76 @@ export const PricingSettingsPage: React.FC = () => {
   useEffect(() => {
     loadData();
   }, []);
+
+  const updateSlabList = (
+    setter: React.Dispatch<React.SetStateAction<CommissionSlabItem[]>>,
+    idx: number,
+    field: 'maxPrice' | 'commissionPct',
+    rawValue: string
+  ) => {
+    setter(prev => {
+      const next = prev.map(s => ({ ...s }));
+      if (field === 'commissionPct') {
+        next[idx].commissionPct = Math.max(0, Math.min(75, parseFloat(rawValue) || 0));
+      } else if (field === 'maxPrice' && idx < next.length - 1) {
+        const val = Math.max(next[idx].minPrice + 1, parseFloat(rawValue) || 0);
+        next[idx].maxPrice = val;
+        // Contiguously link next tier's minPrice so there are never gaps
+        next[idx + 1].minPrice = val;
+        // Cascade if next tier's maxPrice is now <= new minPrice
+        for (let j = idx + 1; j < next.length - 1; j++) {
+          if (next[j].maxPrice !== null && (next[j].maxPrice as number) <= next[j].minPrice) {
+            next[j].maxPrice = next[j].minPrice + 10000;
+            next[j + 1].minPrice = next[j].maxPrice as number;
+          }
+        }
+      }
+      return next;
+    });
+  };
+
+  const addSlabTier = (setter: React.Dispatch<React.SetStateAction<CommissionSlabItem[]>>) => {
+    setter(prev => {
+      if (prev.length >= 8) return prev;
+      const next = prev.map(s => ({ ...s }));
+      const last = next[next.length - 1];
+      const newMax = last.minPrice + 500000;
+      last.maxPrice = newMax;
+      next.push({
+        minPrice: newMax,
+        maxPrice: null,
+        commissionPct: Math.max(1, last.commissionPct - 1),
+        sortOrder: next.length + 1,
+      });
+      return next;
+    });
+  };
+
+  const removeSlabTier = (setter: React.Dispatch<React.SetStateAction<CommissionSlabItem[]>>, idx: number) => {
+    setter(prev => {
+      if (prev.length <= 2 || idx === 0 || idx === prev.length - 1) return prev;
+      const next = prev.filter((_, i) => i !== idx).map(s => ({ ...s }));
+      next[idx].minPrice = next[idx - 1].maxPrice ?? next[idx - 1].minPrice;
+      return next;
+    });
+  };
+
+  const saveSlabs = async (vertical: 'shop' | 'quick', slabsToSave: CommissionSlabItem[]) => {
+    const key = `${vertical}_slabs`;
+    setSavingKey(key);
+    try {
+      const res: any = await api.put(`/api/admin/pricing/slabs/${vertical}`, { slabs: slabsToSave });
+      if (res?.slabs) {
+        if (vertical === 'shop') setShopSlabs(res.slabs);
+        else setQuickSlabs(res.slabs);
+      }
+      showToast(res?.message || `${vertical === 'shop' ? 'Shop India' : 'Quick Shopping'} slabs saved!`, 'success');
+    } catch (err: any) {
+      showToast(err.message || 'Failed to save commission slabs', 'error');
+    } finally {
+      setSavingKey(null);
+    }
+  };
 
   // Save Settings Helper
   const saveSettingsBundle = async (
@@ -518,7 +619,7 @@ export const PricingSettingsPage: React.FC = () => {
             </div>
           </div>
 
-          {/* Card 0: Platform Base Product Commission Rate */}
+          {/* Card 0: Dynamic Price-Slab Product Commission Tiers (Shop India E-Commerce) */}
           <div className="bg-white rounded-3xl p-6 md:p-8 border border-gray-100 shadow-sm space-y-6">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-gray-100 pb-4">
               <div className="flex items-center gap-3">
@@ -526,126 +627,144 @@ export const PricingSettingsPage: React.FC = () => {
                   %
                 </div>
                 <div>
-                  <h3 className="text-base font-extrabold text-gray-900">Platform Product Commission Rate (Shop India E-Commerce)</h3>
+                  <h3 className="text-base font-extrabold text-gray-900">Shop India Dynamic Price-Slab Commissions</h3>
                   <p className="text-xs text-gray-500">
-                    Base markup percentage added to vendor base price for nationwide courier orders. Vendors receive 100% of their base listing price.
+                    Independent relational tiers for Shop India. Edit any range or % — updates user checkout immediately. Vendors receive 100% of their product price.
                   </p>
                 </div>
               </div>
 
-              <button
-                type="button"
-                onClick={() =>
-                  saveSettingsBundle(
-                    { shop_commission_pct: settings.shop_commission_pct || '10' },
-                    undefined,
-                    'shop_commission',
-                    'Shop India product commission rate saved successfully!'
-                  )
-                }
-                disabled={savingKey === 'shop_commission'}
-                className="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-extrabold flex items-center gap-2 shadow-sm transition-all disabled:opacity-50 cursor-pointer active:scale-95"
-              >
-                <Save className="w-4 h-4" />
-                <span>{savingKey === 'shop_commission' ? 'Saving...' : 'Save Commission Rate'}</span>
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => addSlabTier(setShopSlabs)}
+                  className="px-3.5 py-2.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Add Tier</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => saveSlabs('shop', shopSlabs)}
+                  disabled={savingKey === 'shop_slabs'}
+                  className="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-extrabold flex items-center gap-2 shadow-sm transition-all disabled:opacity-50 cursor-pointer active:scale-95"
+                >
+                  <Save className="w-4 h-4" />
+                  <span>{savingKey === 'shop_slabs' ? 'Saving...' : 'Save Shop India Slabs'}</span>
+                </button>
+              </div>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-8 items-center">
-              {/* Left Column: Slider and Rate Controls */}
-              <div className="space-y-4">
-                <div className="flex items-center justify-between">
-                  <label className="text-xs font-bold text-gray-700 uppercase tracking-wider">
-                    Admin Commission Percentage (%)
-                  </label>
-                  <span className="text-xs font-black text-indigo-600 bg-indigo-50 px-2.5 py-0.5 rounded-lg border border-indigo-100">
-                    {settings.shop_commission_pct || '10'}%
-                  </span>
-                </div>
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
+              {/* Left (2 cols): Editable Slab Rows */}
+              <div className="lg:col-span-2 space-y-2.5">
+                {shopSlabs.map((slab, idx) => {
+                  const isLast = idx === shopSlabs.length - 1;
+                  return (
+                    <div key={idx} className="grid grid-cols-12 gap-2.5 items-center p-3 bg-slate-50 border border-slate-200/80 rounded-2xl text-xs">
+                      <div className="col-span-4 sm:col-span-4">
+                        <span className="text-[10px] font-bold text-gray-400 uppercase block mb-0.5">
+                          {isLast ? 'Above (₹)' : 'From (₹)'}
+                        </span>
+                        <input
+                          type="number"
+                          disabled
+                          value={slab.minPrice}
+                          className="w-full px-2.5 py-1.5 bg-gray-100 border border-gray-200 rounded-xl font-bold text-gray-700 font-numbers"
+                        />
+                      </div>
 
-                <div className="flex items-center gap-4">
-                  <input
-                    type="range"
-                    min="0"
-                    max="50"
-                    step="0.5"
-                    value={parseFloat(settings.shop_commission_pct || '10') || 0}
-                    onChange={e => setSettings({ ...settings, shop_commission_pct: e.target.value })}
-                    className="flex-1 h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-indigo-600"
-                  />
-                  <div className="flex items-center gap-1">
-                    <input
-                      type="number"
-                      min="0"
-                      max="50"
-                      step="0.5"
-                      value={settings.shop_commission_pct || '10'}
-                      onChange={e => setSettings({ ...settings, shop_commission_pct: e.target.value })}
-                      className="w-20 px-3 py-1.5 bg-gray-50 border border-gray-200 rounded-xl text-sm font-extrabold text-gray-900 text-center focus:bg-white focus:border-indigo-600 focus:outline-none"
-                    />
-                    <span className="text-xs font-bold text-gray-400">%</span>
-                  </div>
-                </div>
+                      <div className="col-span-4 sm:col-span-4">
+                        <span className="text-[10px] font-bold text-gray-400 uppercase block mb-0.5">
+                          {isLast ? 'Max Limit' : 'Up To (₹)'}
+                        </span>
+                        {isLast ? (
+                          <div className="px-2.5 py-1.5 bg-indigo-50 border border-indigo-200 rounded-xl font-extrabold text-indigo-700 text-center">
+                            No Limit (Above ₹{slab.minPrice.toLocaleString('en-IN')})
+                          </div>
+                        ) : (
+                          <input
+                            type="number"
+                            min={slab.minPrice + 1}
+                            step={500}
+                            value={slab.maxPrice ?? ''}
+                            onChange={e => updateSlabList(setShopSlabs, idx, 'maxPrice', e.target.value)}
+                            className="w-full px-2.5 py-1.5 bg-white border border-indigo-200 rounded-xl font-bold text-gray-900 font-numbers focus:ring-2 focus:ring-indigo-500 focus:outline-none"
+                          />
+                        )}
+                      </div>
 
-                {/* Split Visualizer */}
-                <div className="space-y-1.5">
-                  <div className="h-3 w-full bg-gray-100 rounded-full overflow-hidden flex shadow-inner">
-                    <div
-                      style={{ width: `${Math.min(100, Math.max(0, parseFloat(settings.shop_commission_pct || '10') || 0)) * 2}%` }}
-                      className="bg-indigo-600 h-full transition-all duration-300"
-                    />
-                    <div
-                      style={{ width: `${100 - (Math.min(100, Math.max(0, parseFloat(settings.shop_commission_pct || '10') || 0)) * 2)}%` }}
-                      className="bg-emerald-500 h-full transition-all duration-300"
-                    />
-                  </div>
-                  <div className="flex justify-between text-[11px] font-bold">
-                    <span className="text-indigo-600">Admin Markup: {settings.shop_commission_pct || '10'}%</span>
-                    <span className="text-emerald-700">Vendor Receives: 100% (Protected Base Price)</span>
-                  </div>
-                </div>
+                      <div className="col-span-3 sm:col-span-3">
+                        <span className="text-[10px] font-bold text-gray-400 uppercase block mb-0.5">Commission %</span>
+                        <div className="relative">
+                          <input
+                            type="number"
+                            min={0}
+                            max={75}
+                            step={0.5}
+                            value={slab.commissionPct}
+                            onChange={e => updateSlabList(setShopSlabs, idx, 'commissionPct', e.target.value)}
+                            className="w-full px-2.5 py-1.5 bg-white border border-indigo-200 rounded-xl font-extrabold text-indigo-700 font-numbers focus:ring-2 focus:ring-indigo-500 focus:outline-none"
+                          />
+                          <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 font-bold">%</span>
+                        </div>
+                      </div>
+
+                      <div className="col-span-1 flex justify-end pt-4">
+                        {!isLast && idx > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => removeSlabTier(setShopSlabs, idx)}
+                            className="p-1.5 text-rose-500 hover:bg-rose-50 rounded-lg cursor-pointer"
+                            title="Remove tier"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
 
-              {/* Right Column: Real-Time Payout Simulator */}
-              <div className="p-4 bg-gray-50 rounded-2xl border border-gray-200/80 space-y-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-extrabold text-gray-700">Real-Time Product Price Simulator</span>
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-xs text-gray-400 font-bold">Sample Vendor Price: ₹</span>
-                    <input
-                      type="number"
-                      value={shopSimPrice}
-                      onChange={e => setShopSimPrice(Number(e.target.value) || 0)}
-                      className="w-20 px-2 py-1 bg-white border border-gray-200 rounded-lg text-xs font-black text-gray-900 text-center focus:outline-none focus:ring-1 focus:ring-indigo-500"
-                    />
+              {/* Right Column: Real-Time Slab Simulator */}
+              {(() => {
+                const matched = matchSlabForPreview(shopSlabs, shopSimPrice);
+                const commAmt = Math.round((shopSimPrice * (matched.commissionPct / 100)) * 100) / 100;
+                return (
+                  <div className="p-4 bg-gray-50 rounded-2xl border border-gray-200/80 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-extrabold text-gray-700">Live Slab Simulator</span>
+                      <div className="flex items-center gap-1">
+                        <span className="text-xs text-gray-400 font-bold">₹</span>
+                        <input
+                          type="number"
+                          value={shopSimPrice}
+                          onChange={e => setShopSimPrice(Number(e.target.value) || 0)}
+                          className="w-24 px-2 py-1 bg-white border border-gray-200 rounded-lg text-xs font-black text-gray-900 text-center focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                        />
+                      </div>
+                    </div>
+                    <div className="text-[11px] font-bold text-indigo-700 bg-indigo-50 border border-indigo-100 px-3 py-1.5 rounded-xl">
+                      Matched Tier: ₹{matched.minPrice.toLocaleString('en-IN')} – {matched.maxPrice ? `₹${matched.maxPrice.toLocaleString('en-IN')}` : 'Above'} ({matched.commissionPct}%)
+                    </div>
+                    <div className="space-y-2 text-xs">
+                      <div className="flex justify-between items-center p-2 bg-white rounded-xl border border-gray-100">
+                        <span className="text-gray-600 font-medium">Product Price (Vendor 100%):</span>
+                        <span className="font-black text-gray-900">₹{shopSimPrice.toLocaleString('en-IN')}</span>
+                      </div>
+                      <div className="flex justify-between items-center p-2 bg-indigo-50 rounded-xl border border-indigo-100">
+                        <span className="text-indigo-900 font-semibold">Slab Commission ({matched.commissionPct}%):</span>
+                        <span className="font-black text-indigo-700">+₹{commAmt.toLocaleString('en-IN')}</span>
+                      </div>
+                      <div className="flex justify-between items-center p-2 bg-emerald-50 rounded-xl border border-emerald-100">
+                        <span className="text-emerald-900 font-bold">Before Shipping + 3%:</span>
+                        <span className="font-black text-emerald-700">₹{(shopSimPrice + commAmt).toLocaleString('en-IN')}</span>
+                      </div>
+                    </div>
                   </div>
-                </div>
-
-                <div className="space-y-2 text-xs">
-                  <div className="flex justify-between items-center p-2 bg-white rounded-xl border border-gray-100">
-                    <span className="text-gray-600 font-medium">Vendor Listing Base Price:</span>
-                    <span className="font-black text-gray-900">₹{shopSimPrice}</span>
-                  </div>
-                  <div className="flex justify-between items-center p-2 bg-indigo-50 rounded-xl border border-indigo-100">
-                    <span className="text-indigo-900 font-semibold">
-                      Admin Platform Markup ({settings.shop_commission_pct || '10'}%):
-                    </span>
-                    <span className="font-black text-indigo-700">
-                      +₹{Math.round((shopSimPrice * ((parseFloat(settings.shop_commission_pct || '10') || 0) / 100)) * 100) / 100}
-                    </span>
-                  </div>
-                  <div className="flex justify-between items-center p-2 bg-emerald-50 rounded-xl border border-emerald-100">
-                    <span className="text-emerald-900 font-bold">Customer Checkout Product Price:</span>
-                    <span className="font-black text-emerald-700">
-                      ₹{Math.round((shopSimPrice + (shopSimPrice * ((parseFloat(settings.shop_commission_pct || '10') || 0) / 100))) * 100) / 100}
-                    </span>
-                  </div>
-                  <div className="flex justify-between items-center p-2 bg-amber-50 rounded-xl border border-amber-100">
-                    <span className="text-amber-900 font-bold">Vendor Payout (Transferred to Seller):</span>
-                    <span className="font-black text-amber-700">₹{shopSimPrice} (100% Guaranteed)</span>
-                  </div>
-                </div>
-              </div>
+                );
+              })()}
             </div>
           </div>
 
@@ -812,7 +931,7 @@ export const PricingSettingsPage: React.FC = () => {
             </div>
           </div>
 
-          {/* Card: Quick Commerce Product Commission Rate */}
+          {/* Card: Quick Commerce Dynamic Price-Slab Commissions */}
           <div className="bg-white rounded-3xl p-6 md:p-8 border border-gray-100 shadow-sm space-y-6">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-gray-100 pb-4">
               <div className="flex items-center gap-3">
@@ -820,126 +939,144 @@ export const PricingSettingsPage: React.FC = () => {
                   %
                 </div>
                 <div>
-                  <h3 className="text-base font-extrabold text-gray-900">Quick Commerce Product Commission Rate</h3>
+                  <h3 className="text-base font-extrabold text-gray-900">Quick Shopping Dynamic Price-Slab Commissions</h3>
                   <p className="text-xs text-gray-500">
-                    Platform markup percentage added on quick dark-store groceries and essentials. Quick merchants receive 100% of their base listed price.
+                    Independent relational tiers for Quick Shopping (Grocery, Food, Pharmacy). Updates user checkout immediately without affecting Shop India.
                   </p>
                 </div>
               </div>
 
-              <button
-                type="button"
-                onClick={() =>
-                  saveSettingsBundle(
-                    { quick_commission_pct: settings.quick_commission_pct || '10' },
-                    undefined,
-                    'quick_commission',
-                    'Quick Shopping product commission rate saved successfully!'
-                  )
-                }
-                disabled={savingKey === 'quick_commission'}
-                className="px-5 py-2.5 bg-amber-500 hover:bg-amber-600 text-white rounded-xl text-xs font-extrabold flex items-center gap-2 shadow-sm transition-all disabled:opacity-50 cursor-pointer active:scale-95"
-              >
-                <Save className="w-4 h-4" />
-                <span>{savingKey === 'quick_commission' ? 'Saving...' : 'Save Quick Commission'}</span>
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => addSlabTier(setQuickSlabs)}
+                  className="px-3.5 py-2.5 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Add Tier</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => saveSlabs('quick', quickSlabs)}
+                  disabled={savingKey === 'quick_slabs'}
+                  className="px-5 py-2.5 bg-amber-500 hover:bg-amber-600 text-white rounded-xl text-xs font-extrabold flex items-center gap-2 shadow-sm transition-all disabled:opacity-50 cursor-pointer active:scale-95"
+                >
+                  <Save className="w-4 h-4" />
+                  <span>{savingKey === 'quick_slabs' ? 'Saving...' : 'Save Quick Slabs'}</span>
+                </button>
+              </div>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-8 items-center">
-              {/* Left Column: Slider and Rate Controls */}
-              <div className="space-y-4">
-                <div className="flex items-center justify-between">
-                  <label className="text-xs font-bold text-gray-700 uppercase tracking-wider">
-                    Quick Commission Percentage (%)
-                  </label>
-                  <span className="text-xs font-black text-amber-600 bg-amber-50 px-2.5 py-0.5 rounded-lg border border-amber-200">
-                    {settings.quick_commission_pct || '10'}%
-                  </span>
-                </div>
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
+              {/* Left (2 cols): Editable Slab Rows */}
+              <div className="lg:col-span-2 space-y-2.5">
+                {quickSlabs.map((slab, idx) => {
+                  const isLast = idx === quickSlabs.length - 1;
+                  return (
+                    <div key={idx} className="grid grid-cols-12 gap-2.5 items-center p-3 bg-amber-50/40 border border-amber-200/70 rounded-2xl text-xs">
+                      <div className="col-span-4 sm:col-span-4">
+                        <span className="text-[10px] font-bold text-gray-400 uppercase block mb-0.5">
+                          {isLast ? 'Above (₹)' : 'From (₹)'}
+                        </span>
+                        <input
+                          type="number"
+                          disabled
+                          value={slab.minPrice}
+                          className="w-full px-2.5 py-1.5 bg-gray-100 border border-gray-200 rounded-xl font-bold text-gray-700 font-numbers"
+                        />
+                      </div>
 
-                <div className="flex items-center gap-4">
-                  <input
-                    type="range"
-                    min="0"
-                    max="50"
-                    step="0.5"
-                    value={parseFloat(settings.quick_commission_pct || '10') || 0}
-                    onChange={e => setSettings({ ...settings, quick_commission_pct: e.target.value })}
-                    className="flex-1 h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-amber-500"
-                  />
-                  <div className="flex items-center gap-1">
-                    <input
-                      type="number"
-                      min="0"
-                      max="50"
-                      step="0.5"
-                      value={settings.quick_commission_pct || '10'}
-                      onChange={e => setSettings({ ...settings, quick_commission_pct: e.target.value })}
-                      className="w-20 px-3 py-1.5 bg-gray-50 border border-gray-200 rounded-xl text-sm font-extrabold text-gray-900 text-center focus:bg-white focus:border-amber-500 focus:outline-none"
-                    />
-                    <span className="text-xs font-bold text-gray-400">%</span>
-                  </div>
-                </div>
+                      <div className="col-span-4 sm:col-span-4">
+                        <span className="text-[10px] font-bold text-gray-400 uppercase block mb-0.5">
+                          {isLast ? 'Max Limit' : 'Up To (₹)'}
+                        </span>
+                        {isLast ? (
+                          <div className="px-2.5 py-1.5 bg-amber-50 border border-amber-200 rounded-xl font-extrabold text-amber-800 text-center">
+                            No Limit (Above ₹{slab.minPrice.toLocaleString('en-IN')})
+                          </div>
+                        ) : (
+                          <input
+                            type="number"
+                            min={slab.minPrice + 1}
+                            step={500}
+                            value={slab.maxPrice ?? ''}
+                            onChange={e => updateSlabList(setQuickSlabs, idx, 'maxPrice', e.target.value)}
+                            className="w-full px-2.5 py-1.5 bg-white border border-amber-200 rounded-xl font-bold text-gray-900 font-numbers focus:ring-2 focus:ring-amber-500 focus:outline-none"
+                          />
+                        )}
+                      </div>
 
-                {/* Split Visualizer */}
-                <div className="space-y-1.5">
-                  <div className="h-3 w-full bg-gray-100 rounded-full overflow-hidden flex shadow-inner">
-                    <div
-                      style={{ width: `${Math.min(100, Math.max(0, parseFloat(settings.quick_commission_pct || '10') || 0)) * 2}%` }}
-                      className="bg-amber-500 h-full transition-all duration-300"
-                    />
-                    <div
-                      style={{ width: `${100 - (Math.min(100, Math.max(0, parseFloat(settings.quick_commission_pct || '10') || 0)) * 2)}%` }}
-                      className="bg-emerald-500 h-full transition-all duration-300"
-                    />
-                  </div>
-                  <div className="flex justify-between text-[11px] font-bold">
-                    <span className="text-amber-700">Admin Markup: {settings.quick_commission_pct || '10'}%</span>
-                    <span className="text-emerald-700">Quick Merchant: 100% (Protected Listing Price)</span>
-                  </div>
-                </div>
+                      <div className="col-span-3 sm:col-span-3">
+                        <span className="text-[10px] font-bold text-gray-400 uppercase block mb-0.5">Commission %</span>
+                        <div className="relative">
+                          <input
+                            type="number"
+                            min={0}
+                            max={75}
+                            step={0.5}
+                            value={slab.commissionPct}
+                            onChange={e => updateSlabList(setQuickSlabs, idx, 'commissionPct', e.target.value)}
+                            className="w-full px-2.5 py-1.5 bg-white border border-amber-200 rounded-xl font-extrabold text-amber-700 font-numbers focus:ring-2 focus:ring-amber-500 focus:outline-none"
+                          />
+                          <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 font-bold">%</span>
+                        </div>
+                      </div>
+
+                      <div className="col-span-1 flex justify-end pt-4">
+                        {!isLast && idx > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => removeSlabTier(setQuickSlabs, idx)}
+                            className="p-1.5 text-rose-500 hover:bg-rose-50 rounded-lg cursor-pointer"
+                            title="Remove tier"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
 
-              {/* Right Column: Real-Time Payout Simulator */}
-              <div className="p-4 bg-gray-50 rounded-2xl border border-gray-200/80 space-y-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-extrabold text-gray-700">Real-Time Quick Item Price Simulator</span>
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-xs text-gray-400 font-bold">Sample Item Price: ₹</span>
-                    <input
-                      type="number"
-                      value={quickItemSimPrice}
-                      onChange={e => setQuickItemSimPrice(Number(e.target.value) || 0)}
-                      className="w-20 px-2 py-1 bg-white border border-gray-200 rounded-lg text-xs font-black text-gray-900 text-center focus:outline-none focus:ring-1 focus:ring-amber-500"
-                    />
+              {/* Right Column: Real-Time Slab Simulator */}
+              {(() => {
+                const matched = matchSlabForPreview(quickSlabs, quickItemSimPrice);
+                const commAmt = Math.round((quickItemSimPrice * (matched.commissionPct / 100)) * 100) / 100;
+                return (
+                  <div className="p-4 bg-gray-50 rounded-2xl border border-gray-200/80 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-extrabold text-gray-700">Live Quick Simulator</span>
+                      <div className="flex items-center gap-1">
+                        <span className="text-xs text-gray-400 font-bold">₹</span>
+                        <input
+                          type="number"
+                          value={quickItemSimPrice}
+                          onChange={e => setQuickItemSimPrice(Number(e.target.value) || 0)}
+                          className="w-24 px-2 py-1 bg-white border border-gray-200 rounded-lg text-xs font-black text-gray-900 text-center focus:outline-none focus:ring-1 focus:ring-amber-500"
+                        />
+                      </div>
+                    </div>
+                    <div className="text-[11px] font-bold text-amber-800 bg-amber-50 border border-amber-200 px-3 py-1.5 rounded-xl">
+                      Matched Tier: ₹{matched.minPrice.toLocaleString('en-IN')} – {matched.maxPrice ? `₹${matched.maxPrice.toLocaleString('en-IN')}` : 'Above'} ({matched.commissionPct}%)
+                    </div>
+                    <div className="space-y-2 text-xs">
+                      <div className="flex justify-between items-center p-2 bg-white rounded-xl border border-gray-100">
+                        <span className="text-gray-600 font-medium">Merchant Price (100%):</span>
+                        <span className="font-black text-gray-900">₹{quickItemSimPrice.toLocaleString('en-IN')}</span>
+                      </div>
+                      <div className="flex justify-between items-center p-2 bg-amber-50 rounded-xl border border-amber-100">
+                        <span className="text-amber-900 font-semibold">Slab Commission ({matched.commissionPct}%):</span>
+                        <span className="font-black text-amber-700">+₹{commAmt.toLocaleString('en-IN')}</span>
+                      </div>
+                      <div className="flex justify-between items-center p-2 bg-emerald-50 rounded-xl border border-emerald-100">
+                        <span className="text-emerald-900 font-bold">Before Delivery + 3%:</span>
+                        <span className="font-black text-emerald-700">₹{(quickItemSimPrice + commAmt).toLocaleString('en-IN')}</span>
+                      </div>
+                    </div>
                   </div>
-                </div>
-
-                <div className="space-y-2 text-xs">
-                  <div className="flex justify-between items-center p-2 bg-white rounded-xl border border-gray-100">
-                    <span className="text-gray-600 font-medium">Merchant Listed Item Price:</span>
-                    <span className="font-black text-gray-900">₹{quickItemSimPrice}</span>
-                  </div>
-                  <div className="flex justify-between items-center p-2 bg-amber-50 rounded-xl border border-amber-100">
-                    <span className="text-amber-900 font-semibold">
-                      Admin Quick Markup ({settings.quick_commission_pct || '10'}%):
-                    </span>
-                    <span className="font-black text-amber-700">
-                      +₹{Math.round((quickItemSimPrice * ((parseFloat(settings.quick_commission_pct || '10') || 0) / 100)) * 100) / 100}
-                    </span>
-                  </div>
-                  <div className="flex justify-between items-center p-2 bg-emerald-50 rounded-xl border border-emerald-100">
-                    <span className="text-emerald-900 font-bold">Customer Checkout Item Price:</span>
-                    <span className="font-black text-emerald-700">
-                      ₹{Math.round((quickItemSimPrice + (quickItemSimPrice * ((parseFloat(settings.quick_commission_pct || '10') || 0) / 100))) * 100) / 100}
-                    </span>
-                  </div>
-                  <div className="flex justify-between items-center p-2 bg-blue-50 rounded-xl border border-blue-100">
-                    <span className="text-blue-900 font-bold">Merchant Store Payout (Protected):</span>
-                    <span className="font-black text-blue-700">₹{quickItemSimPrice} (100% Guaranteed)</span>
-                  </div>
-                </div>
-              </div>
+                );
+              })()}
             </div>
           </div>
 

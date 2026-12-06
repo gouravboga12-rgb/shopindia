@@ -1343,3 +1343,21 @@ model ServiceDemandLead {
   @@map("service_demand_leads")
 }
 
+// ─── Dynamic Price-Slab Commission Tiers (Shop India & Quick Shopping) ────────
+// Strictly relational rows (no JSON blobs); isolated per vertical ('shop' | 'quick')
+model CommissionSlab {
+  id            String   @id @default(uuid())
+  vertical      String   // 'shop' | 'quick'
+  minPrice      Float    @default(0)
+  maxPrice      Float?   // NULL = "Above minPrice" (open-ended top tier)
+  commissionPct Decimal  @db.Decimal(5, 2)
+  sortOrder     Int      @default(0)
+  isActive      Boolean  @default(true)
+
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([vertical, isActive, sortOrder])
+  @@map("commission_slabs")
+}
+

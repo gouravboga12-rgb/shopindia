@@ -16,27 +16,24 @@ const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 *
 router.post('/preview-price', async (req, res) => {
   try {
     const { vendorPrice, basePrice, mrp, categoryId, fulfillmentType } = req.body;
-    const isTraditional = fulfillmentType === 'traditional' || fulfillmentType === 'shop';
+    const isQuick = fulfillmentType === 'quick_commerce' || fulfillmentType === 'quick';
     const pricing = await calculateItemPricing({
       vendorPrice: vendorPrice != null ? parseFloat(vendorPrice) : undefined,
       basePrice: basePrice != null ? parseFloat(basePrice) : undefined,
       mrp: mrp ? parseFloat(mrp) : null,
-      context: { vendorId: req.user.vendorId, categoryId, vertical: isTraditional ? 'shop' : 'quick' }
+      context: { vendorId: req.user.vendorId, categoryId, vertical: isQuick ? 'quick' : 'shop' }
     });
-    if (isTraditional) {
-      const cleanPrice = Number(vendorPrice || basePrice || pricing.vendorPrice || 0);
-      return res.json({
-        success: true,
-        pricing: {
-          ...pricing,
-          customerPrice: cleanPrice,
-          vendorPrice: cleanPrice,
-          checkoutCommissionEstimate: pricing.commissionAmount,
-          mrpExceeded: Boolean(mrp && cleanPrice > parseFloat(mrp))
-        }
-      });
-    }
-    res.json({ success: true, pricing });
+    const cleanPrice = Number(vendorPrice || basePrice || pricing.vendorPrice || 0);
+    return res.json({
+      success: true,
+      pricing: {
+        ...pricing,
+        customerPrice: cleanPrice,
+        vendorPrice: cleanPrice,
+        checkoutCommissionEstimate: pricing.commissionAmount,
+        mrpExceeded: Boolean(mrp && cleanPrice > parseFloat(mrp))
+      }
+    });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -145,39 +142,15 @@ router.post('/', async (req, res) => {
       data.heightCm = h;
     }
 
-    // Apply central pricing engine calculation (Shop India avoids pre-bake double commission; Quick Commerce unchanged)
-    if (isTraditional) {
-      const cleanVendorPrice = parseFloat(data.vendorPrice || data.basePrice || 0);
-      if (data.mrp && cleanVendorPrice > parseFloat(data.mrp)) {
-        return res.status(400).json({
-          error: `Product price (₹${cleanVendorPrice}) exceeds MRP (₹${data.mrp}). Please reduce price or increase MRP.`
-        });
-      }
-      data.basePrice = cleanVendorPrice;
-      data.vendorPrice = cleanVendorPrice;
-    } else if (data.vendorPrice != null && Number(data.vendorPrice) > 0) {
-      const pricing = await calculateItemPricing({
-        vendorPrice: parseFloat(data.vendorPrice),
-        mrp: data.mrp ? parseFloat(data.mrp) : null,
-        context: { vendorId: req.user.vendorId, categoryId: data.categoryId, vertical: 'quick' }
+    // Single source of truth for Shop India & Quick Shopping: store clean vendorPrice in basePrice (no stale baked-in commission)
+    const cleanVendorPrice = parseFloat(data.vendorPrice || data.basePrice || 0);
+    if (data.mrp && cleanVendorPrice > parseFloat(data.mrp)) {
+      return res.status(400).json({
+        error: `Product price (₹${cleanVendorPrice}) exceeds MRP (₹${data.mrp}). Please reduce price or increase MRP.`
       });
-
-      if (data.mrp && pricing.customerPrice > data.mrp) {
-        return res.status(400).json({
-          error: `Customer price (₹${pricing.customerPrice}) exceeds MRP (₹${data.mrp}). Please reduce your base payout price or increase MRP.`
-        });
-      }
-
-      data.basePrice = pricing.customerPrice; // Customer storefront price
-      data.vendorPrice = pricing.vendorPrice; // Vendor net payout per unit
-    } else if (data.basePrice != null) {
-      const pricing = await calculateItemPricing({
-        basePrice: parseFloat(data.basePrice),
-        mrp: data.mrp ? parseFloat(data.mrp) : null,
-        context: { vendorId: req.user.vendorId, categoryId: data.categoryId, vertical: 'quick' }
-      });
-      data.vendorPrice = pricing.vendorPrice;
     }
+    data.basePrice = cleanVendorPrice;
+    data.vendorPrice = cleanVendorPrice;
 
     const product = await prisma.product.create({
       data: {
@@ -305,41 +278,16 @@ router.put('/:id', async (req, res) => {
       data.heightCm = h;
     }
 
-    // Apply central pricing engine calculation (Shop India avoids pre-bake double commission; Quick Commerce unchanged)
-    if (isTraditional) {
-      const cleanVendorPrice = parseFloat(data.vendorPrice ?? data.basePrice ?? existing.vendorPrice ?? existing.basePrice);
-      const effectiveMrp = data.mrp ? parseFloat(data.mrp) : existing.mrp;
-      if (effectiveMrp && cleanVendorPrice > effectiveMrp) {
-        return res.status(400).json({
-          error: `Product price (₹${cleanVendorPrice}) exceeds MRP (₹${effectiveMrp}). Please reduce price or increase MRP.`
-        });
-      }
-      data.basePrice = cleanVendorPrice;
-      data.vendorPrice = cleanVendorPrice;
-    } else if (data.vendorPrice != null && Number(data.vendorPrice) > 0) {
-      const pricing = await calculateItemPricing({
-        vendorPrice: parseFloat(data.vendorPrice),
-        mrp: data.mrp ? parseFloat(data.mrp) : existing.mrp,
-        context: { vendorId: req.user.vendorId, categoryId: data.categoryId || existing.categoryId, vertical: 'quick' }
+    // Single source of truth for Shop India & Quick Shopping: store clean vendorPrice in basePrice (no stale baked-in commission)
+    const cleanVendorPrice = parseFloat(data.vendorPrice ?? data.basePrice ?? existing.vendorPrice ?? existing.basePrice);
+    const effectiveMrp = data.mrp ? parseFloat(data.mrp) : existing.mrp;
+    if (effectiveMrp && cleanVendorPrice > effectiveMrp) {
+      return res.status(400).json({
+        error: `Product price (₹${cleanVendorPrice}) exceeds MRP (₹${effectiveMrp}). Please reduce price or increase MRP.`
       });
-
-      const effectiveMrp = data.mrp ? parseFloat(data.mrp) : existing.mrp;
-      if (effectiveMrp && pricing.customerPrice > effectiveMrp) {
-        return res.status(400).json({
-          error: `Customer price (₹${pricing.customerPrice}) exceeds MRP (₹${effectiveMrp}). Please reduce your base payout price or increase MRP.`
-        });
-      }
-
-      data.basePrice = pricing.customerPrice;
-      data.vendorPrice = pricing.vendorPrice;
-    } else if (data.basePrice != null) {
-      const pricing = await calculateItemPricing({
-        basePrice: parseFloat(data.basePrice),
-        mrp: data.mrp ? parseFloat(data.mrp) : existing.mrp,
-        context: { vendorId: req.user.vendorId, categoryId: data.categoryId || existing.categoryId, vertical: 'quick' }
-      });
-      data.vendorPrice = pricing.vendorPrice;
     }
+    data.basePrice = cleanVendorPrice;
+    data.vendorPrice = cleanVendorPrice;
 
     if (Array.isArray(images)) {
       await prisma.productImage.deleteMany({ where: { productId: req.params.id } });

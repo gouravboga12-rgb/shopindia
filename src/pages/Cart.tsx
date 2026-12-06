@@ -102,7 +102,7 @@ export const CartPage: React.FC = () => {
   const deliveryCharges = pricingQuote != null ? pricingQuote.deliveryFee : fallbackDelivery;
   const platformFee = pricingQuote != null
     ? pricingQuote.platformFee
-    : (cartTotal > 0 && !hasTraditionalOnly ? Math.round((cartTotal * 0.15 + (cartTotal + fallbackDelivery) * 0.03) * 100) / 100 : 0);
+    : 0;
   const finalTotal = hasTraditionalOnly
     ? Math.max(0, cartTotal - discountVal)
     : (pricingQuote != null
