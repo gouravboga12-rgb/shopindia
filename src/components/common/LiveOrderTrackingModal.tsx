@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { getSocket } from '../../lib/socket';
+import { api } from '../../lib/api';
 import {
   X,
   Bike,
@@ -104,9 +105,7 @@ export const LiveOrderTrackingModal: React.FC<LiveOrderTrackingModalProps> = ({
     const fetchTracking = async () => {
       try {
         setLoading(true);
-        const res = await fetch(`/api/tracking/order/${orderId}`);
-        if (!res.ok) throw new Error('Live tracking record not available for this order.');
-        const json = await res.json();
+        const json = await api.get<TrackingData>(`/api/tracking/order/${orderId}`);
         if (isMounted) {
           setData(json);
           setLiveStage(json.status);

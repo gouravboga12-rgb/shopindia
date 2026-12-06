@@ -53,6 +53,8 @@ export const RealWorldMap: React.FC<RealWorldMapProps> = ({
     darkMode ? 'dark' : 'streets'
   );
   const tileLayerRef = useRef<L.TileLayer | null>(null);
+  const hasFittedBoundsRef = useRef<string | null>(null);
+  const lastRoutedCoordsRef = useRef<{ lat: number; lng: number; stage: string } | null>(null);
 
   // Fallback coordinates if zero or invalid
   const pLat = pickup.lat && !isNaN(pickup.lat) ? pickup.lat : 17.3732;
@@ -166,7 +168,7 @@ export const RealWorldMap: React.FC<RealWorldMapProps> = ({
         <div style="display:flex; flex-direction:column; align-items:center; transform: translate(-50%, -50%);">
           <div style="position:relative; width:44px; height:44px; display:flex; align-items:center; justify-content:center;">
             <div style="position:absolute; inset:0; border-radius:50%; background:rgba(245,158,11,0.25); animation: ping 1.8s cubic-bezier(0, 0, 0.2, 1) infinite;"></div>
-            <div style="position:relative; background: linear-gradient(135deg, #f59e0b, #d97706); color:#0f172a; width:38px; height:38px; border-radius:50%; display:flex; align-items:center; justify-content:center; box-shadow: 0 4px 16px rgba(245,158,11,0.6); border: 3px solid #ffffff; transform: rotate(${bearing}deg); transition: transform 0.4s ease;">
+            <div class="rider-bearing-circle" style="position:relative; background: linear-gradient(135deg, #f59e0b, #d97706); color:#0f172a; width:38px; height:38px; border-radius:50%; display:flex; align-items:center; justify-content:center; box-shadow: 0 4px 16px rgba(245,158,11,0.6); border: 3px solid #ffffff; transform: rotate(${bearing}deg); transition: transform 0.4s ease;">
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="18.5" cy="17.5" r="3.5"/><circle cx="5.5" cy="17.5" r="3.5"/><circle cx="15" cy="5" r="1"/><path d="M12 17.5V14l-3-3 4-3 2 3h2"/></svg>
             </div>
           </div>
@@ -202,22 +204,23 @@ export const RealWorldMap: React.FC<RealWorldMapProps> = ({
       markersRef.current.customer.setIcon(customerIcon);
     }
 
-    // 3. Update/Create Rider Marker
+    // 3. Update/Create Rider Marker (lightweight; moved smoothly in dedicated effect below)
     if (!markersRef.current.rider) {
       markersRef.current.rider = L.marker([rLat, rLng], { icon: riderIcon, zIndexOffset: 1000 }).addTo(map);
-    } else {
-      markersRef.current.rider.setLatLng([rLat, rLng]);
-      markersRef.current.rider.setIcon(riderIcon);
     }
 
-    // 4. Fetch Real Driving Polyline from OSRM
-    // For Customer view: strictly route from Rider live location to Customer Doorstep!
-    // For Rider view:
-    // If assigned (heading to store): Rider -> Store
-    // If picked_up (in transit): Rider -> Customer
+    // 4. Fetch Real Driving Polyline from OSRM (throttled: only on initial load, stage change, or >150m movement)
     let isCancelled = false;
+    const prevRouted = lastRoutedCoordsRef.current;
+    const approxDistMeters = prevRouted
+      ? Math.hypot((rLat - prevRouted.lat) * 111320, (rLng - prevRouted.lng) * 111320 * Math.cos((rLat * Math.PI) / 180))
+      : Infinity;
+    const shouldFetchRoute = !prevRouted || prevRouted.stage !== currentStage || approxDistMeters > 150;
 
     const fetchRoute = async () => {
+      if (!shouldFetchRoute) return;
+      lastRoutedCoordsRef.current = { lat: rLat, lng: rLng, stage: currentStage };
+
       let routeUrl = '';
       if (viewerRole === 'customer') {
         const startLng = (rLng && !isNaN(rLng)) ? rLng : pLng;
@@ -257,69 +260,65 @@ export const RealWorldMap: React.FC<RealWorldMapProps> = ({
         // Fallback to straight segment polyline
       }
 
-      if (!isCancelled) {
+      if (!isCancelled && !markersRef.current.routeLine) {
         const fallbackPath: L.LatLngExpression[] =
           viewerRole === 'customer'
-            ? [
-              [pLat, pLng],
-              [dLat, dLng],
-            ]
+            ? [[pLat, pLng], [dLat, dLng]]
             : currentStage === 'assigned'
-              ? [
-                [rLat, rLng],
-                [pLat, pLng],
-              ]
-              : [
-                [rLat, rLng],
-                [dLat, dLng],
-              ];
+              ? [[rLat, rLng], [pLat, pLng]]
+              : [[rLat, rLng], [dLat, dLng]];
 
-        if (markersRef.current.routeLine) {
-          markersRef.current.routeLine.setLatLngs(fallbackPath);
-        } else {
-          markersRef.current.routeLine = L.polyline(fallbackPath, {
-            color: '#3b82f6',
-            weight: 4.5,
-            opacity: 0.8,
-            dashArray: '8, 6',
-          }).addTo(map);
-        }
+        markersRef.current.routeLine = L.polyline(fallbackPath, {
+          color: '#3b82f6',
+          weight: 4.5,
+          opacity: 0.8,
+          dashArray: '8, 6',
+        }).addTo(map);
       }
     };
 
     fetchRoute();
 
-    // 5. Fit bounds to encapsulate the relevant points
-    try {
-      const boundsPoints: [number, number][] =
-        viewerRole === 'customer'
-          ? [
-            [(rLat && !isNaN(rLat)) ? rLat : pLat, (rLng && !isNaN(rLng)) ? rLng : pLng],
-            [dLat, dLng],
-          ]
-          : currentStage === 'assigned'
+    // 5. Fit bounds ONLY on initial render or stage change (never snap on 3s GPS pings!)
+    const fitKey = `${viewerRole}-${currentStage}-${pLat.toFixed(3)}-${dLat.toFixed(3)}`;
+    if (hasFittedBoundsRef.current !== fitKey) {
+      hasFittedBoundsRef.current = fitKey;
+      try {
+        const boundsPoints: [number, number][] =
+          viewerRole === 'customer'
             ? [
-              [rLat, rLng],
-              [pLat, pLng],
-            ]
-            : [
-              [rLat, rLng],
+              [(rLat && !isNaN(rLat)) ? rLat : pLat, (rLng && !isNaN(rLng)) ? rLng : pLng],
               [dLat, dLng],
-            ];
+            ]
+            : currentStage === 'assigned'
+              ? [[rLat, rLng], [pLat, pLng]]
+              : [[rLat, rLng], [dLat, dLng]];
 
-      const bounds = L.latLngBounds(boundsPoints);
-      map.fitBounds(bounds, {
-        padding: [42, 42],
-        maxZoom: 16,
-      });
-    } catch {
-      // ignore bounds error
+        const bounds = L.latLngBounds(boundsPoints);
+        map.fitBounds(bounds, {
+          padding: [42, 42],
+          maxZoom: 16,
+        });
+      } catch {
+        // ignore bounds error
+      }
     }
 
     return () => {
       isCancelled = true;
     };
-  }, [pLat, pLng, dLat, dLng, rLat, rLng, bearing, pickup.name, dropoff.name, rider?.name, viewerRole, currentStage]);
+  }, [pLat, pLng, dLat, dLng, rLat, rLng, pickup.name, dropoff.name, viewerRole, currentStage]);
+
+  // Smoothly move Rider marker & rotate bearing on every 3s GPS ping without snapping user zoom
+  useEffect(() => {
+    if (!markersRef.current.rider) return;
+    markersRef.current.rider.setLatLng([rLat, rLng]);
+    const el = markersRef.current.rider.getElement();
+    const iconCircle = el?.querySelector('.rider-bearing-circle') as HTMLElement | null;
+    if (iconCircle) {
+      iconCircle.style.transform = `rotate(${bearing}deg)`;
+    }
+  }, [rLat, rLng, bearing]);
 
   // Recenter helper
   const handleRecenter = () => {

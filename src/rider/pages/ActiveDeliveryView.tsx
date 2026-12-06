@@ -145,6 +145,14 @@ export const ActiveDeliveryView: React.FC = () => {
     let lastPing = 0;
     let prevCoords: { lat: number; lng: number } | null = null;
     let watchId: number | null = null;
+    let wakeLockSentinel: any = null;
+
+    // Keep rider screen awake during active delivery so GPS pings don't pause
+    if (typeof navigator !== 'undefined' && 'wakeLock' in navigator) {
+      (navigator as any).wakeLock.request('screen').then((sentinel: any) => {
+        wakeLockSentinel = sentinel;
+      }).catch(() => {});
+    }
 
     if (typeof navigator !== 'undefined' && navigator.geolocation) {
       setIsBroadcastingGps(true);
@@ -183,6 +191,9 @@ export const ActiveDeliveryView: React.FC = () => {
     return () => {
       if (watchId !== null && typeof navigator !== 'undefined' && navigator.geolocation) {
         navigator.geolocation.clearWatch(watchId);
+      }
+      if (wakeLockSentinel && typeof wakeLockSentinel.release === 'function') {
+        wakeLockSentinel.release().catch(() => {});
       }
       socket.emit('leave_delivery', { deliveryId: activeDelivery.id });
     };

@@ -5,7 +5,7 @@ import {
   Store, MapPin, Navigation, Landmark, ShieldCheck,
   Save, AlertTriangle, CheckCircle2, RefreshCw, Zap,
   Compass, Clock, Building2, Phone, Mail, FileText, Power,
-  Upload, ExternalLink
+  Upload, ExternalLink, Search
 } from 'lucide-react';
 
 interface VendorDoc {
@@ -50,6 +50,9 @@ export const VendorSettings: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [addressQuery, setAddressQuery] = useState('');
+  const [addressResults, setAddressResults] = useState<any[]>([]);
+  const [searchingAddress, setSearchingAddress] = useState(false);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [detectingGps, setDetectingGps] = useState(false);
 
@@ -114,59 +117,116 @@ export const VendorSettings: React.FC = () => {
 
   const handleDetectGps = () => {
     if (!navigator.geolocation) {
-      setErrorMsg('Geolocation is not supported by your browser.');
+      setErrorMsg('Geolocation is not supported by your browser. Please use the Address Search bar below.');
       return;
     }
 
     setDetectingGps(true);
     setErrorMsg(null);
 
-    navigator.geolocation.getCurrentPosition(
-      async (pos) => {
-        const { latitude, longitude } = pos.coords;
-        const roundedLat = Math.round(latitude * 1000000) / 1000000;
-        const roundedLng = Math.round(longitude * 1000000) / 1000000;
+    const onSuccess = async (pos: GeolocationPosition) => {
+      const { latitude, longitude } = pos.coords;
+      const roundedLat = Math.round(latitude * 1000000) / 1000000;
+      const roundedLng = Math.round(longitude * 1000000) / 1000000;
+
+      setForm(prev => ({
+        ...prev,
+        lat: roundedLat,
+        lng: roundedLng,
+      }));
+
+      try {
+        const geo = await reverseGeocodeMapbox(longitude, latitude);
+        const roadPart = [geo.houseNumber, geo.road].filter(Boolean).join(' ');
+        const areaParts = [geo.colony, geo.neighborhood, geo.village, geo.mandal].filter(Boolean);
+        const detectedStreet = [roadPart, ...areaParts].filter(Boolean).join(', ') || geo.line1 || '';
+        const detectedCity = geo.city || geo.district || '';
+        const detectedState = geo.state || '';
+        const detectedPincode = geo.pincode || '';
 
         setForm(prev => ({
           ...prev,
           lat: roundedLat,
           lng: roundedLng,
+          street: detectedStreet || prev.street || '',
+          city: detectedCity || prev.city || '',
+          state: detectedState || prev.state || '',
+          pincode: detectedPincode || prev.pincode || '',
         }));
-
-        try {
-          // Multi-provider reverse geocode (Mapbox API -> backend proxy -> client Nominatim)
-          const geo = await reverseGeocodeMapbox(longitude, latitude);
-
-          const roadPart = [geo.houseNumber, geo.road].filter(Boolean).join(' ');
-          const areaParts = [geo.colony, geo.neighborhood, geo.village, geo.mandal].filter(Boolean);
-          const detectedStreet = [roadPart, ...areaParts].filter(Boolean).join(', ') || geo.line1 || '';
-          const detectedCity = geo.city || geo.district || '';
-          const detectedState = geo.state || '';
-          const detectedPincode = geo.pincode || '';
-
-          setForm(prev => ({
-            ...prev,
-            lat: roundedLat,
-            lng: roundedLng,
-            street: detectedStreet || prev.street || '',
-            city: detectedCity || prev.city || '',
-            state: detectedState || prev.state || '',
-            pincode: detectedPincode || prev.pincode || '',
-          }));
-          setSuccessMsg('GPS coordinates and address detected successfully! You can refine the address fields below.');
-        } catch {
-          setSuccessMsg(`GPS Coordinates detected: ${latitude.toFixed(5)}, ${longitude.toFixed(5)}`);
-        } finally {
-          setDetectingGps(false);
-          setTimeout(() => setSuccessMsg(null), 4000);
-        }
-      },
-      (err) => {
+        setSuccessMsg('GPS coordinates and address detected successfully! You can refine the address fields below.');
+      } catch {
+        setSuccessMsg(`GPS Coordinates detected: ${latitude.toFixed(5)}, ${longitude.toFixed(5)}`);
+      } finally {
         setDetectingGps(false);
-        setErrorMsg(`Failed to detect location: ${err.message}. You can enter coordinates manually.`);
+        setTimeout(() => setSuccessMsg(null), 4000);
+      }
+    };
+
+    const onFinalError = (err: GeolocationPositionError) => {
+      setDetectingGps(false);
+      if (err.code === err.PERMISSION_DENIED) {
+        setErrorMsg(
+          'Browser location permission is blocked (common in Incognito or denied sites). Click the lock/location icon in your browser address bar to Allow Location, OR simply use "Search Store Address / Area" below.'
+        );
+      } else {
+        setErrorMsg(`Unable to lock GPS (${err.message}). Please use "Search Store Address / Area" below to set your coordinates.`);
+      }
+    };
+
+    // 2-Step Retry: Try high-accuracy GPS first; if timeout/unavailable, fall back to Wi-Fi/network triangulation
+    navigator.geolocation.getCurrentPosition(
+      onSuccess,
+      (err) => {
+        if (err.code === err.PERMISSION_DENIED) {
+          onFinalError(err);
+          return;
+        }
+        navigator.geolocation.getCurrentPosition(
+          onSuccess,
+          onFinalError,
+          { enableHighAccuracy: false, timeout: 10000, maximumAge: 60000 }
+        );
       },
-      { enableHighAccuracy: true, timeout: 10000 }
+      { enableHighAccuracy: true, timeout: 8000, maximumAge: 60000 }
     );
+  };
+
+  const handleSearchAddress = async (queryText: string) => {
+    setAddressQuery(queryText);
+    if (queryText.trim().length < 3) {
+      setAddressResults([]);
+      return;
+    }
+    setSearchingAddress(true);
+    try {
+      const res: any = await api.get(`/api/tracking/search-address?q=${encodeURIComponent(queryText.trim())}`);
+      setAddressResults(Array.isArray(res?.results) ? res.results : []);
+    } catch {
+      setAddressResults([]);
+    } finally {
+      setSearchingAddress(false);
+    }
+  };
+
+  const handleSelectSearchAddress = (item: any) => {
+    const roundedLat = item.latitude ? Math.round(Number(item.latitude) * 1000000) / 1000000 : form.lat;
+    const roundedLng = item.longitude ? Math.round(Number(item.longitude) * 1000000) / 1000000 : form.lng;
+    const streetText = [item.line1, item.line2].filter(Boolean).join(', ') || item.formattedAddress || '';
+
+    setForm(prev => ({
+      ...prev,
+      lat: roundedLat,
+      lng: roundedLng,
+      street: streetText || prev.street || '',
+      city: item.city || item.district || prev.city || '',
+      state: item.state || prev.state || '',
+      pincode: item.pincode || prev.pincode || '',
+    }));
+    setAddressResults([]);
+    setAddressQuery(item.formattedAddress || streetText);
+    setErrorMsg(null);
+    setSuccessMsg('Store coordinates & address filled from search! Click "Save Settings" to apply.');
+    setTimeout(() => setSuccessMsg(null), 4000);
   };
 
   const handleUploadDoc = async (file: File, name: string) => {
@@ -176,15 +236,7 @@ export const VendorSettings: React.FC = () => {
     setUploadingDoc(true);
     setErrorMsg(null);
     try {
-      const uploadRes = await fetch('/api/vendor/settings/upload-doc', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${localStorage.getItem('token') || ''}`,
-        },
-        body: fd,
-      });
-      const data = await uploadRes.json();
-      if (!uploadRes.ok) throw new Error(data.error || 'Upload failed');
+      const data: any = await api.post('/api/vendor/settings/upload-doc', fd);
       await api.post('/api/vendor/settings/documents', { name, url: data.url });
       const refreshed = await api.get<{ settings: VendorSettingsData }>('/api/vendor/settings');
       if (refreshed?.settings) setForm(refreshed.settings);
@@ -624,11 +676,52 @@ export const VendorSettings: React.FC = () => {
                   type="button"
                   onClick={handleDetectGps}
                   disabled={detectingGps}
-                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-semibold text-xs border border-emerald-200 transition-all"
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-semibold text-xs border border-emerald-200 transition-all cursor-pointer"
                 >
                   <Navigation className={`w-3.5 h-3.5 ${detectingGps ? 'animate-spin' : ''}`} />
                   {detectingGps ? 'Detecting via GPS...' : 'Auto-Detect Current GPS'}
                 </button>
+              </div>
+
+              {/* Address Search Fallback (Works even when browser GPS is denied or on Desktop) */}
+              <div className="relative">
+                <label className="block text-xs font-bold text-gray-700 mb-1">
+                  Search Store Address / Area (Recommended if GPS is blocked)
+                </label>
+                <div className="relative">
+                  <Search className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={addressQuery}
+                    onChange={e => handleSearchAddress(e.target.value)}
+                    placeholder="Type shop area, road, landmark, or city (e.g. Uppal, Hyderabad)..."
+                    className="w-full pl-10 pr-10 py-2.5 border border-emerald-200 bg-emerald-50/30 rounded-xl text-xs sm:text-sm focus:ring-2 focus:ring-emerald-500 focus:bg-white focus:outline-none"
+                  />
+                  {searchingAddress && (
+                    <RefreshCw className="w-3.5 h-3.5 text-emerald-600 animate-spin absolute right-3.5 top-1/2 -translate-y-1/2" />
+                  )}
+                </div>
+                {addressResults.length > 0 && (
+                  <div className="absolute z-30 left-0 right-0 mt-1 bg-white border border-gray-200 rounded-xl shadow-xl max-h-56 overflow-y-auto divide-y divide-gray-100">
+                    {addressResults.map((item, idx) => (
+                      <button
+                        key={idx}
+                        type="button"
+                        onClick={() => handleSelectSearchAddress(item)}
+                        className="w-full text-left px-3.5 py-2.5 hover:bg-emerald-50 transition-colors flex items-start gap-2 cursor-pointer"
+                      >
+                        <MapPin className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-gray-900 truncate">{item.formattedAddress}</div>
+                          <div className="text-[10.5px] text-gray-500 font-mono">
+                            {item.city ? `${item.city} • ` : ''}{item.pincode ? `PIN ${item.pincode} • ` : ''}
+                            {Number(item.latitude).toFixed(4)}, {Number(item.longitude).toFixed(4)}
+                          </div>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
 
               {/* Coordinates */}

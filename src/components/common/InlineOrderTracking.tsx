@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { getSocket } from '../../lib/socket';
+import { api } from '../../lib/api';
 import { RealWorldMap } from './RealWorldMap';
 import { Bike, Wrench, Store, RefreshCw, CheckCircle2 } from 'lucide-react';
 
@@ -74,11 +75,7 @@ export const InlineOrderTracking: React.FC<InlineOrderTrackingProps> = ({
 
   const fetchTracking = async () => {
     try {
-      const res = await fetch(`/api/tracking/order/${orderId}`);
-      if (!res.ok) {
-        throw new Error('Delivery dispatch record pending');
-      }
-      const json: TrackingData = await res.json();
+      const json = await api.get<TrackingData>(`/api/tracking/order/${orderId}`);
       setData(json);
       setLiveStage(json.status);
       setError(null);

@@ -566,7 +566,11 @@ router.post('/apply-service-commission', async (req, res) => {
     await prisma.appSetting.upsert({
       where: { key: 'service_commission_pct' },
       update: { value: String(pct) },
-      create: { key: 'service_commission_pct', value: String(pct), group: 'pricing' }
+      create: {
+        key: 'service_commission_pct',
+        value: String(pct),
+        description: 'Glacons Doorstep Services Platform Commission %'
+      }
     });
 
     // 2. Upsert PricingRule for vertical 'services'

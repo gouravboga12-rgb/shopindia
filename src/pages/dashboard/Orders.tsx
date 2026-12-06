@@ -478,9 +478,18 @@ export const OrdersPage: React.FC = () => {
                                       {orderVert === 'services' ? 'Live Technician Radar' : 'Live Partner Dispatch Radar'}
                                     </h4>
                                   </div>
-                                  <span className="text-[10px] font-mono font-bold text-slate-500 bg-slate-100 px-2 py-0.5 rounded-full">
-                                    GPS Live Telemetry
-                                  </span>
+                                  <div className="flex items-center gap-2">
+                                    <span className="text-[10px] font-mono font-bold text-slate-500 bg-slate-100 px-2 py-0.5 rounded-full">
+                                      GPS Live Telemetry
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() => setTrackingOrderId(openOrder.id)}
+                                      className="px-2.5 py-1 bg-orange-500 hover:bg-orange-600 text-white rounded-lg text-[10px] font-extrabold shadow-xs transition-colors cursor-pointer"
+                                    >
+                                      Full-Screen Radar
+                                    </button>
+                                  </div>
                                 </div>
                                 <InlineOrderTracking
                                   orderId={openOrder.id}
