@@ -1,0 +1,57 @@
+import Constants from 'expo-constants';
+import * as SecureStore from 'expo-secure-store';
+
+const RAW_API = (Constants.expoConfig?.extra?.apiUrl as string) || 'https://api.shopindia.co.in';
+export const API_BASE = RAW_API.replace(/\/api\/?$/, '').replace(/\/$/, '');
+
+const TOKEN_KEY = 'shopindia_active_token';
+
+export async function getStoredToken(): Promise<string | null> {
+  try {
+    return await SecureStore.getItemAsync(TOKEN_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export async function setStoredToken(token: string | null): Promise<void> {
+  try {
+    if (token) {
+      await SecureStore.setItemAsync(TOKEN_KEY, token);
+    } else {
+      await SecureStore.deleteItemAsync(TOKEN_KEY);
+    }
+  } catch {
+    // Ignore secure store errors in restricted environments
+  }
+}
+
+async function request<T>(method: string, path: string, body?: any): Promise<T> {
+  const token = await getStoredToken();
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+  };
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+
+  const res = await fetch(`${API_BASE}${path}`, {
+    method,
+    headers,
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
+
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data?.error || data?.message || `Request failed (${res.status})`);
+  }
+  return data as T;
+}
+
+export const api = {
+  get: <T>(path: string) => request<T>('GET', path),
+  post: <T>(path: string, body?: any) => request<T>('POST', path, body),
+  put: <T>(path: string, body?: any) => request<T>('PUT', path, body),
+  patch: <T>(path: string, body?: any) => request<T>('PATCH', path, body),
+  delete: <T>(path: string) => request<T>('DELETE', path),
+};

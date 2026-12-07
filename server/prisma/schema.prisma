@@ -179,7 +179,8 @@ model User {
   role        UserRole   @default(customer)
   permissions String[]   @default([])
   status      UserStatus @default(active)
-  avatar      String?
+  avatar          String?
+  expoPushToken   String?
   resetOtp        String?
   resetOtpExpires DateTime?
 

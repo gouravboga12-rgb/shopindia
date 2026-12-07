@@ -1,0 +1,53 @@
+export type PortalRole = 'customer' | 'vendor' | 'rider' | 'regional_admin';
+export type VerticalType = 'shop' | 'quick' | 'services';
+
+export interface AuthUser {
+  id: string;
+  name: string;
+  email: string;
+  phone?: string;
+  role: string;
+  vendorId?: string;
+  branchId?: string;
+  businessName?: string;
+  regionName?: string;
+}
+
+export interface Product {
+  id: string;
+  title: string;
+  description?: string;
+  price: number;
+  originalPrice: number;
+  image: string;
+  images?: string[];
+  vertical: VerticalType;
+  subVertical?: string;
+  category?: string;
+  categoryId?: string;
+  vendorId?: string;
+  rating: number;
+  ratingCount: number;
+  stock?: number;
+  isOutOfStock?: boolean;
+  deliveryTime?: string;
+  requiresPrescription?: boolean;
+  prescriptionOptional?: boolean;
+  tags?: string[];
+  specs?: Record<string, string>;
+}
+
+export interface CartItem {
+  product: Product;
+  quantity: number;
+}
+
+export interface InAppNotification {
+  id: string;
+  title: string;
+  body: string;
+  type?: string;
+  timestamp: string;
+  read?: boolean;
+  data?: Record<string, any>;
+}

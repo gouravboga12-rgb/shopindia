@@ -44,6 +44,7 @@ app.use('/api/brands', require('./routes/brands'));
 app.use('/api/banners', require('./routes/banners'));
 app.use('/api/orders', require('./routes/orders'));
 app.use('/api/support', require('./routes/support'));
+app.use('/api/notifications', require('./routes/push-notifications'));
 
 // Customer account dashboard (all guarded by customerAuth inside each route file)
 app.use('/api/customer/profile', require('./routes/customer/profile'));

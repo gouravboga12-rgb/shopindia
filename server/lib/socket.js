@@ -152,6 +152,45 @@ function notifyNewOrder(order) {
       deliveryPincode: order.deliveryPincode,
     });
   }
+
+  // External Expo Push Notifications (non-blocking)
+  try {
+    const prisma = require('./prisma');
+    const { sendExpoPushMessages } = require('./expoPush');
+    if (order.vendorId) {
+      prisma.user.findMany({
+        where: { vendorId: order.vendorId, expoPushToken: { not: null } },
+        select: { expoPushToken: true },
+      }).then((users) => {
+        if (users.length > 0) {
+          sendExpoPushMessages(users.map((u) => ({
+            to: u.expoPushToken,
+            title: `New Order #${order.orderNumber || ''}`,
+            body: `Order total ₹${Number(order.total || 0).toLocaleString('en-IN')} received.`,
+            data: { type: 'new_order', orderId: order.id },
+            channelId: 'orders',
+          })));
+        }
+      }).catch(() => {});
+    }
+    if (order.type === 'quick_commerce' || order.type === 'hvac_service') {
+      prisma.user.findMany({
+        where: { role: 'rider', expoPushToken: { not: null }, riderProfile: { isOnline: true } },
+        select: { expoPushToken: true },
+        take: 50,
+      }).then((riders) => {
+        if (riders.length > 0) {
+          sendExpoPushMessages(riders.map((r) => ({
+            to: r.expoPushToken,
+            title: order.type === 'hvac_service' ? 'New Service Job Nearby' : 'New Quick Delivery Alert',
+            body: `Order #${order.orderNumber || ''} • ₹${Number(order.total || 0).toLocaleString('en-IN')}`,
+            data: { type: 'radar_dispatch', orderId: order.id },
+            channelId: 'rider_radar',
+          })));
+        }
+      }).catch(() => {});
+    }
+  } catch (_) {}
 }
 
 function notifyOrderStatus(orderId, status, meta = {}) {
@@ -167,6 +206,21 @@ function notifyOrderStatus(orderId, status, meta = {}) {
   // Also emit to the specific delivery room if tracked live
   if (meta.deliveryId) {
     io.to(`delivery:${meta.deliveryId}`).emit('delivery:stage_changed', payload);
+  }
+
+  // External Expo Push Notification to Customer on status changes (non-blocking)
+  if (meta.customerId) {
+    try {
+      const { sendExpoPushToUser } = require('./expoPush');
+      sendExpoPushToUser(meta.customerId, {
+        title: `Order Update: ${String(status).replace(/_/g, ' ').toUpperCase()}`,
+        body: meta.orderNumber
+          ? `Your order #${meta.orderNumber} is now ${String(status).replace(/_/g, ' ')}.`
+          : `Your order status is now ${String(status).replace(/_/g, ' ')}.`,
+        data: { type: 'order_status', orderId, status },
+        channelId: 'orders',
+      }).catch(() => {});
+    } catch (_) {}
   }
 }
 

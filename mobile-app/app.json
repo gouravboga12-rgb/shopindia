@@ -1,0 +1,52 @@
+{
+  "expo": {
+    "name": "ShopIndia",
+    "slug": "shopindia",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "platforms": [
+      "android"
+    ],
+    "android": {
+      "package": "com.shopindia.app",
+      "versionCode": 1,
+      "adaptiveIcon": {
+        "backgroundColor": "#0F2C59"
+      },
+      "permissions": [
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_FINE_LOCATION",
+        "CAMERA",
+        "READ_EXTERNAL_STORAGE",
+        "POST_NOTIFICATIONS",
+        "VIBRATE"
+      ]
+    },
+    "plugins": [
+      [
+        "expo-notifications",
+        {
+          "color": "#0F2C59"
+        }
+      ],
+      [
+        "expo-location",
+        {
+          "locationAlwaysAndWhenInUsePermission": "Allow ShopIndia to access your location for 10-minute delivery, store GPS, and live rider tracking."
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Allow ShopIndia to access your photos to upload prescriptions, KYC documents, and product images.",
+          "cameraPermission": "Allow ShopIndia to use your camera to capture prescriptions and store verification photos."
+        }
+      ],
+      "expo-secure-store"
+    ],
+    "extra": {
+      "apiUrl": "https://api.shopindia.co.in"
+    }
+  }
+}
