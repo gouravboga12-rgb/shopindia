@@ -190,15 +190,21 @@ async function buildAuthoritativeQuote({
 
   // ─── 1. SHOP INDIA ('traditional') -> Smart Nearby Vendor Router + Live Shiprocket ─
   if (traditionalItems.length > 0) {
-    if (!ctx.deliveryPincode) {
-      pincodeRequired = true;
+    if (!ctx.deliveryPincode || !isValidIndianPincode(ctx.deliveryPincode)) {
+      if (!ctx.deliveryPincode) {
+        pincodeRequired = true;
+      } else {
+        allServiceable = false;
+        unserviceableMessage = `Delivery pincode "${ctx.deliveryPincode}" is not valid or not serviceable for courier shipping.`;
+      }
       const tradSub = traditionalItems.reduce((s, r) => s + r.price * r.quantity, 0);
+      const tradEligible = couponEval.valid && doesCouponMatchVertical(appliedCouponVertical, 'shop');
+      const tradDisc = tradEligible && eligibleCouponSubtotal > 0
+        ? Math.round((totalCouponDiscount * tradSub) / eligibleCouponSubtotal)
+        : 0;
       quoteSubtotal += tradSub;
-    } else if (!isValidIndianPincode(ctx.deliveryPincode)) {
-      allServiceable = false;
-      unserviceableMessage = `Delivery pincode "${ctx.deliveryPincode}" is not valid or not serviceable for courier shipping.`;
-      const tradSub = traditionalItems.reduce((s, r) => s + r.price * r.quantity, 0);
-      quoteSubtotal += tradSub;
+      quoteDiscount += tradDisc;
+      quoteTotal += Math.max(0, tradSub - tradDisc);
     } else {
       const routing = await routeTraditionalItems({
         traditionalItems,
@@ -362,8 +368,8 @@ async function buildAuthoritativeQuote({
     subtotal: quoteSubtotal,
     deliveryFee: pincodeRequired && otherItems.length === 0 ? null : quoteDeliveryFee,
     platformFee: pincodeRequired && otherItems.length === 0 ? null : quotePlatformFee,
-    discount: pincodeRequired && otherItems.length === 0 ? totalCouponDiscount : quoteDiscount,
-    total: pincodeRequired && otherItems.length === 0 ? Math.max(0, quoteSubtotal - totalCouponDiscount) : quoteTotal,
+    discount: quoteDiscount,
+    total: quoteTotal,
     appliedCoupon: couponEval.valid && couponEval.coupon ? {
       id: couponEval.coupon.id,
       code: couponEval.coupon.code,
