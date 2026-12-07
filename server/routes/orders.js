@@ -629,6 +629,23 @@ router.post('/', async (req, res) => {
         });
       }
 
+      if (authoritativeQuote.appliedCoupon?.id) {
+        const claimed = await tx.coupon.updateMany({
+          where: {
+            id: authoritativeQuote.appliedCoupon.id,
+            isActive: true,
+            OR: [
+              { usageLimit: 0 },
+              { usedCount: { lt: authoritativeQuote.appliedCoupon.usageLimit ?? 999999999 } },
+            ],
+          },
+          data: { usedCount: { increment: 1 } },
+        });
+        if (claimed.count === 0) {
+          throw new Error('This coupon has reached its maximum usage limit or is no longer active.');
+        }
+      }
+
       const ordersList = [];
       let subOrderIdx = 1;
 
@@ -660,6 +677,7 @@ router.post('/', async (req, res) => {
             status: groupIsQuickOrder ? 'confirmed' : 'placed',
             subtotal: groupTotals.subtotal,
             discount: groupTotals.discount || 0,
+            couponId: authoritativeQuote.appliedCoupon?.id || null,
             commission: groupTotals.totalAdminCommission,
             shippingFee: groupTotals.deliveryFee || 0,
             platformFee: groupTotals.customerPlatformFee || 0,

@@ -16,6 +16,16 @@ export const CartPage: React.FC = () => {
   const [couponCode, setCouponCode] = useState('');
   const [couponApplied, setCouponApplied] = useState(false);
   const [couponMsg, setCouponMsg] = useState<string | null>(null);
+  const [validatingCoupon, setValidatingCoupon] = useState(false);
+  const [availableCoupons, setAvailableCoupons] = useState<any[]>([]);
+  const [appliedCouponData, setAppliedCouponData] = useState<{
+    code: string;
+    title?: string;
+    discountType: string;
+    discountValue: number;
+    discountAmount: number;
+    vertical?: string;
+  } | null>(null);
   const [isCheckoutOpen, setIsCheckoutOpen] = useState(false);
   const [operatingStatus, setOperatingStatus] = useState<OperatingHoursStatus | null>(null);
   const [showOperatingModal, setShowOperatingModal] = useState<boolean>(false);
@@ -42,6 +52,7 @@ export const CartPage: React.FC = () => {
   const [pricingQuote, setPricingQuote] = useState<{
     deliveryFee: number;
     platformFee: number;
+    discount?: number;
     total: number;
   } | null>(null);
 
@@ -63,6 +74,19 @@ export const CartPage: React.FC = () => {
   const hasAnyTraditional = cart.some(i => isShopItem(i.product));
 
   useEffect(() => {
+    if (cart.length === 0) {
+      setAvailableCoupons([]);
+      return;
+    }
+    const verticals = Array.from(
+      new Set(cart.map(i => (isServiceProduct(i.product) ? 'services' : (i.product.vertical || 'shop'))))
+    ).join(',');
+    api.get<{ coupons?: any[] }>(`/api/customer/coupons/available?verticals=${encodeURIComponent(verticals)}`)
+      .then(res => setAvailableCoupons(res?.coupons || []))
+      .catch(() => setAvailableCoupons([]));
+  }, [cart]);
+
+  useEffect(() => {
     if (cart.length === 0 || hasTraditionalOnly) {
       setPricingQuote(null);
       return;
@@ -75,7 +99,8 @@ export const CartPage: React.FC = () => {
         price: i.product.price,
         quantity: i.quantity
       })),
-      vertical: currentVertical === 'quick' ? 'quick_commerce' : (currentVertical === 'services' ? 'hvac_service' : 'traditional')
+      vertical: currentVertical === 'quick' ? 'quick_commerce' : (currentVertical === 'services' ? 'hvac_service' : 'traditional'),
+      couponCode: couponApplied && couponCode ? couponCode.trim().toUpperCase() : undefined,
     };
     api.post<{ success?: boolean; quote?: any }>('/api/orders/quote', payload)
       .then(data => {
@@ -83,15 +108,18 @@ export const CartPage: React.FC = () => {
           setPricingQuote({
             deliveryFee: data.quote.deliveryFee,
             platformFee: data.quote.platformFee,
+            discount: data.quote.discount,
             total: data.quote.total
           });
         }
       })
       .catch(() => {});
-  }, [cart, currentVertical, hasTraditionalOnly]);
+  }, [cart, currentVertical, hasTraditionalOnly, couponApplied, couponCode]);
 
   const cartTotal = getCartTotal();
-  const discountVal = couponApplied ? Math.round(cartTotal * 0.1) : 0;
+  const discountVal = couponApplied
+    ? (pricingQuote?.discount != null ? pricingQuote.discount : (appliedCouponData?.discountAmount || 0))
+    : 0;
 
   const isQuick = currentVertical === 'quick';
   const baseDelivery = isQuick
@@ -113,18 +141,186 @@ export const CartPage: React.FC = () => {
   const finalTotal = hasTraditionalOnly
     ? Math.max(0, cartTotal - discountVal)
     : (pricingQuote != null
-        ? Math.max(0, pricingQuote.total - discountVal)
+        ? Math.max(0, pricingQuote.total)
         : Math.max(0, cartTotal - discountVal + deliveryCharges + platformFee));
+
+  const validateAndApplyCoupon = async (rawCode: string, isAutoRevalidate = false) => {
+    const clean = rawCode.trim().toUpperCase();
+    if (!clean) {
+      setCouponApplied(false);
+      setAppliedCouponData(null);
+      setCouponMsg(isAutoRevalidate ? null : 'Please enter a coupon code.');
+      return;
+    }
+    setValidatingCoupon(true);
+    try {
+      const res = await api.post<{
+        valid: boolean;
+        discountAmount: number;
+        coupon?: any;
+        error?: string;
+      }>('/api/customer/coupons/validate', {
+        code: clean,
+        items: cart.map(i => ({
+          productId: i.product.id,
+          quantity: i.quantity,
+          price: i.product.price,
+          vertical: isServiceProduct(i.product) ? 'services' : (i.product.vertical || 'shop'),
+        })),
+      });
+      if (res?.valid && res.coupon) {
+        setCouponCode(res.coupon.code);
+        setCouponApplied(true);
+        setAppliedCouponData({
+          code: res.coupon.code,
+          title: res.coupon.title,
+          discountType: res.coupon.discountType,
+          discountValue: res.coupon.discountValue,
+          discountAmount: res.discountAmount,
+          vertical: res.coupon.vertical,
+        });
+        setCouponMsg(`"${res.coupon.code}" applied! You save ₹${Number(res.discountAmount || 0).toLocaleString('en-IN')}.`);
+      }
+    } catch (err: any) {
+      setCouponApplied(false);
+      setAppliedCouponData(null);
+      setCouponMsg(isAutoRevalidate ? `Coupon removed: ${err?.message || 'Cart no longer qualifies.'}` : (err?.message || 'Invalid or ineligible coupon code.'));
+    } finally {
+      setValidatingCoupon(false);
+    }
+  };
+
+  useEffect(() => {
+    if (couponApplied && couponCode && cart.length > 0) {
+      validateAndApplyCoupon(couponCode, true);
+    } else if (cart.length === 0 && couponApplied) {
+      setCouponApplied(false);
+      setAppliedCouponData(null);
+      setCouponMsg(null);
+    }
+  }, [cart]);
 
   const handleApplyCoupon = (e: React.FormEvent) => {
     e.preventDefault();
-    if (couponCode.toUpperCase() === 'WELCOME10') {
-      setCouponApplied(true);
-      setCouponMsg('Promo code "WELCOME10" applied! 10% instant checkout discount.');
-    } else {
-      setCouponMsg('Invalid coupon code. Try entering WELCOME10.');
-    }
+    validateAndApplyCoupon(couponCode, false);
   };
+
+  const handleRemoveCoupon = () => {
+    setCouponApplied(false);
+    setAppliedCouponData(null);
+    setCouponCode('');
+    setCouponMsg(null);
+  };
+
+  const renderCouponCard = (compact = false) => (
+    <div className={`bg-white border ${compact ? 'border-slate-200/60 rounded-3xl p-5 shadow-[0_2px_12px_-4px_rgba(0,0,0,0.05)]' : 'border-brand-border rounded-card p-5 shadow-premium'}`}>
+      <div className="flex items-center justify-between border-b pb-2 mb-3.5">
+        <span className="text-brand-graphite font-black text-xs uppercase tracking-wider flex items-center gap-2 font-heading">
+          <Ticket size={15} className="text-brand-orange" />
+          {couponApplied ? 'Coupon Applied' : 'Apply Coupon Code'}
+        </span>
+        {couponApplied && (
+          <button
+            type="button"
+            onClick={handleRemoveCoupon}
+            className="text-[11px] font-bold text-red-600 hover:underline cursor-pointer"
+          >
+            Remove
+          </button>
+        )}
+      </div>
+
+      <form onSubmit={handleApplyCoupon} className="flex gap-2 leading-none">
+        <input
+          type="text"
+          placeholder="Enter coupon code"
+          value={couponCode}
+          onChange={(e) => setCouponCode(e.target.value.toUpperCase())}
+          className="w-full px-3.5 py-2 border border-brand-border bg-slate-50 rounded-input text-xs font-bold uppercase focus:outline-none focus:border-brand-blue"
+        />
+        <motion.button
+          whileTap={{ scale: 0.95 }}
+          type="submit"
+          disabled={validatingCoupon}
+          className="px-5 bg-brand-blue text-white rounded-button text-xs font-black uppercase tracking-wider disabled:opacity-50 cursor-pointer shrink-0"
+        >
+          {validatingCoupon ? '...' : 'Apply'}
+        </motion.button>
+      </form>
+
+      {couponMsg && (
+        <span className={`text-xs font-bold block mt-2.5 leading-normal ${couponApplied ? 'text-brand-green' : 'text-brand-red'}`}>
+          {couponMsg}
+        </span>
+      )}
+
+      {availableCoupons.length > 0 && (
+        <div className="mt-4 pt-3 border-t border-slate-100 space-y-2">
+          <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500 block">
+            Available Coupons ({availableCoupons.length})
+          </span>
+          <div className="space-y-2 max-h-48 overflow-y-auto pr-0.5">
+            {availableCoupons.map((c) => {
+              const eligibleSub = cart
+                .filter(i => {
+                  const iv = isServiceProduct(i.product) ? 'services' : (i.product.vertical || 'shop');
+                  return c.vertical === 'both' ? (iv === 'shop' || iv === 'quick') : c.vertical === iv;
+                })
+                .reduce((s, i) => s + i.product.price * i.quantity, 0);
+              const meetsMin = eligibleSub >= (c.minOrderValue || 0);
+              const isSelected = couponApplied && appliedCouponData?.code === c.code;
+              const shortfall = Math.max(0, Math.ceil((c.minOrderValue || 0) - eligibleSub));
+
+              return (
+                <div
+                  key={c.id}
+                  className={`p-2.5 rounded-xl border text-left transition-colors flex items-center justify-between gap-2 ${
+                    isSelected
+                      ? 'bg-emerald-50 border-emerald-300'
+                      : meetsMin
+                      ? 'bg-slate-50/70 border-slate-200 hover:border-blue-300'
+                      : 'bg-slate-50/40 border-slate-200/60 opacity-80'
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <div className="text-xs font-extrabold text-zinc-800 truncate">{c.title || 'Special Offer'}</div>
+                    <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
+                      <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-900 font-mono text-[10px] font-black tracking-wider">
+                        {c.code}
+                      </span>
+                      <span className="text-[11px] font-bold text-emerald-700">
+                        {c.discountType === 'PERCENTAGE' ? `${c.discountValue}% OFF` : `₹${c.discountValue} OFF`}
+                        {c.maxDiscount && c.discountType === 'PERCENTAGE' ? ` (up to ₹${c.maxDiscount})` : ''}
+                      </span>
+                    </div>
+                    <div className="text-[10px] text-slate-500 mt-0.5">
+                      {meetsMin
+                        ? `${c.verticalLabel}${c.minOrderValue > 0 ? ` • Min ₹${c.minOrderValue}` : ''}`
+                        : `Add ₹${shortfall.toLocaleString('en-IN')} more to unlock (Min ₹${c.minOrderValue})`}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={!meetsMin || validatingCoupon || isSelected}
+                    onClick={() => validateAndApplyCoupon(c.code, false)}
+                    className={`px-3 py-1.5 rounded-lg text-[11px] font-black uppercase tracking-wider shrink-0 transition-colors ${
+                      isSelected
+                        ? 'bg-emerald-600 text-white'
+                        : meetsMin
+                        ? 'bg-brand-blue hover:bg-blue-700 text-white cursor-pointer'
+                        : 'bg-slate-200 text-slate-500 cursor-not-allowed'
+                    }`}
+                  >
+                    {isSelected ? 'Applied' : meetsMin ? 'Apply' : 'Locked'}
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+    </div>
+  );
 
   const isOperatingBlocked = () => {
     if (!operatingStatus) return false;
@@ -353,33 +549,7 @@ export const CartPage: React.FC = () => {
             {/* Right: Pricing Receipt column (Span 1) */}
             <div className="col-span-1 flex flex-col gap-5">
               {/* Coupon card */}
-              <div className="bg-white border border-brand-border rounded-card p-5 shadow-premium">
-                <span className="text-brand-graphite font-black text-xs uppercase tracking-wider flex items-center gap-2 mb-3.5 font-heading border-b pb-2">
-                  <Ticket size={15} className="text-brand-orange" />
-                  Apply Coupon Code
-                </span>
-                <form onSubmit={handleApplyCoupon} className="flex gap-2 leading-none">
-                  <input
-                    type="text"
-                    placeholder="Enter code e.g. WELCOME10"
-                    value={couponCode}
-                    onChange={(e) => setCouponCode(e.target.value)}
-                    className="w-full px-3.5 py-2 border border-brand-border bg-slate-50 rounded-input text-xs font-bold focus:outline-none focus:border-brand-blue"
-                  />
-                  <motion.button
-                    whileTap={{ scale: 0.95 }}
-                    type="submit"
-                    className="px-5 bg-brand-blue text-white rounded-button text-xs font-black uppercase tracking-wider"
-                  >
-                    Apply
-                  </motion.button>
-                </form>
-                {couponMsg && (
-                  <span className={`text-xs font-bold block mt-2.5 leading-normal ${couponApplied ? 'text-brand-green' : 'text-brand-red'}`}>
-                    {couponMsg}
-                  </span>
-                )}
-              </div>
+              {renderCouponCard(false)}
 
               {/* Bill Details */}
               <div className="bg-white border border-brand-border rounded-card p-5 shadow-premium flex flex-col gap-4 font-numbers select-none">
@@ -391,9 +561,12 @@ export const CartPage: React.FC = () => {
                     <span>{hasTraditionalOnly ? 'Product Charge (Items)' : 'Items Subtotal'}</span>
                     <span className="text-brand-graphite">₹{cartTotal.toLocaleString('en-IN')}</span>
                   </div>
-                  {couponApplied && (
+                  {couponApplied && discountVal > 0 && (
                     <div className="flex justify-between items-center text-brand-green">
-                      <span>Promo (WELCOME10 - 10%)</span>
+                      <span>
+                        Coupon ({appliedCouponData?.code || couponCode.toUpperCase()}
+                        {appliedCouponData?.discountType === 'PERCENTAGE' ? ` - ${appliedCouponData.discountValue}%` : ''})
+                      </span>
                       <span>- ₹{discountVal.toLocaleString('en-IN')}</span>
                     </div>
                   )}
@@ -592,6 +765,9 @@ export const CartPage: React.FC = () => {
               })}
             </div>
 
+            {/* Mobile Coupon & Available Offers */}
+            {renderCouponCard(true)}
+
             {/* Bill Details */}
             <div className="bg-white border border-slate-200/60 rounded-3xl p-6 shadow-[0_2px_12px_-4px_rgba(0,0,0,0.05)] flex flex-col gap-4 font-numbers select-none">
               <span className="text-zinc-800 font-black text-xs tracking-widest uppercase font-heading border-b border-slate-100 pb-3 text-left">
@@ -602,6 +778,12 @@ export const CartPage: React.FC = () => {
                   <span>{hasTraditionalOnly ? 'Product Charge (Items)' : 'Subtotal'}</span>
                   <span className="text-zinc-800 font-extrabold text-[13px]">₹{cartTotal.toLocaleString('en-IN')}</span>
                 </div>
+                {couponApplied && discountVal > 0 && (
+                  <div className="flex justify-between items-center text-emerald-600">
+                    <span>Coupon ({appliedCouponData?.code || couponCode.toUpperCase()})</span>
+                    <span>- ₹{discountVal.toLocaleString('en-IN')}</span>
+                  </div>
+                )}
                 {hasAnyTraditional ? (
                   <div className="p-2.5 rounded-xl bg-blue-50 border border-blue-200 text-[11px] font-semibold text-blue-900 leading-snug">
                     📦 Platform fee, live Shiprocket shipping charges &amp; estimated delivery date will be calculated at Checkout based on your delivery pincode.

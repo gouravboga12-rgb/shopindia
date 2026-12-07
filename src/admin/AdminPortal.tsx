@@ -17,6 +17,7 @@ import { RidersPage } from './pages/RidersPage';
 import { RegionalAdminsPage } from './pages/RegionalAdminsPage';
 import { NotificationsPage } from './pages/NotificationsPage';
 import { PromotionsPage } from './pages/PromotionsPage';
+import { OffersPage } from './pages/OffersPage';
 import { CategoriesPage } from './pages/CategoriesPage';
 import { AdminVendorView } from './pages/AdminVendorView';
 import { FinancePage } from './pages/FinancePage';
@@ -226,6 +227,7 @@ const AdminContent: React.FC = () => {
       case 'pricing': return <PricingSettingsPage />;
       case 'riders': return <RidersPage />;
       case 'promotions': return <PromotionsPage />;
+      case 'offers': return <OffersPage />;
       case 'notifications': return <NotificationsPage />;
       case 'categories': return <CategoriesPage />;
       default: return <Dashboard />;

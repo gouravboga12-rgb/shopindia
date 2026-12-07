@@ -4,7 +4,7 @@ import {
   LayoutDashboard, Users, Store, Package, ShoppingBag,
   MapPin, Headphones, Percent, LogOut,
   Truck, Bell, LayoutGrid, Image, Globe2,
-  DollarSign, CreditCard, Bike, Banknote, Wrench, AlertOctagon, X
+  DollarSign, CreditCard, Bike, Banknote, Wrench, AlertOctagon, X, Tag
 } from 'lucide-react';
 
 export interface AdminBadgeCounts {
@@ -52,6 +52,7 @@ export const AdminSidebar: React.FC<SidebarProps> = ({
     { id: 'service-areas', label: 'Service Areas', icon: MapPin, perm: 'manage_service_areas' },
     { id: 'support', label: 'Support Queue', icon: Headphones, perm: 'view_support' },
     { id: 'promotions', label: 'Promotions', icon: Image, perm: 'manage_commissions' },
+    { id: 'offers', label: 'Coupons & Offers', icon: Tag, perm: 'manage_commissions' },
     { id: 'notifications', label: 'Notifications', icon: Bell, perm: 'manage_users' },
   ];
 

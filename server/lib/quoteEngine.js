@@ -12,6 +12,7 @@ const prisma = require('./prisma');
 const { calculateCartTotals } = require('./pricing');
 const { isValidIndianPincode } = require('./shiprocket');
 const { routeTraditionalItems } = require('./vendorRouter');
+const { evaluateCouponForItems, doesCouponMatchVertical } = require('./couponValidator');
 
 function calculateHaversineDistanceKm(lat1, lon1, lat2, lon2) {
   if (!lat1 || !lon1 || !lat2 || !lon2) return 3.5;
@@ -28,31 +29,7 @@ function calculateHaversineDistanceKm(lat1, lon1, lat2, lon2) {
   return Math.max(0.5, Math.round(R * c * 10) / 10);
 }
 
-async function resolveDiscountAmount({ couponCode, subtotal }) {
-  if (!couponCode || subtotal <= 0) return 0;
-  const code = String(couponCode).trim().toUpperCase();
-  if (code === 'WELCOME10') {
-    return Math.round(subtotal * 0.1);
-  }
-  try {
-    const coupon = await prisma.coupon.findUnique({ where: { code } });
-    const now = new Date();
-    if (
-      coupon &&
-      coupon.isActive &&
-      subtotal >= (coupon.minOrderValue || 0) &&
-      (!coupon.validUntil || new Date(coupon.validUntil) >= now) &&
-      (coupon.usageLimit === 0 || coupon.usedCount < coupon.usageLimit)
-    ) {
-      if (coupon.discountType === 'PERCENTAGE') {
-        const rawDisc = Math.round((subtotal * coupon.discountValue) / 100);
-        return coupon.maxDiscount ? Math.min(rawDisc, coupon.maxDiscount) : rawDisc;
-      }
-      return Math.min(subtotal, Math.round(coupon.discountValue));
-    }
-  } catch (_) {}
-  return 0;
-}
+// Legacy wrapper removed in favor of evaluateCouponForItems (vertical-isolated DB coupon validation)
 
 async function resolveDeliveryContext({ addressId, deliveryPincode, latitude, longitude, location }) {
   let resolvedPin = deliveryPincode ? String(deliveryPincode).trim() : null;
@@ -203,9 +180,13 @@ async function buildAuthoritativeQuote({
   const storeBreakdown = [];
   const routedGroups = [];
 
-  // Compute raw subtotal upfront so coupon allocation works proportionally across sub-orders
-  const rawCartSubtotal = resolved.reduce((s, r) => s + r.price * r.quantity, 0);
-  const totalCouponDiscount = await resolveDiscountAmount({ couponCode, subtotal: rawCartSubtotal });
+  // Compute vertical-scoped coupon discount upfront so allocation applies ONLY to matching verticals
+  const couponEval = couponCode
+    ? await evaluateCouponForItems({ couponCode, items: resolved })
+    : { valid: false, discountAmount: 0, eligibleSubtotal: 0, coupon: null };
+  const totalCouponDiscount = couponEval.valid ? couponEval.discountAmount : 0;
+  const eligibleCouponSubtotal = couponEval.valid ? couponEval.eligibleSubtotal : 0;
+  const appliedCouponVertical = couponEval.valid ? couponEval.coupon.vertical : null;
 
   // ─── 1. SHOP INDIA ('traditional') -> Smart Nearby Vendor Router + Live Shiprocket ─
   if (traditionalItems.length > 0) {
@@ -234,7 +215,10 @@ async function buildAuthoritativeQuote({
 
       for (const grp of routing.groups) {
         const grpSub = grp.items.reduce((s, it) => s + it.price * it.quantity, 0);
-        const grpDisc = rawCartSubtotal > 0 ? Math.round((totalCouponDiscount * grpSub) / rawCartSubtotal) : 0;
+        const grpEligible = couponEval.valid && doesCouponMatchVertical(appliedCouponVertical, 'shop');
+        const grpDisc = grpEligible && eligibleCouponSubtotal > 0
+          ? Math.round((totalCouponDiscount * grpSub) / eligibleCouponSubtotal)
+          : 0;
         const shipRate = grp.shiprocket.serviceable ? grp.shiprocket.rate : 0;
 
         const gTotals = await calculateCartTotals({
@@ -323,7 +307,10 @@ async function buildAuthoritativeQuote({
       if (gDistKm > maxDistKm) maxDistKm = gDistKm;
 
       const grpSub = group.items.reduce((s, it) => s + it.price * it.quantity, 0);
-      const grpDisc = rawCartSubtotal > 0 ? Math.round((totalCouponDiscount * grpSub) / rawCartSubtotal) : 0;
+      const grpEligible = couponEval.valid && doesCouponMatchVertical(appliedCouponVertical, group.channel);
+      const grpDisc = grpEligible && eligibleCouponSubtotal > 0
+        ? Math.round((totalCouponDiscount * grpSub) / eligibleCouponSubtotal)
+        : 0;
 
       const gTotals = await calculateCartTotals({
         items: group.items,
@@ -375,8 +362,17 @@ async function buildAuthoritativeQuote({
     subtotal: quoteSubtotal,
     deliveryFee: pincodeRequired && otherItems.length === 0 ? null : quoteDeliveryFee,
     platformFee: pincodeRequired && otherItems.length === 0 ? null : quotePlatformFee,
-    discount: quoteDiscount,
-    total: pincodeRequired && otherItems.length === 0 ? quoteSubtotal : quoteTotal,
+    discount: pincodeRequired && otherItems.length === 0 ? totalCouponDiscount : quoteDiscount,
+    total: pincodeRequired && otherItems.length === 0 ? Math.max(0, quoteSubtotal - totalCouponDiscount) : quoteTotal,
+    appliedCoupon: couponEval.valid && couponEval.coupon ? {
+      id: couponEval.coupon.id,
+      code: couponEval.coupon.code,
+      title: couponEval.coupon.title,
+      discountType: couponEval.coupon.discountType,
+      discountValue: couponEval.coupon.discountValue,
+      usageLimit: couponEval.coupon.usageLimit,
+      vertical: couponEval.coupon.vertical || 'both',
+    } : null,
     distanceKm: maxDistKm,
     isStoreOnline,
     isFreeDelivery,

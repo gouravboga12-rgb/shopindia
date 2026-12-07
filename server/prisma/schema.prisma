@@ -792,6 +792,7 @@ model NotificationLog {
 
 model Coupon {
   id            String   @id @default(uuid())
+  title         String?
   code          String   @unique
   discountType  String // 'PERCENTAGE' or 'FLAT'
   discountValue Float
@@ -803,10 +804,10 @@ model Coupon {
   usedCount     Int      @default(0)
   isActive      Boolean  @default(true)
 
-  // NEW: Scope coupon to vendor/category/vertical
+  // Scope coupon to vendor/category/vertical
   vendorId      String?
   categoryId    String?
-  vertical      String?  // 'shop' | 'quick' | 'services'
+  vertical      String?  // 'shop' | 'quick' | 'both' | 'services'
 
   orders Order[]
 
