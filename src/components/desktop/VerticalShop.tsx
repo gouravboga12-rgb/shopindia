@@ -8,7 +8,7 @@ import { Star, Award, Heart, ChevronLeft, ChevronRight, Clock, ShoppingCart, Zap
 import { motion, AnimatePresence } from 'framer-motion';
 import { api } from '../../lib/api';
 import { requireCustomerAuth } from '../../lib/customerAuth';
-import { ScrollReveal, ScrollRevealCard, HeroSkeleton, CategoryStripSkeleton, ProductGridSkeleton, useTransitionSkeleton } from '../common/Skeleton';
+import { ScrollRevealCard, HeroSkeleton, CategoryStripSkeleton, ProductGridSkeleton, useTransitionSkeleton } from '../common/Skeleton';
 
 const BRAND_LOGOS: Record<string, string> = {
   'Apple': 'https://cdn.jsdelivr.net/npm/simple-icons@v11/icons/apple.svg',
@@ -793,7 +793,7 @@ export const VerticalShop: React.FC = () => {
               const categoryProducts = category.products;
 
               return (
-                <ScrollReveal key={category.id} direction="up" className="w-full bg-brand-card p-8 rounded-card shadow-premium flex flex-col gap-6 border border-brand-border">
+                <div key={category.id} className="w-full bg-brand-card p-8 rounded-card shadow-premium flex flex-col gap-6 border border-brand-border">
                   <div className="flex justify-between items-center border-b border-brand-border pb-4 leading-none">
                     <div className="flex items-center gap-2.5">
                       <span className="h-4 w-1 bg-brand-blue rounded-full"></span>
@@ -925,7 +925,7 @@ export const VerticalShop: React.FC = () => {
                       })
                     )}
                   </div>
-                </ScrollReveal>
+                </div>
               );
             })}
           </div>

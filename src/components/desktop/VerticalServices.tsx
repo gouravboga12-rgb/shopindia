@@ -12,7 +12,7 @@ import {
 import { TimeSlotWheelPickerModal, type SlotConfirmationData } from '../common/TimeSlotWheelPickerModal';
 import { requireCustomerAuth } from '../../lib/customerAuth';
 import type { Product } from '../../data/types';
-import { HeroSkeleton, CategoryStripSkeleton, ProductGridSkeleton, ScrollReveal, ScrollRevealCard, useTransitionSkeleton } from '../common/Skeleton';
+import { HeroSkeleton, CategoryStripSkeleton, ProductGridSkeleton, ScrollRevealCard, useTransitionSkeleton } from '../common/Skeleton';
 
 type ServiceSubVertical = 'home' | 'vehicle';
 
@@ -200,7 +200,7 @@ export const VerticalServices: React.FC = () => {
 
   return (
     <div className="w-full flex flex-col min-h-screen bg-[#FAF9F6] text-slate-800 py-6 px-8 select-none font-sans">
-      <ScrollReveal className="max-w-[1440px] mx-auto w-full space-y-6">
+      <div className="max-w-[1440px] mx-auto w-full space-y-6">
         {/* 1. Sub-Vertical Segmented Switcher */}
         <div className="bg-white/90 backdrop-blur-md p-2 rounded-3xl border border-slate-200 shadow-sm flex flex-col md:flex-row items-center justify-between gap-3">
           <div className="flex items-center gap-2 w-full md:w-auto">
@@ -436,7 +436,7 @@ export const VerticalServices: React.FC = () => {
             )}
           </main>
         </div>
-      </ScrollReveal>
+      </div>
 
       {/* 4. Slot Booking Dialog (Wheel/Roller Picker matching reference) */}
       <TimeSlotWheelPickerModal

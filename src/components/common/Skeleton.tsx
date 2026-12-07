@@ -97,10 +97,10 @@ export const ScrollReveal: React.FC<{
   direction?: 'up' | 'left' | 'right';
 }> = ({ children, className = '', delay = 0 }) => (
   <motion.div
-    initial={{ opacity: 0, y: 16 }}
+    initial={{ opacity: 0, y: 36 }}
     whileInView={{ opacity: 1, y: 0 }}
-    viewport={{ once: true, amount: 0.08 }}
-    transition={{ duration: 0.35, delay, ease: 'easeOut' }}
+    viewport={{ once: true, amount: 0.14 }}
+    transition={{ duration: 0.6, delay, ease: [0.22, 1, 0.36, 1] }}
     className={className}
   >
     {children}
@@ -114,18 +114,22 @@ export const ScrollRevealCard: React.FC<{
   direction?: 'left' | 'right' | 'up';
   className?: string;
   onClick?: (e: React.MouseEvent<HTMLDivElement>) => void;
-}> = ({ children, className = '', onClick }) => (
-  <motion.div
-    initial={{ opacity: 0, y: 16 }}
-    whileInView={{ opacity: 1, y: 0 }}
-    viewport={{ once: true, amount: 0.08 }}
-    transition={{ duration: 0.32, ease: 'easeOut' }}
-    onClick={onClick}
-    className={className}
-  >
-    {children}
-  </motion.div>
-);
+}> = ({ children, index = 0, cols = 3, className = '', onClick }) => {
+  const rowDelay = Math.min((index % Math.max(1, cols)) * 0.07, 0.21);
+
+  return (
+    <motion.div
+      initial={{ opacity: 0, y: 42, scale: 0.94 }}
+      whileInView={{ opacity: 1, y: 0, scale: 1 }}
+      viewport={{ once: true, amount: 0.22 }}
+      transition={{ duration: 0.62, delay: rowDelay, ease: [0.22, 1, 0.36, 1] }}
+      onClick={onClick}
+      className={className}
+    >
+      {children}
+    </motion.div>
+  );
+};
 
 export function useTransitionSkeleton(_triggerKey: string, _durationMs = 0): boolean {
   return false;
