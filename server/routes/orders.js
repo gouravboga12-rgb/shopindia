@@ -168,6 +168,7 @@ router.post('/quote', async (req, res) => {
         unserviceableMessage: quote.unserviceableMessage,
         storeCount: quote.storeCount,
         storeBreakdown: quote.storeBreakdown,
+        appliedCoupon: quote.appliedCoupon || null,
       }
     });
   } catch (err) {

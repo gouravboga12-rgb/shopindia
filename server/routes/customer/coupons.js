@@ -88,7 +88,13 @@ router.post('/validate', async (req, res) => {
 
     const resolvedItems = (items || []).map((it) => {
       const p = prodMap.get(it.productId);
-      const itemVertical = p?.category?.vertical || (p?.fulfillmentType === 'quick_commerce' ? 'quick' : p?.fulfillmentType === 'hvac_service' ? 'services' : it.vertical || 'shop');
+      const itemVertical = p
+        ? (p.fulfillmentType === 'quick_commerce'
+            ? 'quick'
+            : p.fulfillmentType === 'hvac_service'
+            ? 'services'
+            : (p.category?.vertical || it.vertical || 'shop'))
+        : (it.vertical || 'shop');
       const unitPrice = p
         ? (itemVertical === 'services'
             ? Number(p.basePrice ?? it.price ?? 0)
