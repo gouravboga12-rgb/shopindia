@@ -8,7 +8,7 @@ import { Star, Award, Heart, ChevronLeft, ChevronRight, Clock, ShoppingCart, Zap
 import { motion, AnimatePresence } from 'framer-motion';
 import { api } from '../../lib/api';
 import { requireCustomerAuth } from '../../lib/customerAuth';
-import { ScrollReveal } from '../common/Skeleton';
+import { ScrollReveal, ScrollRevealCard, HeroSkeleton, CategoryStripSkeleton, ProductGridSkeleton, useTransitionSkeleton } from '../common/Skeleton';
 
 const BRAND_LOGOS: Record<string, string> = {
   'Apple': 'https://cdn.jsdelivr.net/npm/simple-icons@v11/icons/apple.svg',
@@ -29,6 +29,7 @@ export const VerticalShop: React.FC = () => {
   const { navigateTo, setSearchQuery, addToCart } = useApp();
   const { wishlist, toggleWishlist: customerToggleWishlist } = useCustomer();
   const { products, loading: productsLoading } = useProducts();
+  const showSkeleton = useTransitionSkeleton('shop-desktop', 220) || (productsLoading && products.length === 0);
   const { categories } = useCategories();
   const [timeLeft, setTimeLeft] = useState({ days: 0, hours: 0, minutes: 0, seconds: 0 });
   const [currentSlide, setCurrentSlide] = useState(0);
@@ -324,6 +325,18 @@ export const VerticalShop: React.FC = () => {
     }
   };
 
+  if (showSkeleton) {
+    return (
+      <div className="w-full py-10 px-6 md:px-12 xl:px-16 bg-brand-bg min-h-screen">
+        <div className="max-w-[1440px] mx-auto w-full flex flex-col gap-10">
+          <CategoryStripSkeleton count={8} />
+          <HeroSkeleton heightClass="h-[340px]" />
+          <ProductGridSkeleton count={8} colsClass="grid-cols-2 sm:grid-cols-4 gap-5" />
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="w-full py-10 px-6 md:px-12 xl:px-16 bg-brand-bg min-h-screen text-brand-graphite font-sans transition-colors duration-300">
       <div className="max-w-[1440px] mx-auto w-full flex flex-col gap-16">
@@ -371,10 +384,10 @@ export const VerticalShop: React.FC = () => {
             <AnimatePresence mode="wait">
               <motion.div
                 key={currentSlide}
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                transition={{ duration: 0.8, ease: [0.16, 1, 0.3, 1] }}
+                initial={{ opacity: 0.2, x: 48 }}
+                animate={{ opacity: 1, x: 0 }}
+                exit={{ opacity: 0.2, x: -48 }}
+                transition={{ duration: 0.65, ease: [0.22, 1, 0.36, 1] }}
                 className="absolute inset-0 w-full h-full"
               >
                 {/* Main Image */}
@@ -533,14 +546,15 @@ export const VerticalShop: React.FC = () => {
             </div>
 
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4 w-full">
-              {justForYou.map(product => {
+              {justForYou.map((product, idx) => {
                 const discount = Math.round(((product.originalPrice - product.price) / product.originalPrice) * 100);
                 const isWishlisted = wishlist.includes(product.id);
                 return (
-                  <div
+                  <ScrollRevealCard
                     key={'jfy-' + product.id}
+                    index={idx}
                     onClick={() => navigateTo('detail', product.id)}
-                    className="w-full min-h-[355px] border border-brand-border/70 rounded-2xl flex flex-col justify-between bg-white p-3 hover:shadow-hover-lift hover:border-brand-blue/40 transition-all duration-300 cursor-pointer group relative shadow-soft"
+                    className="w-full min-h-[355px] border border-brand-border/70 rounded-2xl flex flex-col justify-between bg-white p-3 hover:shadow-hover-lift hover:-translate-y-1 hover:border-brand-blue/40 transition-all duration-300 cursor-pointer group relative shadow-soft"
                   >
                     {/* Wishlist Heart */}
                     <motion.button
@@ -618,7 +632,7 @@ export const VerticalShop: React.FC = () => {
                         </motion.button>
                       </div>
                     </div>
-                  </div>
+                  </ScrollRevealCard>
                 );
               })}
             </div>
@@ -714,12 +728,13 @@ export const VerticalShop: React.FC = () => {
                 ref={dealsScrollRef}
                 className="w-full flex gap-6 overflow-x-auto p-8 scroll-smooth no-scrollbar"
               >
-                {dealsProducts.map(product => {
+                {dealsProducts.map((product, idx) => {
                   const discount = Math.round(((product.originalPrice - product.price) / product.originalPrice) * 100);
                   const isWishlisted = wishlist.includes(product.id);
                   return (
-                    <div
+                    <ScrollRevealCard
                       key={product.id}
+                      index={idx}
                       onClick={() => navigateTo('detail', product.id)}
                       className="w-full max-w-[160px] flex-shrink-0 flex flex-col items-center text-center group cursor-pointer relative"
                     >
@@ -754,7 +769,7 @@ export const VerticalShop: React.FC = () => {
                           {discount}% OFF
                         </span>
                       )}
-                    </div>
+                    </ScrollRevealCard>
                   );
                 })}
               </div>
@@ -820,12 +835,13 @@ export const VerticalShop: React.FC = () => {
                         </div>
                       ))
                     ) : (
-                      categoryProducts.map(product => {
+                      categoryProducts.map((product, idx) => {
                         const discount = Math.round(((product.originalPrice - product.price) / product.originalPrice) * 100);
                         const isWishlisted = wishlist.includes(product.id);
                         return (
-                          <div
+                          <ScrollRevealCard
                             key={product.id}
+                            index={idx}
                             onClick={() => navigateTo('detail', product.id)}
                             className="border border-brand-border/60 rounded-xl flex flex-col bg-white hover:shadow-hover-lift hover:-translate-y-1 hover:border-brand-blue/30 transition-all duration-300 ease-out cursor-pointer h-full group relative overflow-hidden"
                           >
@@ -903,7 +919,7 @@ export const VerticalShop: React.FC = () => {
                                 </div>
                               </div>
                             </div>
-                          </div>
+                          </ScrollRevealCard>
                         );
                       })
                     )}

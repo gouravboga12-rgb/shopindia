@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 
 interface SkeletonProps {
@@ -94,14 +94,58 @@ export const ScrollReveal: React.FC<{
   children: React.ReactNode;
   className?: string;
   delay?: number;
-}> = ({ children, className = '', delay = 0 }) => (
+  direction?: 'up' | 'left' | 'right';
+}> = ({ children, className = '', delay = 0, direction = 'up' }) => {
+  const initial =
+    direction === 'left'
+      ? { opacity: 0, x: -28 }
+      : direction === 'right'
+      ? { opacity: 0, x: 28 }
+      : { opacity: 0, y: 34 };
+
+  return (
+    <motion.div
+      initial={initial}
+      whileInView={{ opacity: 1, x: 0, y: 0 }}
+      viewport={{ once: true, amount: 0.05 }}
+      transition={{ duration: 0.45, delay, ease: [0.22, 1, 0.36, 1] }}
+      className={className}
+    >
+      {children}
+    </motion.div>
+  );
+};
+
+export const ScrollRevealCard: React.FC<{
+  children: React.ReactNode;
+  index?: number;
+  className?: string;
+  onClick?: (e: React.MouseEvent<HTMLDivElement>) => void;
+}> = ({ children, index = 0, className = '', onClick }) => (
   <motion.div
-    initial={{ opacity: 0, y: 18 }}
-    whileInView={{ opacity: 1, y: 0 }}
-    viewport={{ once: true, amount: 0.08 }}
-    transition={{ duration: 0.4, delay, ease: 'easeOut' }}
+    initial={{ opacity: 0, y: 28, scale: 0.96 }}
+    whileInView={{ opacity: 1, y: 0, scale: 1 }}
+    viewport={{ once: true, amount: 0.05 }}
+    transition={{
+      duration: 0.42,
+      delay: Math.min((index % 6) * 0.05, 0.25),
+      ease: [0.22, 1, 0.36, 1],
+    }}
+    onClick={onClick}
     className={className}
   >
     {children}
   </motion.div>
 );
+
+export function useTransitionSkeleton(triggerKey: string, durationMs = 240): boolean {
+  const [active, setActive] = useState(true);
+
+  useEffect(() => {
+    setActive(true);
+    const t = setTimeout(() => setActive(false), durationMs);
+    return () => clearTimeout(t);
+  }, [triggerKey, durationMs]);
+
+  return active;
+}

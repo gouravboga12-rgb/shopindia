@@ -3,7 +3,7 @@ import { useApp } from '../../context/AppContext';
 import { useCustomer } from '../../context/CustomerContext';
 import { useProducts } from '../../hooks/useProducts';
 import { useCategories } from '../../hooks/useCategories';
-import { 
+import {
   Heart, ShieldCheck,
   Clock, ChevronRight, Truck, Award, RotateCcw, Star,
   ShoppingCart, Zap, LayoutGrid
@@ -11,7 +11,7 @@ import {
 import { motion, AnimatePresence } from 'framer-motion';
 import { api } from '../../lib/api';
 import { requireCustomerAuth } from '../../lib/customerAuth';
-import { HeroSkeleton, CategoryStripSkeleton, ProductGridSkeleton, ScrollReveal } from '../common/Skeleton';
+import { HeroSkeleton, CategoryStripSkeleton, ProductGridSkeleton, ScrollReveal, ScrollRevealCard, useTransitionSkeleton } from '../common/Skeleton';
 
 const PASTEL_BG = [
   'bg-[#EEF2FF]',
@@ -136,6 +136,7 @@ export const VerticalShopMobile: React.FC = () => {
   }, []);
 
   const { products, loading: productsLoading } = useProducts();
+  const showSkeleton = useTransitionSkeleton('shop-mobile', 220) || (productsLoading && products.length === 0);
   const shopProducts = products.filter(p => p.vertical === 'shop');
 
   // Curated Deals of the Day (Strictly respects Super Admin configuration)
@@ -189,7 +190,7 @@ export const VerticalShopMobile: React.FC = () => {
 
   const formatNumber = (num: number) => String(num).padStart(2, '0');
 
-  if (productsLoading && products.length === 0) {
+  if (showSkeleton) {
     return (
       <div className="w-full flex flex-col gap-5 py-4 px-3.5 bg-brand-bg min-h-screen pb-24">
         <CategoryStripSkeleton count={5} />
@@ -201,7 +202,7 @@ export const VerticalShopMobile: React.FC = () => {
 
   return (
     <div className="w-full flex flex-col gap-6 py-4 px-3.5 bg-brand-bg min-h-screen text-brand-graphite font-sans pb-24 transition-colors duration-300">
-      
+
       {/* 2. Circular Categories Grid (Exact 2x5 dynamically loaded from database) */}
       <div className="w-full bg-white border border-brand-border/70 rounded-[24px] p-4 shadow-soft grid grid-cols-5 gap-y-4 gap-x-1.5 select-none justify-items-center">
         {displayItems.map((cat) => {
@@ -223,10 +224,10 @@ export const VerticalShopMobile: React.FC = () => {
                     <span className="w-1.5 h-1.5 rounded-full bg-zinc-800" />
                   </div>
                 ) : cat.image ? (
-                  <img 
-                    src={cat.image} 
-                    alt={cat.name} 
-                    className="w-8 h-8 sm:w-9 sm:h-9 object-contain rounded-full drop-shadow-xs" 
+                  <img
+                    src={cat.image}
+                    alt={cat.name}
+                    className="w-8 h-8 sm:w-9 sm:h-9 object-contain rounded-full drop-shadow-xs"
                   />
                 ) : (
                   <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-full flex items-center justify-center text-indigo-600 font-black text-xs uppercase">
@@ -277,9 +278,8 @@ export const VerticalShopMobile: React.FC = () => {
                 <button
                   key={idx}
                   onClick={() => setCurrentSlide(idx)}
-                  className={`h-1 rounded-full transition-all duration-300 ${
-                    currentSlide === idx ? 'w-4 bg-white' : 'w-1 bg-white/40'
-                  }`}
+                  className={`h-1 rounded-full transition-all duration-300 ${currentSlide === idx ? 'w-4 bg-white' : 'w-1 bg-white/40'
+                    }`}
                   aria-label={`Slide ${idx + 1}`}
                 />
               ))}
@@ -382,12 +382,13 @@ export const VerticalShopMobile: React.FC = () => {
         </div>
 
         <div className="grid grid-cols-2 gap-3 select-none">
-          {shopProducts.map(product => {
+          {shopProducts.map((product, idx) => {
             const discount = Math.round(((product.originalPrice - product.price) / product.originalPrice) * 100);
             const isWishlisted = wishlist.includes(product.id);
             return (
-              <div
+              <ScrollRevealCard
                 key={product.id}
+                index={idx}
                 onClick={() => navigateTo('detail', product.id)}
                 className="bg-white border border-brand-border/80 rounded-[16px] p-2.5 flex flex-col cursor-pointer relative shadow-sm active:scale-[0.98] transition-transform isolate"
               >
@@ -404,12 +405,12 @@ export const VerticalShopMobile: React.FC = () => {
                 <div className="w-full aspect-[5/4] flex items-center justify-center mb-2 bg-white rounded-[16px] overflow-hidden shadow-sm border border-brand-border/60 relative">
                   <img src={product.image} alt={product.title} className="max-h-full max-w-full object-contain" />
                 </div>
-                
+
                 {/* Content */}
                 <h3 className="text-xs font-bold text-brand-graphite line-clamp-2 leading-snug mb-1 min-h-[30px] font-heading px-0.5">
                   {product.title}
                 </h3>
-                
+
                 {/* Rating Count */}
                 <div className="flex items-center gap-1.5 mb-2 mt-auto leading-none px-0.5">
                   <div className="flex items-center gap-0.5 bg-brand-green/10 border border-brand-green/20 text-brand-green font-extrabold text-xs px-1.5 py-0.5 rounded shadow-soft font-numbers">
@@ -418,7 +419,7 @@ export const VerticalShopMobile: React.FC = () => {
                   </div>
                   <span className="text-xs text-brand-slate font-bold font-numbers">({product.ratingCount.toLocaleString('en-IN')})</span>
                 </div>
-                
+
                 {/* Price block details */}
                 <div className="flex items-baseline gap-1 mt-1 leading-none font-numbers px-0.5">
                   <span className="text-xs font-extrabold text-brand-graphite">₹{product.price.toLocaleString('en-IN')}</span>
@@ -457,7 +458,7 @@ export const VerticalShopMobile: React.FC = () => {
                     <span className="truncate">Buy Now</span>
                   </motion.button>
                 </div>
-              </div>
+              </ScrollRevealCard>
             );
           })}
         </div>

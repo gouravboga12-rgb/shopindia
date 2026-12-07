@@ -6,7 +6,7 @@ import { useIsMobile } from '../hooks/useMediaQuery';
 import { Search, Star, Filter, ArrowUpDown, Heart, ShoppingCart, Zap } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { requireCustomerAuth } from '../lib/customerAuth';
-import { ProductGridSkeleton } from '../components/common/Skeleton';
+import { ProductGridSkeleton, ScrollRevealCard } from '../components/common/Skeleton';
 
 export const SearchPage: React.FC = () => {
   const { currentVertical, searchQuery, setSearchQuery, navigateTo, addToCart } = useApp();
@@ -358,12 +358,13 @@ export const SearchPage: React.FC = () => {
             </div>
           ) : (
             <div className="grid grid-cols-3 gap-5 select-none">
-              {searchedProducts.map(product => {
+              {searchedProducts.map((product, idx) => {
                 const discount = Math.round(((product.originalPrice - product.price) / product.originalPrice) * 100);
                 const isWishlisted = wishlist.includes(product.id);
                 return (
-                  <div
+                  <ScrollRevealCard
                     key={product.id}
+                    index={idx}
                     onClick={() => navigateTo('detail', product.id)}
                     className={`border rounded-card p-5 flex flex-col hover:shadow-hover-lift hover:-translate-y-1 transition-all duration-350 cursor-pointer group h-full relative isolate ${
                       isServices ? 'bg-[#2C2C2E] border-zinc-800 text-white' : 'bg-white border-brand-border'
@@ -400,7 +401,7 @@ export const SearchPage: React.FC = () => {
                         </>
                       )}
                     </div>
-                  </div>
+                  </ScrollRevealCard>
                 );
               })}
             </div>
@@ -461,12 +462,13 @@ export const SearchPage: React.FC = () => {
           </div>
         ) : (
           <div className="grid grid-cols-2 gap-2 mt-1">
-            {searchedProducts.map(product => {
+            {searchedProducts.map((product, idx) => {
               const discount = Math.round(((product.originalPrice - product.price) / product.originalPrice) * 100);
               const isWishlisted = wishlist.includes(product.id);
               return (
-                <div
+                <ScrollRevealCard
                   key={product.id}
+                  index={idx}
                   onClick={() => navigateTo('detail', product.id)}
                   className="bg-white border border-brand-border rounded-[20px] p-3 flex flex-col cursor-pointer relative shadow-soft isolate"
                 >
@@ -533,7 +535,7 @@ export const SearchPage: React.FC = () => {
                       <span className="truncate">{product.vertical === 'services' || isServices ? 'Book Now' : 'Buy Now'}</span>
                     </motion.button>
                   </div>
-                </div>
+                </ScrollRevealCard>
               );
             })}
           </div>

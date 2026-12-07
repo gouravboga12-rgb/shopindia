@@ -39,19 +39,19 @@ function App() {
   }, []);
 
   if (pathname.startsWith('/admin')) {
-    return <AdminPortal />;
+    return <ErrorBoundary><AdminPortal /></ErrorBoundary>;
   }
 
   if (pathname.startsWith('/regional-admin')) {
-    return <RegionalAdminPortal />;
+    return <ErrorBoundary><RegionalAdminPortal /></ErrorBoundary>;
   }
 
   if (pathname.startsWith('/vendor')) {
-    return <VendorPortal />;
+    return <ErrorBoundary><VendorPortal /></ErrorBoundary>;
   }
 
   if (pathname.startsWith('/rider') || pathname.startsWith('/rider-login')) {
-    return <RiderPortal />;
+    return <ErrorBoundary><RiderPortal /></ErrorBoundary>;
   }
 
   return (

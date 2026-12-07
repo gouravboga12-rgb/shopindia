@@ -9,11 +9,10 @@ import {
   Home, Wrench, Shield,
   Bell, MapPin
 } from 'lucide-react';
-import { motion } from 'framer-motion';
 import { TimeSlotWheelPickerModal, type SlotConfirmationData } from '../common/TimeSlotWheelPickerModal';
 import { requireCustomerAuth } from '../../lib/customerAuth';
 import type { Product } from '../../data/types';
-import { HeroSkeleton, CategoryStripSkeleton, ProductGridSkeleton, ScrollReveal } from '../common/Skeleton';
+import { HeroSkeleton, CategoryStripSkeleton, ProductGridSkeleton, ScrollReveal, ScrollRevealCard, useTransitionSkeleton } from '../common/Skeleton';
 
 type ServiceSubVertical = 'home' | 'vehicle';
 
@@ -47,6 +46,7 @@ export const VerticalServices: React.FC = () => {
   const [activeSubVertical, setActiveSubVertical] = useState<ServiceSubVertical>('home');
   const [selectedCategory, setSelectedCategory] = useState('');
   const [notifiedLeadIds, setNotifiedLeadIds] = useState<Record<string, boolean>>({});
+  const showSkeleton = useTransitionSkeleton(`services-desktop-${activeSubVertical}`, 220) || (productsLoading && products.length === 0);
 
   // Booking Slot Modal
   const [selectedServiceForBooking, setSelectedServiceForBooking] = useState<Product | null>(null);
@@ -188,7 +188,7 @@ export const VerticalServices: React.FC = () => {
     customerToggleWishlist(productId);
   };
 
-  if (productsLoading && products.length === 0) {
+  if (showSkeleton) {
     return (
       <div className="max-w-[1440px] mx-auto w-full px-8 py-8 flex flex-col gap-6">
         <CategoryStripSkeleton count={5} />
@@ -323,18 +323,16 @@ export const VerticalServices: React.FC = () => {
               </div>
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                {filteredServices.map((service) => {
+                {filteredServices.map((service, idx) => {
                   const discount = service.originalPrice > service.price
                     ? Math.round(((service.originalPrice - service.price) / service.originalPrice) * 100)
                     : 0;
 
                   return (
-                    <motion.div
+                    <ScrollRevealCard
                       key={service.id}
-                      layout
-                      initial={{ opacity: 0, y: 10 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      className="group bg-white rounded-card p-4 border border-slate-200/80 hover:border-slate-300 shadow-soft hover:shadow-premium transition-all duration-300 flex flex-col justify-between relative cursor-pointer"
+                      index={idx}
+                      className="group bg-white rounded-card p-4 border border-slate-200/80 hover:border-slate-300 shadow-soft hover:shadow-premium hover:-translate-y-1 transition-all duration-300 flex flex-col justify-between relative cursor-pointer"
                       onClick={() => navigateTo('detail', service.id)}
                     >
                       {discount > 0 && (
@@ -430,7 +428,7 @@ export const VerticalServices: React.FC = () => {
                           </button>
                         )}
                       </div>
-                    </motion.div>
+                    </ScrollRevealCard>
                   );
                 })}
               </div>

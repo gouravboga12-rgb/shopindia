@@ -14,7 +14,7 @@ import { PrescriptionUploadModal } from '../common/PrescriptionUploadModal';
 import { PlatformOperatingHoursModal } from '../common/PlatformOperatingHoursModal';
 import { requireCustomerAuth } from '../../lib/customerAuth';
 import { api } from '../../lib/api';
-import { HeroSkeleton, CategoryStripSkeleton, ProductGridSkeleton } from '../common/Skeleton';
+import { HeroSkeleton, CategoryStripSkeleton, ProductGridSkeleton, ScrollRevealCard, useTransitionSkeleton } from '../common/Skeleton';
 
 export const VerticalQuickCommerceMobile: React.FC = () => {
   const { cart, addToCart, updateQuantity, navigateTo, location, setCurrentVertical } = useApp();
@@ -26,6 +26,7 @@ export const VerticalQuickCommerceMobile: React.FC = () => {
   const [activeCat, setActiveCat] = useState('');
   const [dietaryFilter, setDietaryFilter] = useState<'all' | 'veg' | 'non_veg'>('all');
   const { wishlist, toggleWishlist: customerToggleWishlist } = useCustomer();
+  const showSkeleton = useTransitionSkeleton(`quick-mobile-${activeSubVertical}`, 220) || (productsLoading && products.length === 0);
 
   // Modals state
   const [customizingProduct, setCustomizingProduct] = useState<Product | null>(null);
@@ -136,7 +137,7 @@ export const VerticalQuickCommerceMobile: React.FC = () => {
     return ['All', ...merged];
   }, [apiCategories, activeSubVertical, quickProducts, quickDepts]);
 
-  if (productsLoading && products.length === 0) {
+  if (showSkeleton) {
     return (
       <div className="w-full flex flex-col gap-4 py-4 px-3 bg-[#FAF9F6] min-h-screen pb-32">
         <CategoryStripSkeleton count={4} />
@@ -327,17 +328,18 @@ export const VerticalQuickCommerceMobile: React.FC = () => {
         )
       ) : (
         <div className="grid grid-cols-2 gap-2.5">
-        {currentProducts.map((product) => {
+        {currentProducts.map((product, idx) => {
           const qty = getCartQty(product.id);
           const discount = product.originalPrice > product.price
             ? Math.round(((product.originalPrice - product.price) / product.originalPrice) * 100)
             : 0;
 
           return (
-            <div
+            <ScrollRevealCard
               key={product.id}
+              index={idx}
               onClick={() => navigateTo('detail', product.id)}
-              className="bg-white p-2.5 rounded-2xl border border-slate-200/80 shadow-sm flex flex-col justify-between relative isolate"
+              className="bg-white p-2.5 rounded-2xl border border-slate-200/80 shadow-sm flex flex-col justify-between relative isolate active:scale-[0.98] transition-transform"
             >
               <button
                 onClick={(e) => toggleWishlist(product.id, e)}
@@ -439,7 +441,7 @@ export const VerticalQuickCommerceMobile: React.FC = () => {
                   </div>
                 )}
               </div>
-            </div>
+            </ScrollRevealCard>
           );
         })}
       </div>
