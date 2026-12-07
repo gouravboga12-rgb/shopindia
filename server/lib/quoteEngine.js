@@ -219,6 +219,7 @@ async function buildAuthoritativeQuote({
         unserviceableMessage = bad?.shiprocket?.reason || `Courier delivery is unavailable to pincode ${ctx.deliveryPincode}.`;
       }
 
+      const tradOrderSubtotal = traditionalItems.reduce((s, r) => s + r.price * r.quantity, 0);
       for (const grp of routing.groups) {
         const grpSub = grp.items.reduce((s, it) => s + it.price * it.quantity, 0);
         const grpEligible = couponEval.valid && doesCouponMatchVertical(appliedCouponVertical, 'shop');
@@ -232,6 +233,7 @@ async function buildAuthoritativeQuote({
           fulfillmentType: 'traditional',
           shiprocketRate: shipRate,
           couponDiscount: grpDisc,
+          orderSubtotalOverride: tradOrderSubtotal,
         });
 
         quoteSubtotal += gTotals.subtotal;
@@ -318,12 +320,16 @@ async function buildAuthoritativeQuote({
         ? Math.round((totalCouponDiscount * grpSub) / eligibleCouponSubtotal)
         : 0;
 
+      const quickOrderSubtotal = otherItems
+        .filter((it) => it.fulfillmentType === 'quick_commerce')
+        .reduce((s, it) => s + it.price * it.quantity, 0);
       const gTotals = await calculateCartTotals({
         items: group.items,
         fulfillmentType: group.channel,
         distanceKm: gDistKm,
         zoneId: ctx.branchId,
         couponDiscount: grpDisc,
+        orderSubtotalOverride: group.channel === 'quick_commerce' ? quickOrderSubtotal : null,
       });
 
       quoteSubtotal += gTotals.subtotal;

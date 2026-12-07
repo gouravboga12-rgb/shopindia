@@ -227,11 +227,14 @@ async function calculateItemPricing({
   basePrice,
   mrp = null,
   rule = null,
+  orderTotalForSlab = null,
   context = {}
 } = {}) {
-  const effectiveItemPrice = vendorPrice != null && Number(vendorPrice) > 0
-    ? Number(vendorPrice)
-    : Number(basePrice || 0);
+  const effectiveItemPrice = orderTotalForSlab != null && Number(orderTotalForSlab) > 0
+    ? Number(orderTotalForSlab)
+    : (vendorPrice != null && Number(vendorPrice) > 0
+        ? Number(vendorPrice)
+        : Number(basePrice || 0));
   const resolvedRule = rule || await resolvePricingRule({ ...context, itemPrice: effectiveItemPrice });
   const parsedComm = parseFloat(resolvedRule.commissionPct);
   const commissionPct = Number.isFinite(parsedComm) ? parsedComm : 10.00;
@@ -409,7 +412,8 @@ async function calculateCartTotals({
   distanceKm = 3.5,
   zoneId = null,
   couponDiscount = 0,
-  shiprocketRate = null
+  shiprocketRate = null,
+  orderSubtotalOverride = null
 } = {}) {
   const { settings } = await getCachedRules();
   let subtotal = 0;
@@ -419,6 +423,15 @@ async function calculateCartTotals({
   const processedItems = [];
 
   const isService = fulfillmentType === 'hvac_service' || fulfillmentType === 'services';
+  const rawItemsSubtotal = (items || []).reduce((sum, it) => {
+    const q = Number(it.quantity) || 1;
+    const p = Number(it.vendorPrice ?? it.price ?? it.basePrice ?? 0);
+    return sum + p * q;
+  }, 0);
+  const wholeVerticalSubtotal =
+    orderSubtotalOverride != null && Number(orderSubtotalOverride) > 0
+      ? Number(orderSubtotalOverride)
+      : rawItemsSubtotal;
 
   for (const item of items) {
     const qty = Number(item.quantity) || 1;
@@ -435,6 +448,7 @@ async function calculateCartTotals({
       vendorPrice: basePrice,
       basePrice,
       mrp: item.mrp,
+      orderTotalForSlab: isItemService ? null : wholeVerticalSubtotal,
       context: {
         productId: item.productId,
         vendorId: item.vendorId,

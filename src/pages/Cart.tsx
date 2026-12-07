@@ -138,7 +138,7 @@ export const CartPage: React.FC = () => {
   const platformFee = pricingQuote != null
     ? pricingQuote.platformFee
     : 0;
-  const finalTotal = hasTraditionalOnly
+  const finalTotal = hasAnyTraditional
     ? Math.max(0, cartTotal - discountVal)
     : (pricingQuote != null
         ? Math.max(0, pricingQuote.total)
@@ -595,7 +595,7 @@ export const CartPage: React.FC = () => {
                     <span>Included</span>
                   </div>
                   <div className="flex justify-between items-center text-sm font-black text-brand-graphite pt-1 leading-none">
-                    <span>{hasTraditionalOnly ? 'Product Subtotal' : 'Total Amount to Pay'}</span>
+                    <span>{hasAnyTraditional ? 'Subtotal (Excl. Fees)' : 'Total Amount to Pay'}</span>
                     <span>₹{finalTotal.toLocaleString('en-IN')}</span>
                   </div>
                 </div>
@@ -809,7 +809,7 @@ export const CartPage: React.FC = () => {
                   <span>Included</span>
                 </div>
                 <div className="flex justify-between items-center text-sm font-black text-zinc-900 pt-3 border-t border-slate-100 leading-none">
-                  <span>{hasTraditionalOnly ? 'Product Subtotal' : 'Total Amount'}</span>
+                  <span>{hasAnyTraditional ? 'Subtotal (Excl. Fees)' : 'Total Amount'}</span>
                   <span className="text-lg tracking-tight">₹{finalTotal.toLocaleString('en-IN')}</span>
                 </div>
               </div>
@@ -835,7 +835,7 @@ export const CartPage: React.FC = () => {
             <div className="flex items-center justify-between">
               <div className="flex flex-col leading-none font-numbers">
                 <span className="text-xs text-slate-500 font-bold uppercase tracking-wider mb-1 font-sans">
-                  {hasTraditionalOnly ? 'Product Subtotal' : 'Total Payable'}
+                  {hasAnyTraditional ? 'Subtotal (Excl. Fees)' : 'Total Payable'}
                 </span>
                 <span className="text-[22px] font-black text-zinc-900 tracking-tighter">₹{finalTotal.toLocaleString('en-IN')}</span>
               </div>
