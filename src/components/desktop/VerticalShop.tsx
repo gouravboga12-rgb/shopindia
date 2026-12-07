@@ -384,10 +384,10 @@ export const VerticalShop: React.FC = () => {
             <AnimatePresence mode="wait">
               <motion.div
                 key={currentSlide}
-                initial={{ opacity: 0.2, x: 48 }}
-                animate={{ opacity: 1, x: 0 }}
-                exit={{ opacity: 0.2, x: -48 }}
-                transition={{ duration: 0.65, ease: [0.22, 1, 0.36, 1] }}
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.8, ease: [0.16, 1, 0.3, 1] }}
                 className="absolute inset-0 w-full h-full"
               >
                 {/* Main Image */}
@@ -793,7 +793,7 @@ export const VerticalShop: React.FC = () => {
               const categoryProducts = category.products;
 
               return (
-                <ScrollReveal key={category.id} direction="left" className="w-full bg-brand-card p-8 rounded-card shadow-premium flex flex-col gap-6 border border-brand-border">
+                <ScrollReveal key={category.id} direction="up" className="w-full bg-brand-card p-8 rounded-card shadow-premium flex flex-col gap-6 border border-brand-border">
                   <div className="flex justify-between items-center border-b border-brand-border pb-4 leading-none">
                     <div className="flex items-center gap-2.5">
                       <span className="h-4 w-1 bg-brand-blue rounded-full"></span>

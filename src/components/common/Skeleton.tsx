@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React from 'react';
 import { motion } from 'framer-motion';
 
 interface SkeletonProps {
@@ -95,24 +95,17 @@ export const ScrollReveal: React.FC<{
   className?: string;
   delay?: number;
   direction?: 'up' | 'left' | 'right';
-}> = ({ children, className = '', delay = 0, direction = 'left' }) => {
-  const initial =
-    direction === 'up'
-      ? { opacity: 0, y: 28 }
-      : { opacity: 0, x: -32 };
-
-  return (
-    <motion.div
-      initial={initial}
-      whileInView={{ opacity: 1, x: 0, y: 0 }}
-      viewport={{ once: true, amount: 0.1 }}
-      transition={{ duration: 0.42, delay, ease: [0.22, 1, 0.36, 1] }}
-      className={className}
-    >
-      {children}
-    </motion.div>
-  );
-};
+}> = ({ children, className = '', delay = 0 }) => (
+  <motion.div
+    initial={{ opacity: 0, y: 16 }}
+    whileInView={{ opacity: 1, y: 0 }}
+    viewport={{ once: true, amount: 0.08 }}
+    transition={{ duration: 0.35, delay, ease: 'easeOut' }}
+    className={className}
+  >
+    {children}
+  </motion.div>
+);
 
 export const ScrollRevealCard: React.FC<{
   children: React.ReactNode;
@@ -121,35 +114,19 @@ export const ScrollRevealCard: React.FC<{
   direction?: 'left' | 'right' | 'up';
   className?: string;
   onClick?: (e: React.MouseEvent<HTMLDivElement>) => void;
-}> = ({ children, index = 0, cols = 3, className = '', onClick }) => {
-  const colDelay = Math.min((index % Math.max(1, cols)) * 0.035, 0.18);
+}> = ({ children, className = '', onClick }) => (
+  <motion.div
+    initial={{ opacity: 0, y: 16 }}
+    whileInView={{ opacity: 1, y: 0 }}
+    viewport={{ once: true, amount: 0.08 }}
+    transition={{ duration: 0.32, ease: 'easeOut' }}
+    onClick={onClick}
+    className={className}
+  >
+    {children}
+  </motion.div>
+);
 
-  return (
-    <motion.div
-      initial={{ opacity: 0, x: -32 }}
-      whileInView={{ opacity: 1, x: 0 }}
-      viewport={{ once: true, amount: 0.1 }}
-      transition={{
-        duration: 0.42,
-        delay: colDelay,
-        ease: [0.22, 1, 0.36, 1],
-      }}
-      onClick={onClick}
-      className={className}
-    >
-      {children}
-    </motion.div>
-  );
-};
-
-export function useTransitionSkeleton(triggerKey: string, durationMs = 240): boolean {
-  const [active, setActive] = useState(true);
-
-  useEffect(() => {
-    setActive(true);
-    const t = setTimeout(() => setActive(false), durationMs);
-    return () => clearTimeout(t);
-  }, [triggerKey, durationMs]);
-
-  return active;
+export function useTransitionSkeleton(_triggerKey: string, _durationMs = 0): boolean {
+  return false;
 }
