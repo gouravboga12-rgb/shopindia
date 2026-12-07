@@ -309,7 +309,7 @@ export const MobileApp: React.FC = () => {
       )}
 
       {/* Screen Router */}
-      <div className={`flex-1 w-full relative ${currentPath === 'home' ? 'pt-[182px]' : 'pt-0'}`}>
+      <div className={`flex-1 w-full relative overflow-x-clip ${currentPath === 'home' ? 'pt-[182px]' : 'pt-0'}`}>
         <AnimatePresence mode="wait">
           <motion.div
             key={`${currentPath}-${currentVertical}`}

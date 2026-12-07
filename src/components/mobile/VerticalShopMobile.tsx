@@ -389,6 +389,7 @@ export const VerticalShopMobile: React.FC = () => {
               <ScrollRevealCard
                 key={product.id}
                 index={idx}
+                cols={2}
                 onClick={() => navigateTo('detail', product.id)}
                 className="bg-white border border-brand-border/80 rounded-[16px] p-2.5 flex flex-col cursor-pointer relative shadow-sm active:scale-[0.98] transition-transform isolate"
               >

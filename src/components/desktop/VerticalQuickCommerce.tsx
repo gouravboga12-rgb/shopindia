@@ -405,6 +405,7 @@ export const VerticalQuickCommerce: React.FC = () => {
                   <ScrollRevealCard
                     key={product.id}
                     index={idx}
+                    cols={4}
                     className="group bg-white rounded-card p-3.5 border border-slate-200/80 hover:border-slate-300 shadow-soft hover:shadow-premium hover:-translate-y-1 transition-all duration-300 flex flex-col justify-between relative cursor-pointer"
                     onClick={() => navigateTo('detail', product.id)}
                   >

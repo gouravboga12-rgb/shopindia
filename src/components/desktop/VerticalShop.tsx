@@ -553,6 +553,7 @@ export const VerticalShop: React.FC = () => {
                   <ScrollRevealCard
                     key={'jfy-' + product.id}
                     index={idx}
+                    cols={6}
                     onClick={() => navigateTo('detail', product.id)}
                     className="w-full min-h-[355px] border border-brand-border/70 rounded-2xl flex flex-col justify-between bg-white p-3 hover:shadow-hover-lift hover:-translate-y-1 hover:border-brand-blue/40 transition-all duration-300 cursor-pointer group relative shadow-soft"
                   >
@@ -735,6 +736,7 @@ export const VerticalShop: React.FC = () => {
                     <ScrollRevealCard
                       key={product.id}
                       index={idx}
+                      direction={idx % 2 === 0 ? 'left' : 'right'}
                       onClick={() => navigateTo('detail', product.id)}
                       className="w-full max-w-[160px] flex-shrink-0 flex flex-col items-center text-center group cursor-pointer relative"
                     >
@@ -789,11 +791,11 @@ export const VerticalShop: React.FC = () => {
               </div>
             )}
 
-            {populatedCategories.map((category) => {
+            {populatedCategories.map((category, catIdx) => {
               const categoryProducts = category.products;
 
               return (
-                <ScrollReveal key={category.id} className="w-full bg-brand-card p-8 rounded-card shadow-premium flex flex-col gap-6 border border-brand-border">
+                <ScrollReveal key={category.id} direction={catIdx % 2 === 0 ? 'left' : 'right'} className="w-full bg-brand-card p-8 rounded-card shadow-premium flex flex-col gap-6 border border-brand-border">
                   <div className="flex justify-between items-center border-b border-brand-border pb-4 leading-none">
                     <div className="flex items-center gap-2.5">
                       <span className="h-4 w-1 bg-brand-blue rounded-full"></span>
@@ -842,6 +844,7 @@ export const VerticalShop: React.FC = () => {
                           <ScrollRevealCard
                             key={product.id}
                             index={idx}
+                            cols={3}
                             onClick={() => navigateTo('detail', product.id)}
                             className="border border-brand-border/60 rounded-xl flex flex-col bg-white hover:shadow-hover-lift hover:-translate-y-1 hover:border-brand-blue/30 transition-all duration-300 ease-out cursor-pointer h-full group relative overflow-hidden"
                           >

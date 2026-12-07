@@ -98,17 +98,17 @@ export const ScrollReveal: React.FC<{
 }> = ({ children, className = '', delay = 0, direction = 'up' }) => {
   const initial =
     direction === 'left'
-      ? { opacity: 0, x: -28 }
+      ? { opacity: 0, x: -72, scale: 0.96 }
       : direction === 'right'
-      ? { opacity: 0, x: 28 }
-      : { opacity: 0, y: 34 };
+      ? { opacity: 0, x: 72, scale: 0.96 }
+      : { opacity: 0, y: 44, scale: 0.97 };
 
   return (
     <motion.div
       initial={initial}
-      whileInView={{ opacity: 1, x: 0, y: 0 }}
-      viewport={{ once: true, amount: 0.05 }}
-      transition={{ duration: 0.45, delay, ease: [0.22, 1, 0.36, 1] }}
+      whileInView={{ opacity: 1, x: 0, y: 0, scale: 1 }}
+      viewport={{ once: true, amount: 0.12 }}
+      transition={{ duration: 0.55, delay, ease: [0.22, 1, 0.36, 1] }}
       className={className}
     >
       {children}
@@ -119,24 +119,51 @@ export const ScrollReveal: React.FC<{
 export const ScrollRevealCard: React.FC<{
   children: React.ReactNode;
   index?: number;
+  cols?: number;
+  direction?: 'left' | 'right' | 'up';
   className?: string;
   onClick?: (e: React.MouseEvent<HTMLDivElement>) => void;
-}> = ({ children, index = 0, className = '', onClick }) => (
-  <motion.div
-    initial={{ opacity: 0, y: 28, scale: 0.96 }}
-    whileInView={{ opacity: 1, y: 0, scale: 1 }}
-    viewport={{ once: true, amount: 0.05 }}
-    transition={{
-      duration: 0.42,
-      delay: Math.min((index % 6) * 0.05, 0.25),
-      ease: [0.22, 1, 0.36, 1],
-    }}
-    onClick={onClick}
-    className={className}
-  >
-    {children}
-  </motion.div>
-);
+}> = ({ children, index = 0, cols = 2, direction, className = '', onClick }) => {
+  let resolvedDir: 'left' | 'right' | 'up' = direction || 'left';
+  if (!direction) {
+    if (cols === 1) {
+      resolvedDir = index % 2 === 0 ? 'left' : 'right';
+    } else if (cols === 3) {
+      const col = index % 3;
+      resolvedDir = col === 0 ? 'left' : col === 2 ? 'right' : (Math.floor(index / 3) % 2 === 0 ? 'left' : 'right');
+    } else {
+      const col = index % cols;
+      resolvedDir = col < cols / 2 ? 'left' : 'right';
+    }
+  }
+
+  const initial =
+    resolvedDir === 'left'
+      ? { opacity: 0, x: -72, scale: 0.94 }
+      : resolvedDir === 'right'
+      ? { opacity: 0, x: 72, scale: 0.94 }
+      : { opacity: 0, y: 44, scale: 0.94 };
+
+  const row = Math.floor(index / Math.max(1, cols));
+  const colDelay = (index % Math.max(1, cols)) * 0.06;
+
+  return (
+    <motion.div
+      initial={initial}
+      whileInView={{ opacity: 1, x: 0, y: 0, scale: 1 }}
+      viewport={{ once: true, amount: 0.15 }}
+      transition={{
+        duration: 0.55,
+        delay: Math.min(colDelay + (row % 2) * 0.04, 0.24),
+        ease: [0.22, 1, 0.36, 1],
+      }}
+      onClick={onClick}
+      className={className}
+    >
+      {children}
+    </motion.div>
+  );
+};
 
 export function useTransitionSkeleton(triggerKey: string, durationMs = 240): boolean {
   const [active, setActive] = useState(true);

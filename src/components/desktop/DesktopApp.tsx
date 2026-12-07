@@ -77,7 +77,7 @@ export const DesktopApp: React.FC = () => {
   return (
     <div className="min-h-screen flex flex-col w-full bg-[#FAF9F6] text-gray-800">
       <DesktopHeader />
-      <main className="flex-1 w-full">
+      <main className="flex-1 w-full overflow-x-clip">
         <ErrorBoundary>
           {renderContent()}
         </ErrorBoundary>

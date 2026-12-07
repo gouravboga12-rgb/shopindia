@@ -257,6 +257,7 @@ export const VerticalServicesMobile: React.FC = () => {
             <ScrollRevealCard
               key={service.id}
               index={idx}
+              cols={1}
               className="bg-white p-3.5 rounded-2xl border border-slate-200 shadow-sm flex flex-col gap-2.5 relative"
             >
               <div

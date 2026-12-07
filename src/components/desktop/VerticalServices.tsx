@@ -332,6 +332,7 @@ export const VerticalServices: React.FC = () => {
                     <ScrollRevealCard
                       key={service.id}
                       index={idx}
+                      cols={3}
                       className="group bg-white rounded-card p-4 border border-slate-200/80 hover:border-slate-300 shadow-soft hover:shadow-premium hover:-translate-y-1 transition-all duration-300 flex flex-col justify-between relative cursor-pointer"
                       onClick={() => navigateTo('detail', service.id)}
                     >
