@@ -4,12 +4,14 @@ import { useCustomer } from '../../context/CustomerContext';
 import { PageHeader, EmptyState, PrimaryButton } from '../../components/dashboard/DashboardUI';
 import { ShoppingCart, Trash2, Plus, Minus, Bookmark, Heart, ShieldCheck, ArrowRight } from 'lucide-react';
 import { trackEvent } from '../../lib/customerApi';
+import { api } from '../../lib/api';
 
 export const CartPage: React.FC = () => {
   const { cart, updateQuantity, removeFromCart, getCartTotal, clearCart, navigateTo } = useApp();
   const { saveForLater, moveToWishlist, wishlist } = useCustomer();
   const [coupon, setCoupon] = useState('');
   const [applied, setApplied] = useState(false);
+  const [appliedDiscount, setAppliedDiscount] = useState(0);
   const [msg, setMsg] = useState<string | null>(null);
 
   const [pricingConfig, setPricingConfig] = useState<any>({
@@ -29,21 +31,42 @@ export const CartPage: React.FC = () => {
   }, []);
 
   const subtotal = getCartTotal();
-  const discount = applied ? Math.round(subtotal * 0.1) : 0;
+  const discount = applied ? appliedDiscount : 0;
   const tax = Math.round(subtotal * 0.12);
   const baseFee = parseFloat(pricingConfig.shiprocket_base_fee) || 49;
   const freeThreshold = parseFloat(pricingConfig.shiprocket_free_threshold) || 499;
   const shipping = subtotal === 0 || (subtotal - discount) >= freeThreshold ? 0 : baseFee;
-  const total = subtotal - discount + tax + shipping;
+  const total = Math.max(0, subtotal - discount + tax + shipping);
 
-  const applyCoupon = (e: React.FormEvent) => {
+  const applyCoupon = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (coupon.toUpperCase() === 'WELCOME10') {
-      setApplied(true);
-      setMsg('Coupon WELCOME10 applied — 10% off.');
-    } else {
+    const clean = coupon.trim().toUpperCase();
+    if (!clean) {
       setApplied(false);
-      setMsg('Invalid code. Try WELCOME10.');
+      setAppliedDiscount(0);
+      setMsg('Please enter a coupon code.');
+      return;
+    }
+    try {
+      const res = await api.post<{ valid: boolean; discountAmount: number; coupon?: any }>('/api/customer/coupons/validate', {
+        code: clean,
+        items: cart.map(i => ({
+          productId: i.product.id,
+          quantity: i.quantity,
+          price: i.product.price,
+          vertical: i.product.vertical || 'shop',
+        })),
+      });
+      if (res?.valid) {
+        setCoupon(res.coupon?.code || clean);
+        setApplied(true);
+        setAppliedDiscount(res.discountAmount || 0);
+        setMsg(`Coupon ${res.coupon?.code || clean} applied — ₹${(res.discountAmount || 0).toLocaleString('en-IN')} off.`);
+      }
+    } catch (err: any) {
+      setApplied(false);
+      setAppliedDiscount(0);
+      setMsg(err?.message || 'Invalid or ineligible coupon code.');
     }
   };
 
@@ -111,7 +134,7 @@ export const CartPage: React.FC = () => {
               <p className="font-extrabold text-xs uppercase tracking-wider text-brand-graphite">Price Details</p>
               <div className="space-y-2 text-xs text-brand-slate">
                 <div className="flex justify-between"><span>Subtotal</span><span className="font-bold text-brand-graphite font-numbers">₹{subtotal.toLocaleString('en-IN')}</span></div>
-                {applied && <div className="flex justify-between text-emerald-600"><span>Coupon (WELCOME10)</span><span className="font-bold font-numbers">-₹{discount.toLocaleString('en-IN')}</span></div>}
+                {applied && <div className="flex justify-between text-emerald-600"><span>Coupon ({coupon.toUpperCase()})</span><span className="font-bold font-numbers">-₹{discount.toLocaleString('en-IN')}</span></div>}
                 <div className="flex justify-between"><span>Tax (GST 12%)</span><span className="font-bold text-brand-graphite font-numbers">₹{tax.toLocaleString('en-IN')}</span></div>
                 <div className="flex justify-between"><span>Shipping</span><span className={`font-bold ${shipping === 0 ? 'text-emerald-600' : 'text-brand-graphite'} font-numbers`}>{shipping === 0 ? 'FREE' : `₹${shipping}`}</span></div>
                 <div className="border-t border-brand-border pt-2 flex justify-between items-center">
