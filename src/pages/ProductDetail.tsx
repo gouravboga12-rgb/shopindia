@@ -6,6 +6,7 @@ import { useIsMobile } from '../hooks/useMediaQuery';
 import { Star, ShoppingCart, Zap, ArrowLeft, Heart, Share2, MapPin, ChevronRight, ShieldCheck, Truck, RefreshCcw, Mic, Battery, Bluetooth, Cpu, Smartphone, Calendar, Wrench, CheckCircle2, Bell, Play } from 'lucide-react';
 import { requireCustomerAuth } from '../lib/customerAuth';
 import { TimeSlotWheelPickerModal, type SlotConfirmationData } from '../components/common/TimeSlotWheelPickerModal';
+import { PrescriptionUploadModal } from '../components/common/PrescriptionUploadModal';
 import { motion } from 'framer-motion';
 import type { Product } from '../data/types';
 
@@ -16,6 +17,8 @@ export const ProductDetailPage: React.FC = () => {
   const { products, loading } = useProducts();
   const [isNotified, setIsNotified] = useState(false);
   const [isSlotPickerOpen, setIsSlotPickerOpen] = useState(false);
+  const [rxModalProduct, setRxModalProduct] = useState<Product | null>(null);
+  const [pendingBuyNowAfterRx, setPendingBuyNowAfterRx] = useState(false);
 
   const cartItemCount = (cart || []).reduce((acc, item) => acc + item.quantity, 0);
 
@@ -54,11 +57,24 @@ export const ProductDetailPage: React.FC = () => {
     }
   }, [selectedProductId, product?.id, recordView]);
 
+  const needsRxUpload = (target: Product | null | undefined) => {
+    if (!target) return false;
+    const isRxProd = Boolean(target.requiresPrescription || (target as any).prescriptionOptional);
+    if (!isRxProd) return false;
+    const existing = (cart || []).find(i => i.product.id === target.id);
+    return !existing?.product?.specs?.['Prescription URL'] && !target.specs?.['Prescription URL'];
+  };
+
   const handleAddToCart = () => {
     if (!requireCustomerAuth('add this item to your cart')) return;
     if (!product) return;
     if (isServices) {
       setIsSlotPickerOpen(true);
+      return;
+    }
+    if (needsRxUpload(product)) {
+      setPendingBuyNowAfterRx(false);
+      setRxModalProduct(product);
       return;
     }
     addToCart(product);
@@ -69,6 +85,11 @@ export const ProductDetailPage: React.FC = () => {
     if (product) {
       if (isServices) {
         setIsSlotPickerOpen(true);
+        return;
+      }
+      if (needsRxUpload(product)) {
+        setPendingBuyNowAfterRx(true);
+        setRxModalProduct(product);
         return;
       }
       addToCart(product);
@@ -585,6 +606,11 @@ export const ProductDetailPage: React.FC = () => {
                               navigateTo('detail', p.id);
                               return;
                             }
+                            if (needsRxUpload(p)) {
+                              setPendingBuyNowAfterRx(false);
+                              setRxModalProduct(p);
+                              return;
+                            }
                             addToCart(p);
                           }}
                           className="py-1.5 px-1.5 rounded-lg bg-orange-50 hover:bg-orange-100 border border-brand-orange/30 text-brand-orange font-extrabold text-[11px] flex items-center justify-center gap-1 shadow-xs transition-colors"
@@ -602,6 +628,11 @@ export const ProductDetailPage: React.FC = () => {
                               return;
                             }
                             if (!requireCustomerAuth('buy this product')) return;
+                            if (needsRxUpload(p)) {
+                              setPendingBuyNowAfterRx(true);
+                              setRxModalProduct(p);
+                              return;
+                            }
                             addToCart(p);
                             navigateTo('cart');
                           }}
@@ -939,6 +970,11 @@ export const ProductDetailPage: React.FC = () => {
                               navigateTo('detail', p.id);
                               return;
                             }
+                            if (needsRxUpload(p)) {
+                              setPendingBuyNowAfterRx(false);
+                              setRxModalProduct(p);
+                              return;
+                            }
                             addToCart(p);
                           }}
                           className="py-1 px-1 rounded-lg bg-orange-50 hover:bg-orange-100 border border-brand-orange/30 text-brand-orange font-extrabold text-[10px] flex items-center justify-center gap-1 shadow-xs transition-colors"
@@ -956,6 +992,11 @@ export const ProductDetailPage: React.FC = () => {
                               return;
                             }
                             if (!requireCustomerAuth('buy this product')) return;
+                            if (needsRxUpload(p)) {
+                              setPendingBuyNowAfterRx(true);
+                              setRxModalProduct(p);
+                              return;
+                            }
                             addToCart(p);
                             navigateTo('cart');
                           }}
@@ -1040,6 +1081,46 @@ export const ProductDetailPage: React.FC = () => {
             : 'both'
         }
         onConfirm={handleConfirmSlotBooking}
+      />
+      <PrescriptionUploadModal
+        isOpen={Boolean(rxModalProduct)}
+        onClose={() => {
+          setRxModalProduct(null);
+          setPendingBuyNowAfterRx(false);
+        }}
+        productName={rxModalProduct?.title}
+        isRequired={rxModalProduct?.requiresPrescription}
+        onUploadSuccess={(data) => {
+          if (rxModalProduct) {
+            const rxProduct: Product = {
+              ...rxModalProduct,
+              specs: {
+                ...rxModalProduct.specs,
+                'Prescription URL': data.prescriptionUrl,
+                'Prescription File': data.fileName,
+                'Patient Name': data.patientName,
+                'Patient Age': data.patientAge || '',
+                'Doctor Note': data.notes || '',
+              },
+            };
+            addToCart(rxProduct);
+            setRxModalProduct(null);
+            if (pendingBuyNowAfterRx) {
+              setPendingBuyNowAfterRx(false);
+              navigateTo('cart');
+            }
+          }
+        }}
+        onSkip={() => {
+          if (rxModalProduct) {
+            addToCart(rxModalProduct);
+            setRxModalProduct(null);
+            if (pendingBuyNowAfterRx) {
+              setPendingBuyNowAfterRx(false);
+              navigateTo('cart');
+            }
+          }
+        }}
       />
     </>
   );

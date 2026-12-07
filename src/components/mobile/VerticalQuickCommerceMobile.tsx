@@ -111,7 +111,7 @@ export const VerticalQuickCommerceMobile: React.FC = () => {
       return;
     }
     if (!requireCustomerAuth('add quick commerce items to your cart')) return;
-    if (activeSubVertical === 'pharmacy' && (product.requiresPrescription || (product as any).prescriptionOptional)) {
+    if ((product.requiresPrescription || (product as any).prescriptionOptional) && !product.specs?.['Prescription URL']) {
       setSelectedRxProduct(product);
       setRxModalOpen(true);
     } else {
@@ -379,7 +379,7 @@ export const VerticalQuickCommerceMobile: React.FC = () => {
                   </div>
                 )}
 
-                {activeSubVertical === 'pharmacy' && product.requiresPrescription && (
+                {(product.requiresPrescription || (product as any).prescriptionOptional) && product.requiresPrescription && (
                   <span className="inline-block text-[9px] font-bold text-blue-700 bg-blue-50 px-1.5 py-0.5 rounded">
                     Rx Required
                   </span>

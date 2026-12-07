@@ -95,20 +95,18 @@ export const ScrollReveal: React.FC<{
   className?: string;
   delay?: number;
   direction?: 'up' | 'left' | 'right';
-}> = ({ children, className = '', delay = 0, direction = 'up' }) => {
+}> = ({ children, className = '', delay = 0, direction = 'left' }) => {
   const initial =
-    direction === 'left'
-      ? { opacity: 0, x: -72, scale: 0.96 }
-      : direction === 'right'
-      ? { opacity: 0, x: 72, scale: 0.96 }
-      : { opacity: 0, y: 44, scale: 0.97 };
+    direction === 'up'
+      ? { opacity: 0, y: 28 }
+      : { opacity: 0, x: -32 };
 
   return (
     <motion.div
       initial={initial}
-      whileInView={{ opacity: 1, x: 0, y: 0, scale: 1 }}
-      viewport={{ once: true, amount: 0.12 }}
-      transition={{ duration: 0.55, delay, ease: [0.22, 1, 0.36, 1] }}
+      whileInView={{ opacity: 1, x: 0, y: 0 }}
+      viewport={{ once: true, amount: 0.1 }}
+      transition={{ duration: 0.42, delay, ease: [0.22, 1, 0.36, 1] }}
       className={className}
     >
       {children}
@@ -123,38 +121,17 @@ export const ScrollRevealCard: React.FC<{
   direction?: 'left' | 'right' | 'up';
   className?: string;
   onClick?: (e: React.MouseEvent<HTMLDivElement>) => void;
-}> = ({ children, index = 0, cols = 2, direction, className = '', onClick }) => {
-  let resolvedDir: 'left' | 'right' | 'up' = direction || 'left';
-  if (!direction) {
-    if (cols === 1) {
-      resolvedDir = index % 2 === 0 ? 'left' : 'right';
-    } else if (cols === 3) {
-      const col = index % 3;
-      resolvedDir = col === 0 ? 'left' : col === 2 ? 'right' : (Math.floor(index / 3) % 2 === 0 ? 'left' : 'right');
-    } else {
-      const col = index % cols;
-      resolvedDir = col < cols / 2 ? 'left' : 'right';
-    }
-  }
-
-  const initial =
-    resolvedDir === 'left'
-      ? { opacity: 0, x: -72, scale: 0.94 }
-      : resolvedDir === 'right'
-      ? { opacity: 0, x: 72, scale: 0.94 }
-      : { opacity: 0, y: 44, scale: 0.94 };
-
-  const row = Math.floor(index / Math.max(1, cols));
-  const colDelay = (index % Math.max(1, cols)) * 0.06;
+}> = ({ children, index = 0, cols = 3, className = '', onClick }) => {
+  const colDelay = Math.min((index % Math.max(1, cols)) * 0.035, 0.18);
 
   return (
     <motion.div
-      initial={initial}
-      whileInView={{ opacity: 1, x: 0, y: 0, scale: 1 }}
-      viewport={{ once: true, amount: 0.15 }}
+      initial={{ opacity: 0, x: -32 }}
+      whileInView={{ opacity: 1, x: 0 }}
+      viewport={{ once: true, amount: 0.1 }}
       transition={{
-        duration: 0.55,
-        delay: Math.min(colDelay + (row % 2) * 0.04, 0.24),
+        duration: 0.42,
+        delay: colDelay,
         ease: [0.22, 1, 0.36, 1],
       }}
       onClick={onClick}

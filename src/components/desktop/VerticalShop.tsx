@@ -729,14 +729,12 @@ export const VerticalShop: React.FC = () => {
                 ref={dealsScrollRef}
                 className="w-full flex gap-6 overflow-x-auto p-8 scroll-smooth no-scrollbar"
               >
-                {dealsProducts.map((product, idx) => {
+                {dealsProducts.map((product) => {
                   const discount = Math.round(((product.originalPrice - product.price) / product.originalPrice) * 100);
                   const isWishlisted = wishlist.includes(product.id);
                   return (
-                    <ScrollRevealCard
+                    <div
                       key={product.id}
-                      index={idx}
-                      direction={idx % 2 === 0 ? 'left' : 'right'}
                       onClick={() => navigateTo('detail', product.id)}
                       className="w-full max-w-[160px] flex-shrink-0 flex flex-col items-center text-center group cursor-pointer relative"
                     >
@@ -771,7 +769,7 @@ export const VerticalShop: React.FC = () => {
                           {discount}% OFF
                         </span>
                       )}
-                    </ScrollRevealCard>
+                    </div>
                   );
                 })}
               </div>
@@ -791,11 +789,11 @@ export const VerticalShop: React.FC = () => {
               </div>
             )}
 
-            {populatedCategories.map((category, catIdx) => {
+            {populatedCategories.map((category) => {
               const categoryProducts = category.products;
 
               return (
-                <ScrollReveal key={category.id} direction={catIdx % 2 === 0 ? 'left' : 'right'} className="w-full bg-brand-card p-8 rounded-card shadow-premium flex flex-col gap-6 border border-brand-border">
+                <ScrollReveal key={category.id} direction="left" className="w-full bg-brand-card p-8 rounded-card shadow-premium flex flex-col gap-6 border border-brand-border">
                   <div className="flex justify-between items-center border-b border-brand-border pb-4 leading-none">
                     <div className="flex items-center gap-2.5">
                       <span className="h-4 w-1 bg-brand-blue rounded-full"></span>

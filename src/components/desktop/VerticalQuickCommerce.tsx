@@ -115,7 +115,7 @@ export const VerticalQuickCommerce: React.FC = () => {
       return;
     }
     if (!requireCustomerAuth('add quick commerce items to your cart')) return;
-    if (activeSubVertical === 'pharmacy' && (product.requiresPrescription || (product as any).prescriptionOptional)) {
+    if ((product.requiresPrescription || (product as any).prescriptionOptional) && !product.specs?.['Prescription URL']) {
       setSelectedRxProduct(product);
       setRxModalOpen(true);
     } else {

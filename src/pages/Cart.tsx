@@ -1,12 +1,13 @@
 import React, { useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import { useIsMobile } from '../hooks/useMediaQuery';
-import { ShoppingCart, Trash2, Plus, Minus, ArrowRight, ArrowLeft, ShieldCheck, Ticket, Clock, Calendar, Zap } from 'lucide-react';
+import { ShoppingCart, Trash2, Plus, Minus, ArrowRight, ArrowLeft, ShieldCheck, Ticket, Clock, Calendar, Zap, FileText } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { CheckoutDrawer } from '../components/common/CheckoutDrawer';
 import { requireCustomerAuth } from '../lib/customerAuth';
 import { PlatformOperatingHoursModal, type OperatingHoursStatus } from '../components/common/PlatformOperatingHoursModal';
 import { TimeSlotWheelPickerModal, type SlotConfirmationData } from '../components/common/TimeSlotWheelPickerModal';
+import { PrescriptionUploadModal } from '../components/common/PrescriptionUploadModal';
 import { api } from '../lib/api';
 import type { Product } from '../data/types';
 
@@ -31,6 +32,14 @@ export const CartPage: React.FC = () => {
   const [showOperatingModal, setShowOperatingModal] = useState<boolean>(false);
   const [editingServiceForSlot, setEditingServiceForSlot] = useState<Product | null>(null);
   const [pendingCheckoutAfterSlot, setPendingCheckoutAfterSlot] = useState<boolean>(false);
+  const [editingRxProduct, setEditingRxProduct] = useState<Product | null>(null);
+  const [pendingCheckoutAfterRx, setPendingCheckoutAfterRx] = useState<boolean>(false);
+
+  const isMandatoryMissingRx = (p: any): boolean =>
+    Boolean(p?.requiresPrescription && !p?.specs?.['Prescription URL']);
+
+  const isRxProduct = (p: any): boolean =>
+    Boolean(p?.requiresPrescription || p?.prescriptionOptional || p?.specs?.['Prescription URL']);
 
   const isServiceProduct = (p: any): boolean =>
     p?.vertical === 'services' || p?.type === 'hvac_service' || p?.fulfillmentType === 'hvac_service';
@@ -389,6 +398,12 @@ export const CartPage: React.FC = () => {
     setEditingServiceForSlot(null);
     if (pendingCheckoutAfterSlot) {
       setPendingCheckoutAfterSlot(false);
+      const mandatoryMissingRx = cart.find(item => isMandatoryMissingRx(item.product));
+      if (mandatoryMissingRx) {
+        setPendingCheckoutAfterRx(true);
+        setEditingRxProduct(mandatoryMissingRx.product);
+        return;
+      }
       setIsCheckoutOpen(true);
     }
   };
@@ -408,6 +423,13 @@ export const CartPage: React.FC = () => {
     if (unconfiguredService) {
       setPendingCheckoutAfterSlot(true);
       setEditingServiceForSlot(unconfiguredService.product);
+      return;
+    }
+
+    const mandatoryMissingRx = cart.find(item => isMandatoryMissingRx(item.product));
+    if (mandatoryMissingRx) {
+      setPendingCheckoutAfterRx(true);
+      setEditingRxProduct(mandatoryMissingRx.product);
       return;
     }
 
@@ -504,6 +526,48 @@ export const CartPage: React.FC = () => {
                                 }`}
                               >
                                 {hasConfiguredSlot(item.product) ? 'Change Slot' : 'Select Time Slot'}
+                              </button>
+                            </div>
+                          )}
+                          {isRxProduct(item.product) && (
+                            <div className={`mt-2.5 p-2 rounded-xl border flex items-center justify-between gap-3 ${
+                              item.product.specs?.['Prescription URL']
+                                ? 'bg-emerald-50/90 border-emerald-200'
+                                : item.product.requiresPrescription
+                                ? 'bg-red-50 border-red-200'
+                                : 'bg-amber-50 border-amber-200'
+                            }`}>
+                              <div className={`flex items-center gap-1.5 text-xs font-bold ${
+                                item.product.specs?.['Prescription URL']
+                                  ? 'text-emerald-900'
+                                  : item.product.requiresPrescription
+                                  ? 'text-red-900'
+                                  : 'text-amber-900'
+                              }`}>
+                                <FileText size={13} className="shrink-0" />
+                                <span>
+                                  {item.product.specs?.['Prescription URL']
+                                    ? `Rx Attached (${item.product.specs['Patient Name'] || 'Uploaded'})`
+                                    : item.product.requiresPrescription
+                                    ? "Doctor's Prescription (Rx) Required"
+                                    : 'Prescription Optional (Upload Rx)'}
+                                </span>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setPendingCheckoutAfterRx(false);
+                                  setEditingRxProduct(item.product);
+                                }}
+                                className={`px-2.5 py-1 text-[11px] font-black rounded-lg text-white shadow-xs cursor-pointer transition-colors ${
+                                  item.product.specs?.['Prescription URL']
+                                    ? 'bg-emerald-600 hover:bg-emerald-700'
+                                    : item.product.requiresPrescription
+                                    ? 'bg-red-600 hover:bg-red-700'
+                                    : 'bg-amber-600 hover:bg-amber-700'
+                                }`}
+                              >
+                                {item.product.specs?.['Prescription URL'] ? 'Edit Rx' : 'Upload Rx'}
                               </button>
                             </div>
                           )}
@@ -732,6 +796,48 @@ export const CartPage: React.FC = () => {
                             </button>
                           </div>
                         )}
+                        {isRxProduct(item.product) && (
+                          <div className={`mt-2 p-2 rounded-xl border flex items-center justify-between gap-2 ${
+                            item.product.specs?.['Prescription URL']
+                              ? 'bg-emerald-50/90 border-emerald-200'
+                              : item.product.requiresPrescription
+                              ? 'bg-red-50 border-red-200'
+                              : 'bg-amber-50 border-amber-200'
+                          }`}>
+                            <div className={`flex items-center gap-1 text-[11px] font-bold truncate ${
+                              item.product.specs?.['Prescription URL']
+                                ? 'text-emerald-900'
+                                : item.product.requiresPrescription
+                                ? 'text-red-900'
+                                : 'text-amber-900'
+                            }`}>
+                              <FileText size={12} className="shrink-0" />
+                              <span className="truncate">
+                                {item.product.specs?.['Prescription URL']
+                                  ? `✓ Rx: ${item.product.specs['Patient Name'] || 'Uploaded'}`
+                                  : item.product.requiresPrescription
+                                  ? 'Rx Required'
+                                  : 'Optional Rx'}
+                              </span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setPendingCheckoutAfterRx(false);
+                                setEditingRxProduct(item.product);
+                              }}
+                              className={`px-2 py-0.5 text-[10px] font-black rounded-lg text-white shrink-0 shadow-xs cursor-pointer ${
+                                item.product.specs?.['Prescription URL']
+                                  ? 'bg-emerald-600'
+                                  : item.product.requiresPrescription
+                                  ? 'bg-red-600'
+                                  : 'bg-amber-600'
+                              }`}
+                            >
+                              {item.product.specs?.['Prescription URL'] ? 'Edit' : 'Upload Rx'}
+                            </button>
+                          </div>
+                        )}
                       </div>
 
                       <div className="flex items-end justify-between font-numbers mt-3">
@@ -888,6 +994,44 @@ export const CartPage: React.FC = () => {
             : 'both'
         }
         onConfirm={handleConfirmSlotBooking}
+      />
+      <PrescriptionUploadModal
+        isOpen={Boolean(editingRxProduct)}
+        onClose={() => {
+          setEditingRxProduct(null);
+          setPendingCheckoutAfterRx(false);
+        }}
+        productName={editingRxProduct?.title}
+        isRequired={editingRxProduct?.requiresPrescription}
+        onUploadSuccess={(data) => {
+          if (!editingRxProduct) return;
+          const updatedRxProduct: Product = {
+            ...editingRxProduct,
+            specs: {
+              ...editingRxProduct.specs,
+              'Prescription URL': data.prescriptionUrl,
+              'Prescription File': data.fileName,
+              'Patient Name': data.patientName,
+              'Patient Age': data.patientAge || '',
+              'Doctor Note': data.notes || '',
+            },
+          };
+          updateCartItemProduct(updatedRxProduct);
+
+          const remainingMissing = cart.find(
+            item => item.product.id !== updatedRxProduct.id && isMandatoryMissingRx(item.product)
+          );
+          if (remainingMissing) {
+            setEditingRxProduct(remainingMissing.product);
+            return;
+          }
+
+          setEditingRxProduct(null);
+          if (pendingCheckoutAfterRx) {
+            setPendingCheckoutAfterRx(false);
+            setIsCheckoutOpen(true);
+          }
+        }}
       />
     </>
   );

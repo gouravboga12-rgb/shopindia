@@ -7,6 +7,8 @@ import { Search, Star, Filter, ArrowUpDown, Heart, ShoppingCart, Zap } from 'luc
 import { motion } from 'framer-motion';
 import { requireCustomerAuth } from '../lib/customerAuth';
 import { ProductGridSkeleton, ScrollRevealCard } from '../components/common/Skeleton';
+import { PrescriptionUploadModal } from '../components/common/PrescriptionUploadModal';
+import type { Product } from '../data/types';
 
 export const SearchPage: React.FC = () => {
   const { currentVertical, searchQuery, setSearchQuery, navigateTo, addToCart } = useApp();
@@ -16,6 +18,8 @@ export const SearchPage: React.FC = () => {
 
   // Filters state
   const [sortBy, setSortBy] = useState<string>('relevance');
+  const [rxModalProduct, setRxModalProduct] = useState<Product | null>(null);
+  const [pendingBuyNowAfterRx, setPendingBuyNowAfterRx] = useState(false);
   const [selectedCategories, setSelectedCategories] = useState<string[]>([]);
   const [selectedBrands, setSelectedBrands] = useState<string[]>([]);
   const [selectedRatings, setSelectedRatings] = useState<number[]>([]);
@@ -512,6 +516,12 @@ export const SearchPage: React.FC = () => {
                           navigateTo('detail', product.id);
                           return;
                         }
+                        if ((product.requiresPrescription || (product as any).prescriptionOptional) && !product.specs?.['Prescription URL']) {
+                          if (!requireCustomerAuth('add medicines to your cart')) return;
+                          setPendingBuyNowAfterRx(false);
+                          setRxModalProduct(product);
+                          return;
+                        }
                         addToCart(product);
                       }}
                       className="py-1.5 px-1 rounded-lg bg-orange-50 hover:bg-orange-100 border border-brand-orange/30 text-brand-orange font-extrabold text-[10px] flex items-center justify-center gap-1 shadow-xs transition-colors"
@@ -528,6 +538,11 @@ export const SearchPage: React.FC = () => {
                           return;
                         }
                         if (!requireCustomerAuth('buy this product')) return;
+                        if ((product.requiresPrescription || (product as any).prescriptionOptional) && !product.specs?.['Prescription URL']) {
+                          setPendingBuyNowAfterRx(true);
+                          setRxModalProduct(product);
+                          return;
+                        }
                         addToCart(product);
                         navigateTo('cart');
                       }}
@@ -730,6 +745,50 @@ export const SearchPage: React.FC = () => {
     );
   };
 
-  return isMobile ? renderMobile() : renderDesktop();
+  return (
+    <>
+      {isMobile ? renderMobile() : renderDesktop()}
+      <PrescriptionUploadModal
+        isOpen={Boolean(rxModalProduct)}
+        onClose={() => {
+          setRxModalProduct(null);
+          setPendingBuyNowAfterRx(false);
+        }}
+        productName={rxModalProduct?.title}
+        isRequired={rxModalProduct?.requiresPrescription}
+        onUploadSuccess={(data) => {
+          if (rxModalProduct) {
+            const rxProduct: Product = {
+              ...rxModalProduct,
+              specs: {
+                ...rxModalProduct.specs,
+                'Prescription URL': data.prescriptionUrl,
+                'Prescription File': data.fileName,
+                'Patient Name': data.patientName,
+                'Patient Age': data.patientAge || '',
+                'Doctor Note': data.notes || '',
+              },
+            };
+            addToCart(rxProduct);
+            setRxModalProduct(null);
+            if (pendingBuyNowAfterRx) {
+              setPendingBuyNowAfterRx(false);
+              navigateTo('cart');
+            }
+          }
+        }}
+        onSkip={() => {
+          if (rxModalProduct) {
+            addToCart(rxModalProduct);
+            setRxModalProduct(null);
+            if (pendingBuyNowAfterRx) {
+              setPendingBuyNowAfterRx(false);
+              navigateTo('cart');
+            }
+          }
+        }}
+      />
+    </>
+  );
 };
 

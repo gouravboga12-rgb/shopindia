@@ -11,7 +11,7 @@ import {
 import { motion, AnimatePresence } from 'framer-motion';
 import { api } from '../../lib/api';
 import { requireCustomerAuth } from '../../lib/customerAuth';
-import { HeroSkeleton, CategoryStripSkeleton, ProductGridSkeleton, ScrollReveal, ScrollRevealCard, useTransitionSkeleton } from '../common/Skeleton';
+import { HeroSkeleton, CategoryStripSkeleton, ProductGridSkeleton, ScrollRevealCard, useTransitionSkeleton } from '../common/Skeleton';
 
 const PASTEL_BG = [
   'bg-[#EEF2FF]',
@@ -292,7 +292,7 @@ export const VerticalShopMobile: React.FC = () => {
 
       {/* 4. Mobile Deals of the Day Box */}
       {dealsConfig.isActive !== false && dealsProducts.length > 0 && (
-        <ScrollReveal className="w-full bg-white rounded-[20px] p-5 shadow-soft border border-brand-border flex flex-col gap-4">
+        <div className="w-full bg-white rounded-[20px] p-5 shadow-soft border border-brand-border flex flex-col gap-4">
           <div className="flex justify-between items-center border-b border-brand-border pb-3 leading-none select-none">
             <div className="flex items-center gap-2">
               <span className="text-xs font-black text-brand-graphite uppercase tracking-wide font-heading">
@@ -349,7 +349,7 @@ export const VerticalShopMobile: React.FC = () => {
               );
             })}
           </div>
-        </ScrollReveal>
+        </div>
       )}
 
       {/* 4.5. Trust Badges Row (Zepto / Blinkit style) */}
