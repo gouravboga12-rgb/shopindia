@@ -2,6 +2,7 @@
   "expo": {
     "name": "ShopIndia",
     "slug": "shopindia",
+    "scheme": "shopindia",
     "version": "1.0.0",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
@@ -46,7 +47,10 @@
       "expo-secure-store"
     ],
     "extra": {
-      "apiUrl": "https://api.shopindia.co.in"
+      "apiUrl": "https://api.shopindia.co.in",
+      "googleWebClientId": "482642194862-kn4jbg81h2rcgq7l77usa1f33av9re9a.apps.googleusercontent.com",
+      "googleAndroidClientId": "",
+      "googleExpoClientId": ""
     }
   }
 }

@@ -10,6 +10,11 @@ const { sendPasswordResetEmail, sendSignupOtpEmail } = require('../lib/mailer');
 const router = express.Router();
 
 const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID || '482642194862-kn4jbg81h2rcgq7l77usa1f33av9re9a.apps.googleusercontent.com';
+const ALLOWED_GOOGLE_CLIENT_IDS = [
+  GOOGLE_CLIENT_ID,
+  process.env.GOOGLE_ANDROID_CLIENT_ID,
+  process.env.GOOGLE_EXPO_CLIENT_ID,
+].filter(Boolean);
 
 const sign = (u) =>
   jwt.sign(
@@ -322,9 +327,9 @@ async function verifyGoogleIdToken(idToken) {
 
   const payload = await res.json();
 
-  // Validate audience matches our Google Client ID
-  if (payload.aud !== GOOGLE_CLIENT_ID) {
-    console.error(`Google token aud mismatch: expected ${GOOGLE_CLIENT_ID}, received ${payload.aud}`);
+  // Validate audience matches one of our registered Google Client IDs (Web / Expo / Android)
+  if (!ALLOWED_GOOGLE_CLIENT_IDS.includes(payload.aud)) {
+    console.error(`Google token aud mismatch: expected one of [${ALLOWED_GOOGLE_CLIENT_IDS.join(', ')}], received ${payload.aud}`);
     throw new Error('Google token audience mismatch.');
   }
 

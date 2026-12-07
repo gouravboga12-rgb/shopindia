@@ -1,10 +1,14 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { api, getStoredToken, setStoredToken } from '../api/client';
+import { API_BASE, api, getStoredToken, setStoredToken } from '../api/client';
 import { PORTAL_META } from '../constants/theme';
 import type { AuthUser, PortalRole } from '../types';
 
 const SESSION_META_KEY = 'shopindia_portal_session';
+
+export type GoogleLoginResult =
+  | { status: 'signed_in' }
+  | { status: 'needs_signup'; email: string; name: string };
 
 interface AuthContextValue {
   loading: boolean;
@@ -14,6 +18,8 @@ interface AuthContextValue {
   user: AuthUser | null;
   login: (portal: PortalRole, email: string, password: string) => Promise<void>;
   registerCustomer: (payload: { name: string; email: string; phone: string; password: string }) => Promise<void>;
+  loginWithGoogle: (credential: string) => Promise<GoogleLoginResult>;
+  signupWithGoogle: (payload: { credential: string; phone: string; name?: string }) => Promise<void>;
   continueAsGuest: () => void;
   logout: () => Promise<void>;
 }
@@ -96,6 +102,50 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, []);
 
+  const loginWithGoogle = useCallback(async (credential: string): Promise<GoogleLoginResult> => {
+    const res = await fetch(`${API_BASE}/api/customer/google/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ credential }),
+    });
+    const data = await res.json().catch(() => ({}));
+
+    if (res.status === 404 && data?.notFound) {
+      return {
+        status: 'needs_signup',
+        email: data.email || '',
+        name: data.name || '',
+      };
+    }
+
+    if (!res.ok || !data?.token || !data?.user) {
+      throw new Error(data?.error || 'Google sign-in failed');
+    }
+
+    await persistSession('customer', data.token, {
+      id: data.user.id,
+      name: data.user.name,
+      email: data.user.email,
+      phone: data.user.phone,
+      role: 'customer',
+    });
+    return { status: 'signed_in' };
+  }, []);
+
+  const signupWithGoogle = useCallback(async (payload: { credential: string; phone: string; name?: string }) => {
+    const res = await api.post<any>('/api/customer/google/signup', payload);
+    if (!res?.token || !res?.user) {
+      throw new Error('Google sign-up failed: missing session token');
+    }
+    await persistSession('customer', res.token, {
+      id: res.user.id,
+      name: res.user.name,
+      email: res.user.email,
+      phone: res.user.phone,
+      role: 'customer',
+    });
+  }, []);
+
   const continueAsGuest = useCallback(() => {
     setActivePortal('customer');
     setUser(null);
@@ -120,6 +170,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         user,
         login,
         registerCustomer,
+        loginWithGoogle,
+        signupWithGoogle,
         continueAsGuest,
         logout,
       }}

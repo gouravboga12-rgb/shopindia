@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   View,
   Text,
@@ -11,6 +11,9 @@ import {
   Platform,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import * as WebBrowser from 'expo-web-browser';
+import * as Google from 'expo-auth-session/providers/google';
+import Constants from 'expo-constants';
 import {
   ShoppingBag,
   Store,
@@ -26,6 +29,8 @@ import { useAuth } from '../../context/AuthContext';
 import { COLORS, PORTAL_META } from '../../constants/theme';
 import type { PortalRole } from '../../types';
 
+WebBrowser.maybeCompleteAuthSession();
+
 const PORTAL_CARDS: Array<{
   role: PortalRole;
   icon: React.ComponentType<any>;
@@ -37,7 +42,7 @@ const PORTAL_CARDS: Array<{
 ];
 
 export const PortalHubLoginScreen: React.FC = () => {
-  const { login, registerCustomer, continueAsGuest } = useAuth();
+  const { login, registerCustomer, loginWithGoogle, signupWithGoogle, continueAsGuest } = useAuth();
   const [selectedPortal, setSelectedPortal] = useState<PortalRole | null>(null);
   const [isCustomerSignup, setIsCustomerSignup] = useState(false);
 
@@ -48,7 +53,99 @@ export const PortalHubLoginScreen: React.FC = () => {
   const [showPassword, setShowPassword] = useState(false);
 
   const [submitting, setSubmitting] = useState(false);
+  const [googleLoading, setGoogleLoading] = useState(false);
+  const [pendingGoogleSignup, setPendingGoogleSignup] = useState<{
+    credential: string;
+    email: string;
+    name: string;
+  } | null>(null);
+  const [googleName, setGoogleName] = useState('');
+  const [googlePhone, setGooglePhone] = useState('');
   const [error, setError] = useState<string | null>(null);
+
+  const extra = (Constants.expoConfig?.extra || {}) as Record<string, string | undefined>;
+  const webClientId = extra.googleWebClientId || '';
+  const androidClientId = extra.googleAndroidClientId || '';
+  const expoClientId = extra.googleExpoClientId || webClientId;
+
+  const [googleRequest, googleResponse, promptGoogleAsync] = Google.useIdTokenAuthRequest({
+    clientId: expoClientId || undefined,
+    webClientId: webClientId || undefined,
+    androidClientId: androidClientId || undefined,
+  });
+
+  useEffect(() => {
+    if (!googleResponse) return;
+    if (googleResponse.type === 'success') {
+      const idToken =
+        googleResponse.params?.id_token || googleResponse.authentication?.idToken || '';
+      if (!idToken) {
+        setError('Google sign-in did not return an ID token. Verify your Google Client IDs in app.json.');
+        setGoogleLoading(false);
+        return;
+      }
+      (async () => {
+        try {
+          const result = await loginWithGoogle(idToken);
+          if (result.status === 'needs_signup') {
+            setPendingGoogleSignup({
+              credential: idToken,
+              email: result.email,
+              name: result.name,
+            });
+            setGoogleName(result.name || '');
+            setGooglePhone('');
+          }
+        } catch (err: any) {
+          setError(err?.message || 'Google authentication failed.');
+        } finally {
+          setGoogleLoading(false);
+        }
+      })();
+    } else if (googleResponse.type === 'error') {
+      setError(googleResponse.error?.message || 'Google sign-in failed.');
+      setGoogleLoading(false);
+    } else if (googleResponse.type === 'dismiss' || googleResponse.type === 'cancel') {
+      setGoogleLoading(false);
+    }
+  }, [googleResponse, loginWithGoogle]);
+
+  const handleGooglePress = async () => {
+    setError(null);
+    if (!webClientId && !androidClientId) {
+      setError('Google Client ID is not configured in mobile-app/app.json.');
+      return;
+    }
+    setGoogleLoading(true);
+    try {
+      await promptGoogleAsync();
+    } catch (err: any) {
+      setError(err?.message || 'Could not open Google sign-in.');
+      setGoogleLoading(false);
+    }
+  };
+
+  const handleCompleteGoogleSignup = async () => {
+    if (!pendingGoogleSignup) return;
+    setError(null);
+    if (!googlePhone.trim() || googlePhone.trim().length < 10) {
+      setError('Please enter a valid 10-digit mobile number to complete sign up.');
+      return;
+    }
+    setSubmitting(true);
+    try {
+      await signupWithGoogle({
+        credential: pendingGoogleSignup.credential,
+        phone: googlePhone.trim(),
+        name: googleName.trim() || pendingGoogleSignup.name,
+      });
+      setPendingGoogleSignup(null);
+    } catch (err: any) {
+      setError(err?.message || 'Could not complete Google sign up.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
 
   const handleSubmit = async () => {
     if (!selectedPortal) return;
@@ -120,6 +217,7 @@ export const PortalHubLoginScreen: React.FC = () => {
                       onPress={() => {
                         setSelectedPortal(role);
                         setIsCustomerSignup(false);
+                        setPendingGoogleSignup(null);
                         setError(null);
                       }}
                       style={[styles.portalCard, { borderColor: `${meta.accent}35` }]}
@@ -151,6 +249,7 @@ export const PortalHubLoginScreen: React.FC = () => {
               <TouchableOpacity
                 onPress={() => {
                   setSelectedPortal(null);
+                  setPendingGoogleSignup(null);
                   setError(null);
                 }}
                 style={styles.backBtn}
@@ -178,90 +277,174 @@ export const PortalHubLoginScreen: React.FC = () => {
                 </View>
               )}
 
-              {selectedPortal === 'customer' && isCustomerSignup && (
-                <>
+              {selectedPortal === 'customer' && pendingGoogleSignup ? (
+                <View>
+                  <View style={styles.googleEmailBanner}>
+                    <Text style={styles.googleEmailLabel}>Verified Google Account</Text>
+                    <Text style={styles.googleEmailValue}>{pendingGoogleSignup.email}</Text>
+                  </View>
+
                   <Text style={styles.label}>Full Name</Text>
                   <TextInput
-                    value={name}
-                    onChangeText={setName}
+                    value={googleName}
+                    onChangeText={setGoogleName}
                     placeholder="Enter your name"
                     style={styles.input}
                   />
-                  <Text style={styles.label}>Phone Number</Text>
+
+                  <Text style={styles.label}>Mobile Number (Required)</Text>
                   <TextInput
-                    value={phone}
-                    onChangeText={setPhone}
+                    value={googlePhone}
+                    onChangeText={setGooglePhone}
                     placeholder="10-digit mobile number"
                     keyboardType="phone-pad"
                     style={styles.input}
                   />
-                </>
-              )}
 
-              <Text style={styles.label}>Email Address</Text>
-              <TextInput
-                value={email}
-                onChangeText={setEmail}
-                placeholder="name@example.com"
-                keyboardType="email-address"
-                autoCapitalize="none"
-                style={styles.input}
-              />
+                  <TouchableOpacity
+                    activeOpacity={0.85}
+                    disabled={submitting}
+                    onPress={handleCompleteGoogleSignup}
+                    style={[
+                      styles.submitBtn,
+                      { backgroundColor: activeMeta?.accent || COLORS.navy },
+                      submitting && styles.disabledBtn,
+                    ]}
+                  >
+                    {submitting ? (
+                      <ActivityIndicator color={COLORS.white} />
+                    ) : (
+                      <Text style={styles.submitBtnText}>Complete Sign Up & Continue</Text>
+                    )}
+                  </TouchableOpacity>
 
-              <Text style={styles.label}>Password</Text>
-              <View style={styles.passwordWrap}>
-                <TextInput
-                  value={password}
-                  onChangeText={setPassword}
-                  placeholder="Enter password"
-                  secureTextEntry={!showPassword}
-                  style={styles.passwordInput}
-                />
-                <TouchableOpacity
-                  onPress={() => setShowPassword((prev) => !prev)}
-                  style={styles.eyeBtn}
-                >
-                  {showPassword ? (
-                    <EyeOff size={18} color={COLORS.slate} />
-                  ) : (
-                    <Eye size={18} color={COLORS.slate} />
+                  <TouchableOpacity
+                    onPress={() => {
+                      setPendingGoogleSignup(null);
+                      setError(null);
+                    }}
+                    style={styles.switchModeBtn}
+                  >
+                    <Text style={styles.switchModeText}>Back to Customer Login</Text>
+                  </TouchableOpacity>
+                </View>
+              ) : (
+                <>
+                  {selectedPortal === 'customer' && isCustomerSignup && (
+                    <>
+                      <Text style={styles.label}>Full Name</Text>
+                      <TextInput
+                        value={name}
+                        onChangeText={setName}
+                        placeholder="Enter your name"
+                        style={styles.input}
+                      />
+                      <Text style={styles.label}>Phone Number</Text>
+                      <TextInput
+                        value={phone}
+                        onChangeText={setPhone}
+                        placeholder="10-digit mobile number"
+                        keyboardType="phone-pad"
+                        style={styles.input}
+                      />
+                    </>
                   )}
-                </TouchableOpacity>
-              </View>
 
-              <TouchableOpacity
-                activeOpacity={0.85}
-                disabled={submitting}
-                onPress={handleSubmit}
-                style={[
-                  styles.submitBtn,
-                  { backgroundColor: activeMeta?.accent || COLORS.navy },
-                  submitting && styles.disabledBtn,
-                ]}
-              >
-                {submitting ? (
-                  <ActivityIndicator color={COLORS.white} />
-                ) : (
-                  <Text style={styles.submitBtnText}>
-                    {selectedPortal === 'customer' && isCustomerSignup ? 'Create Account' : 'Sign In'}
-                  </Text>
-                )}
-              </TouchableOpacity>
+                  <Text style={styles.label}>Email Address</Text>
+                  <TextInput
+                    value={email}
+                    onChangeText={setEmail}
+                    placeholder="name@example.com"
+                    keyboardType="email-address"
+                    autoCapitalize="none"
+                    style={styles.input}
+                  />
 
-              {selectedPortal === 'customer' && (
-                <TouchableOpacity
-                  onPress={() => {
-                    setIsCustomerSignup((prev) => !prev);
-                    setError(null);
-                  }}
-                  style={styles.switchModeBtn}
-                >
-                  <Text style={styles.switchModeText}>
-                    {isCustomerSignup
-                      ? 'Already have an account? Sign In'
-                      : 'New to ShopIndia? Create Customer Account'}
-                  </Text>
-                </TouchableOpacity>
+                  <Text style={styles.label}>Password</Text>
+                  <View style={styles.passwordWrap}>
+                    <TextInput
+                      value={password}
+                      onChangeText={setPassword}
+                      placeholder="Enter password"
+                      secureTextEntry={!showPassword}
+                      style={styles.passwordInput}
+                    />
+                    <TouchableOpacity
+                      onPress={() => setShowPassword((prev) => !prev)}
+                      style={styles.eyeBtn}
+                    >
+                      {showPassword ? (
+                        <EyeOff size={18} color={COLORS.slate} />
+                      ) : (
+                        <Eye size={18} color={COLORS.slate} />
+                      )}
+                    </TouchableOpacity>
+                  </View>
+
+                  <TouchableOpacity
+                    activeOpacity={0.85}
+                    disabled={submitting || googleLoading}
+                    onPress={handleSubmit}
+                    style={[
+                      styles.submitBtn,
+                      { backgroundColor: activeMeta?.accent || COLORS.navy },
+                      (submitting || googleLoading) && styles.disabledBtn,
+                    ]}
+                  >
+                    {submitting ? (
+                      <ActivityIndicator color={COLORS.white} />
+                    ) : (
+                      <Text style={styles.submitBtnText}>
+                        {selectedPortal === 'customer' && isCustomerSignup ? 'Create Account' : 'Sign In'}
+                      </Text>
+                    )}
+                  </TouchableOpacity>
+
+                  {selectedPortal === 'customer' && (
+                    <>
+                      <View style={styles.orDividerRow}>
+                        <View style={styles.orDividerLine} />
+                        <Text style={styles.orDividerText}>OR</Text>
+                        <View style={styles.orDividerLine} />
+                      </View>
+
+                      <TouchableOpacity
+                        activeOpacity={0.85}
+                        disabled={!googleRequest || googleLoading || submitting}
+                        onPress={handleGooglePress}
+                        style={[
+                          styles.googleBtn,
+                          (!googleRequest || googleLoading || submitting) && styles.disabledBtn,
+                        ]}
+                      >
+                        {googleLoading ? (
+                          <ActivityIndicator color={COLORS.navy} />
+                        ) : (
+                          <View style={styles.googleBtnInner}>
+                            <View style={styles.googleGBadge}>
+                              <Text style={styles.googleGText}>G</Text>
+                            </View>
+                            <Text style={styles.googleBtnText}>Continue with Google</Text>
+                          </View>
+                        )}
+                      </TouchableOpacity>
+
+                      <TouchableOpacity
+                        onPress={() => {
+                          setIsCustomerSignup((prev) => !prev);
+                          setError(null);
+                        }}
+                        style={styles.switchModeBtn}
+                      >
+                        <Text style={styles.switchModeText}>
+                          {isCustomerSignup
+                            ? 'Already have an account? Sign In'
+                            : 'New to ShopIndia? Create Customer Account'}
+                        </Text>
+                      </TouchableOpacity>
+                    </>
+                  )}
+                </>
               )}
 
               <View style={styles.securityNote}>
@@ -403,6 +586,46 @@ const styles = StyleSheet.create({
   },
   disabledBtn: { opacity: 0.6 },
   submitBtnText: { color: COLORS.white, fontSize: 14, fontWeight: '800' },
+  orDividerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginTop: 14,
+    marginBottom: 12,
+    gap: 10,
+  },
+  orDividerLine: { flex: 1, height: 1, backgroundColor: COLORS.border },
+  orDividerText: { fontSize: 11, fontWeight: '700', color: COLORS.slate },
+  googleBtn: {
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    backgroundColor: COLORS.white,
+    borderRadius: 14,
+    paddingVertical: 12,
+    alignItems: 'center',
+  },
+  googleBtnInner: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  googleGBadge: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: '#EEF2FF',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: '#C7D2FE',
+  },
+  googleGText: { fontSize: 13, fontWeight: '900', color: '#4285F4' },
+  googleBtnText: { fontSize: 14, fontWeight: '700', color: COLORS.navy },
+  googleEmailBanner: {
+    backgroundColor: '#EFF6FF',
+    borderWidth: 1,
+    borderColor: '#BFDBFE',
+    borderRadius: 12,
+    padding: 12,
+    marginTop: 10,
+  },
+  googleEmailLabel: { fontSize: 11, fontWeight: '700', color: COLORS.shopBlue },
+  googleEmailValue: { fontSize: 13.5, fontWeight: '700', color: COLORS.navy, marginTop: 2 },
   switchModeBtn: { marginTop: 14, alignItems: 'center' },
   switchModeText: { fontSize: 12.5, fontWeight: '700', color: COLORS.shopBlue },
   securityNote: {
