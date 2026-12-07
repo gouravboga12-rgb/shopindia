@@ -417,9 +417,21 @@ router.post('/', async (req, res) => {
         name: true,
         stock: true,
         isOutOfStock: true,
+        tags: true,
         category: { select: { vertical: true, name: true } }
       },
     });
+    const isPharmacyProduct = (prod) => {
+      if (!prod) return false;
+      const catName = String(prod.category?.name || '').toLowerCase();
+      const prodName = String(prod.name || '').toLowerCase();
+      const tags = (prod.tags || []).map((t) => String(t).toLowerCase().trim());
+      if (tags.some((t) => ['rx_required', 'rx', 'prescription_required', 'rx_optional', 'prescription_optional', 'pharmacy', 'medicine'].includes(t))) {
+        return true;
+      }
+      if (/pharmacy|pharma|medicine|medical|rx|wellness|chemist/.test(catName)) return true;
+      return /\b(tablet|tablets|capsule|capsules|syrup|paracetamol|dolo|ointment|inhaler|insulin)\b/i.test(prodName);
+    };
     const productMap = new Map(products.map((p) => [p.id, p]));
     for (const r of resolved) {
       const product = productMap.get(r.productId);
@@ -702,7 +714,8 @@ router.post('/', async (req, res) => {
               const notesArr = [];
               if (scheduledSlotInfo) notesArr.push(scheduledSlotInfo);
               if (req.body.notes) notesArr.push(req.body.notes);
-              if (req.body.prescriptionUrl) {
+              const groupHasPharmacyItem = groupIsQuickOrder && groupItems.some((it) => isPharmacyProduct(productMap.get(it.productId)));
+              if (req.body.prescriptionUrl && groupHasPharmacyItem) {
                 const pDetails = [
                   `Rx Prescription: ${req.body.prescriptionUrl}`,
                   req.body.prescriptionPatient ? `Patient: ${req.body.prescriptionPatient}` : null,

@@ -47,6 +47,7 @@ router.get('/', async (req, res) => {
                   basePrice: true,
                   mrp: true,
                   stock: true,
+                  tags: true,
                   category: { select: { name: true } },
                   images: { select: { url: true }, take: 1 },
                 },

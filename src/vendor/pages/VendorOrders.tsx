@@ -6,6 +6,22 @@ import { generateAndPrintInvoice } from '../../utils/invoiceGenerator';
 import { LiveOrderTrackingModal } from '../../components/common/LiveOrderTrackingModal';
 import { PaginationBar } from '../../components/common/PaginationBar';
 
+function isPharmacyOrder(order: any): boolean {
+  if (!order || order.type !== 'quick_commerce') return false;
+  const items = order.items || [];
+  return items.some((it: any) => {
+    const prod = it.product || {};
+    const catName = String(prod.category?.name || '').toLowerCase();
+    const itemName = String(it.name || prod.name || '').toLowerCase();
+    const tags: string[] = (prod.tags || []).map((t: any) => String(t).toLowerCase().trim());
+    if (tags.some(t => ['rx_required', 'rx', 'prescription_required', 'rx_optional', 'prescription_optional', 'pharmacy', 'medicine'].includes(t))) {
+      return true;
+    }
+    if (/pharmacy|pharma|medicine|medical|rx|wellness|chemist/.test(catName)) return true;
+    return /\b(tablet|tablets|capsule|capsules|syrup|paracetamol|dolo|ointment|inhaler|insulin)\b/i.test(itemName);
+  });
+}
+
 function parseOrderPrescription(notes?: string | null) {
   if (!notes || !notes.includes('Rx Prescription:')) return null;
   const match = notes.match(/Rx Prescription:\s*([^\s|\]]+)/i);
@@ -327,7 +343,7 @@ export const VendorOrders: React.FC = () => {
                 // Format phone for WhatsApp: if 10 digits in India, prefix 91
                 const waPhone = cleanPhone.length === 10 ? `91${cleanPhone}` : cleanPhone;
                 const waMessage = encodeURIComponent(`Hello ${customerName}, this is regarding your ShopIndia order #${o.orderNumber}.`);
-                const rx = parseOrderPrescription(o.notes);
+                const rx = isPharmacyOrder(o) ? parseOrderPrescription(o.notes) : null;
 
                 return (
                   <tr key={o.id} className="hover:bg-gray-50/50 transition-colors">
