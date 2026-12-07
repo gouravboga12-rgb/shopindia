@@ -546,14 +546,12 @@ export const VerticalShop: React.FC = () => {
             </div>
 
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4 w-full">
-              {justForYou.map((product, idx) => {
+              {justForYou.map((product) => {
                 const discount = Math.round(((product.originalPrice - product.price) / product.originalPrice) * 100);
                 const isWishlisted = wishlist.includes(product.id);
                 return (
-                  <ScrollRevealCard
+                  <div
                     key={'jfy-' + product.id}
-                    index={idx}
-                    cols={6}
                     onClick={() => navigateTo('detail', product.id)}
                     className="w-full min-h-[355px] border border-brand-border/70 rounded-2xl flex flex-col justify-between bg-white p-3 hover:shadow-hover-lift hover:-translate-y-1 hover:border-brand-blue/40 transition-all duration-300 cursor-pointer group relative shadow-soft"
                   >
@@ -633,7 +631,7 @@ export const VerticalShop: React.FC = () => {
                         </motion.button>
                       </div>
                     </div>
-                  </ScrollRevealCard>
+                  </div>
                 );
               })}
             </div>
