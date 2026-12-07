@@ -275,7 +275,7 @@ export const TimeSlotWheelPickerModal: React.FC<TimeSlotWheelPickerModalProps> =
             <div>
               <div className="flex items-center gap-2 mb-1">
                 <span className="px-2.5 py-0.5 bg-orange-100 text-[#FF6B00] font-black text-[10px] rounded-full uppercase tracking-wider border border-orange-200/80">
-                  Glacons Doorstep Care
+                  Services Doorstep Care
                 </span>
                 <span className="text-xs font-black text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200">
                   ₹{price}

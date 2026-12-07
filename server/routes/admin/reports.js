@@ -137,7 +137,7 @@ router.get('/export', async (req, res) => {
       const isInstant = isService && (o.notes?.toLowerCase().includes('instant') || !o.notes?.toLowerCase().includes('scheduled'));
       let bookingType = 'Retail / Quick Delivery';
       if (isService) {
-        bookingType = isInstant ? 'Glacons: Instant Match (15–30m)' : 'Glacons: Scheduled Appointment';
+        bookingType = isInstant ? 'Services: Instant Match (15–30m)' : 'Services: Scheduled Appointment';
       }
       return {
         Order_ID: o.orderNumber,

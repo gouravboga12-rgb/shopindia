@@ -452,7 +452,7 @@ router.post('/', async (req, res) => {
       const hasServiceItems = resolved.some(r => r.fulfillmentType === 'hvac_service');
 
       const isBlockedVertical = (target) => {
-        // Shop India (standard e-commerce, 2-5 days) is 24/7 — only Quick Commerce and Glacons Services are paused
+        // Shop India (standard e-commerce, 2-5 days) is 24/7 — only Quick Commerce and Services are paused
         if (target === 'both') return hasQuickItems || hasServiceItems;
         if (target === 'quick') return hasQuickItems;
         if (target === 'services') return hasServiceItems;
@@ -475,7 +475,7 @@ router.post('/', async (req, res) => {
         });
       }
 
-      // Check future scheduled appointment times for Glacons against operating hours
+      // Check future scheduled appointment times for Services against operating hours
       const rawSlotNote = String(req.body?.notes || req.body?.items?.[0]?.deliveryTime || '');
       const isScheduledBooking = rawSlotNote.toLowerCase().includes('scheduled') || rawSlotNote.includes(' at ');
 
@@ -728,7 +728,7 @@ router.post('/', async (req, res) => {
       return ordersList;
     });
 
-    // Post-transaction async dispatches (Quick riders, Glacons technicians, WebSocket alerts)
+    // Post-transaction async dispatches (Quick riders, Services technicians, WebSocket alerts)
     const finalCreatedOrders = [];
     for (const entry of createdOrders) {
       const { subOrder, groupChannel, gVendorId, vendorRecord, groupTotals, gDistKm, groupItems } = entry;
@@ -765,9 +765,9 @@ router.post('/', async (req, res) => {
         }).catch(err => console.error('Auto-broadcast delivery error:', err.message));
       }
 
-      // Auto-create Delivery record and broadcast to nearby technicians ONLY for Glacons / HVAC Services
+      // Auto-create Delivery record and broadcast to nearby technicians ONLY for Services / HVAC Services
       if (groupIsServiceOrder) {
-        const serviceTitle = subOrder.items?.[0]?.name || groupItems?.[0]?.name || 'Glacons Technician Service';
+        const serviceTitle = subOrder.items?.[0]?.name || groupItems?.[0]?.name || 'Technician Service';
         const serviceAddress = [location, deliveryPincode].filter(Boolean).join(', ') || 'Customer Service Address';
         const serviceLat = orderLat || 17.385044;
         const serviceLng = orderLng || 78.486671;
@@ -776,7 +776,7 @@ router.post('/', async (req, res) => {
         const isInstantService = req.body?.bookingMode === 'instant' || (scheduledSlotInfo && scheduledSlotInfo.toLowerCase().includes('instant'));
         const formattedPickupName = isInstantService
           ? `⚡ Instant Match: ${serviceTitle}`
-          : `Glacons Service: ${serviceTitle}`;
+          : `Service: ${serviceTitle}`;
         const formattedPickupAddress = isInstantService
           ? `⚡ INSTANT MATCH (15–30 Min ETA) | Site: ${serviceAddress}`
           : (scheduledSlotInfo ? `🗓️ Scheduled: ${scheduledSlotInfo} | Site: ${serviceAddress}` : `Site: ${serviceAddress}`);

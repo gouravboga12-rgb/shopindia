@@ -59,7 +59,7 @@ export interface Product {
   vehicleType?: 'car' | 'bike' | 'both';
   serviceLocationType?: 'doorstep' | 'garage' | 'both';
 
-  // Hyper-local & Glacons service availability
+  // Hyper-local & Services service availability
   distanceKm?: number;
   isServiceAvailable?: boolean;
   nearbyTechniciansCount?: number;

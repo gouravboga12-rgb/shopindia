@@ -152,9 +152,9 @@ export const ReportsPage: React.FC = () => {
               className="w-full pl-9 pr-4 py-2 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-[#0F2C59]/20 bg-gray-50 text-gray-700 cursor-pointer font-medium"
             >
               <option value="all">All Booking Modes</option>
-              <option value="glacons_all">Glacons: All Services</option>
-              <option value="glacons_instant">Glacons: ⚡ Instant Match (15–30m)</option>
-              <option value="glacons_scheduled">Glacons: 📅 Scheduled Appointments</option>
+              <option value="glacons_all">Services: All Services</option>
+              <option value="glacons_instant">Services: ⚡ Instant Match (15–30m)</option>
+              <option value="glacons_scheduled">Services: 📅 Scheduled Appointments</option>
               <option value="retail">🛍️ Quick / Retail Delivery</option>
             </select>
           </div>

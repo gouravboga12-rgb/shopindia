@@ -3,6 +3,7 @@ const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const nodemailer = require('nodemailer');
 const prisma = require('../../lib/prisma');
+const loginRateLimiter = require('../../middleware/loginRateLimiter');
 
 const router = express.Router();
 const JWT_SECRET = process.env.JWT_SECRET || 'shopindia_dev_secret';
@@ -112,7 +113,7 @@ router.post('/register', async (req, res) => {
  * POST /api/regional-admin/auth/login
  * Regional Admin authentication
  */
-router.post('/login', async (req, res) => {
+router.post('/login', loginRateLimiter, async (req, res) => {
   try {
     const { email, password } = req.body;
     if (!email || !password) {

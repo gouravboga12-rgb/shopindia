@@ -4,6 +4,7 @@ const jwt     = require('jsonwebtoken');
 const multer  = require('multer');
 const prisma  = require('../../lib/prisma');
 const { uploadToS3 } = require('../../lib/s3');
+const loginRateLimiter = require('../../middleware/loginRateLimiter');
 
 const router = express.Router();
 const JWT_SECRET = process.env.JWT_SECRET || 'shopindia_dev_secret';
@@ -156,7 +157,7 @@ router.post('/register', async (req, res) => {
 });
 
 /** POST /api/vendor/auth/login */
-router.post('/login', async (req, res) => {
+router.post('/login', loginRateLimiter, async (req, res) => {
   try {
     const { email, password } = req.body;
     if (!email || !password) return res.status(400).json({ error: 'Email and password required.' });

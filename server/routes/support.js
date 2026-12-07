@@ -106,29 +106,29 @@ const DEFAULT_SUPPORT_FAQS = [
     ticketSubject: 'Address Issue on Express Delivery'
   },
 
-  // ── Glacons Services ──
+  // ── Services ──
   {
     id: 'glacons_warranty',
-    category: 'Glacons Services',
+    category: 'Services',
     vertical: 'services',
-    question: 'Is there a warranty or guarantee on Glacons repairs?',
+    question: 'Is there a warranty or guarantee on Services repairs?',
     answer: 'Yes! All appliance and home services booked through ShopIndia include a complete 30-Day Guarantee. If you experience any issues with the serviced appliance within 30 days, we provide a 100% free technician revisit.',
     canRaiseTicket: false
   },
   {
     id: 'glacons_reschedule',
-    category: 'Glacons Services',
+    category: 'Services',
     vertical: 'services',
     question: 'How do I reschedule a technician service slot?',
     answer: 'You can reschedule your technician booking free of charge up to 2 hours before the scheduled appointment. Contact your assigned service professional directly or raise a ticket on the left with your preferred new date and time slot.',
     canRaiseTicket: true,
-    ticketSubject: 'Reschedule Glacons Service Appointment'
+    ticketSubject: 'Reschedule Service Appointment'
   },
   {
     id: 'glacons_pricing_charges',
-    category: 'Glacons Services',
+    category: 'Services',
     vertical: 'services',
-    question: 'How are Glacons technician charges calculated?',
+    question: 'How are Services technician charges calculated?',
     answer: 'We follow transparent, standardized rate cards. Standard inspection charges are clearly shown upfront. Any additional spare parts or special requirements will be quoted and approved by you before the technician begins work.',
     canRaiseTicket: false
   },
@@ -456,7 +456,7 @@ router.post('/chat', async (req, res) => {
       lowerQuery.includes('technician') ||
       lowerQuery.includes('slot')
     ) {
-      answer = `🔧 Glacons Service Bookings:\n` +
+      answer = `🔧 Service Bookings:\n` +
         `• Rescheduling: You can change technician appointment dates/slots free of charge up to 2 hours before the visit.\n` +
         `• 30-Day Warranty: All repairs include free technician revisits if any problem persists.\n` +
         `• Verified Experts: All technicians are background-checked and carry genuine parts.`;

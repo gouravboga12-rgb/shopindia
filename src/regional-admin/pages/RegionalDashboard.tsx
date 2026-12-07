@@ -490,7 +490,7 @@ export const RegionalDashboard: React.FC = () => {
         )}
       </div>
 
-      {/* Glacons Service Demand Leads (Unserved Localities) */}
+      {/* Service Demand Leads (Unserved Localities) */}
       <div className="bg-white border border-slate-200/90 rounded-2xl sm:rounded-3xl p-5 sm:p-6 shadow-xs">
         <div className="flex items-center justify-between pb-4 mb-4 border-b border-slate-100">
           <div className="flex items-center gap-2.5 text-slate-800">

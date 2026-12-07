@@ -14,10 +14,11 @@ import { PrescriptionUploadModal } from '../common/PrescriptionUploadModal';
 import { PlatformOperatingHoursModal } from '../common/PlatformOperatingHoursModal';
 import { requireCustomerAuth } from '../../lib/customerAuth';
 import { api } from '../../lib/api';
+import { HeroSkeleton, CategoryStripSkeleton, ProductGridSkeleton } from '../common/Skeleton';
 
 export const VerticalQuickCommerceMobile: React.FC = () => {
   const { cart, addToCart, updateQuantity, navigateTo, location, setCurrentVertical } = useApp();
-  const { products } = useProducts();
+  const { products, loading: productsLoading } = useProducts();
   const { categories: apiCategories } = useCategories();
   const { departments: quickDepts } = useQuickDepartments();
 
@@ -134,6 +135,16 @@ export const VerticalQuickCommerceMobile: React.FC = () => {
     const merged = Array.from(new Set([...fromApi, ...fromProds]));
     return ['All', ...merged];
   }, [apiCategories, activeSubVertical, quickProducts, quickDepts]);
+
+  if (productsLoading && products.length === 0) {
+    return (
+      <div className="w-full flex flex-col gap-4 py-4 px-3 bg-[#FAF9F6] min-h-screen pb-32">
+        <CategoryStripSkeleton count={4} />
+        <HeroSkeleton heightClass="h-[150px]" />
+        <ProductGridSkeleton count={6} colsClass="grid-cols-2 gap-3" />
+      </div>
+    );
+  }
 
   return (
     <div className="w-full flex flex-col gap-3 py-3 px-3 bg-[#FAF9F6] min-h-screen text-slate-800 font-sans pb-32">

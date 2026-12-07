@@ -279,7 +279,7 @@ export const NotificationsPage: React.FC = () => {
                     </p>
                   </label>
 
-                  {/* Glacons Services & Repairs Technicians */}
+                  {/* Services & Repairs Technicians */}
                   <label className={`p-3.5 rounded-xl border-2 transition-all flex flex-col gap-1.5 cursor-pointer ${
                     targetRidersService ? 'border-amber-600 bg-amber-50/50 text-amber-950' : 'border-gray-200 hover:border-gray-300 bg-white text-gray-700'
                   }`}>

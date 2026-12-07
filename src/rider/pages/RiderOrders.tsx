@@ -80,7 +80,7 @@ function getTradeBadge(pickupName: string, items?: Array<{ name: string }>) {
   if (text.includes('appliance') || text.includes('machine') || text.includes('refrigerator')) return { label: 'Appliance Maintenance', icon: '🧺', color: 'bg-indigo-100 text-indigo-900 border-indigo-200' };
   if (text.includes('carpent') || text.includes('wood')) return { label: 'Carpentry & Assembly', icon: '🪚', color: 'bg-orange-100 text-orange-900 border-orange-200' };
   if (text.includes('paint')) return { label: 'Painting & Seepage', icon: '🎨', color: 'bg-purple-100 text-purple-900 border-purple-200' };
-  return { label: 'Glacons Doorstep Service', icon: '🛠️', color: 'bg-slate-100 text-slate-800 border-slate-200' };
+  return { label: 'Services Doorstep Service', icon: '🛠️', color: 'bg-slate-100 text-slate-800 border-slate-200' };
 }
 
 export const RiderOrders: React.FC<RiderOrdersProps> = ({ initialTab = 'trips' }) => {
@@ -553,7 +553,7 @@ export const RiderOrders: React.FC<RiderOrdersProps> = ({ initialTab = 'trips' }
                 <div>
                   <h4 className="text-sm font-extrabold text-teal-950">Scheduled Service Roster</h4>
                   <p className="text-xs text-teal-800">
-                    Glacons doorstep appointments accepted by you. Organized by schedule.
+                    Services doorstep appointments accepted by you. Organized by schedule.
                   </p>
                 </div>
               </div>
@@ -566,7 +566,7 @@ export const RiderOrders: React.FC<RiderOrdersProps> = ({ initialTab = 'trips' }
                 <Wrench className="w-10 h-10 mx-auto text-slate-300" />
                 <p className="text-xs font-bold text-slate-600">No scheduled service appointments yet.</p>
                 <p className="text-[11px] text-slate-400 max-w-xs mx-auto">
-                  When customers book Glacons home & HVAC services nearby, claim them on your Radar or here in the roster!
+                  When customers book Services home & HVAC services nearby, claim them on your Radar or here in the roster!
                 </p>
               </div>
             ) : (

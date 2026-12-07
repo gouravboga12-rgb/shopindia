@@ -387,7 +387,7 @@ async function calculateDeliveryPricing({
     };
   }
 
-  // 3. Service Jobs (Glacons Doorstep Services)
+  // 3. Service Jobs (Doorstep Services)
   // Customers pay the service catalog price directly via Razorpay; no separate inspection charge or delivery fee.
   return {
     type: 'technician',
@@ -443,7 +443,7 @@ async function calculateCartTotals({
     });
 
     if (isItemService) {
-      // In Glacons Services, admin commission is DEDUCTED from the catalog price
+      // In Services, admin commission is DEDUCTED from the catalog price
       // Customer pays the flat catalog price; technician receives the guaranteed technician pay
       const itemSubtotal = basePrice * qty;
       let technicianPayout = 0;
@@ -507,7 +507,7 @@ async function calculateCartTotals({
   const deliveryFee = delivery.customerDeliveryFee || 0;
 
   // Base Total before platform charge
-  // For Glacons Services: Customer pays exactly the catalog price (subtotal - discount). Commission is deducted internally.
+  // For Services: Customer pays exactly the catalog price (subtotal - discount). Commission is deducted internally.
   // For E-commerce & Quick Commerce: Base total includes subtotal + delivery + admin commission markup
   const baseTotal = isService
     ? Math.max(0, subtotal - discount)

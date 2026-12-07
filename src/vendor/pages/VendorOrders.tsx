@@ -4,6 +4,7 @@ import { useSocketEvent } from '../../lib/socket';
 import { Search, RefreshCw, Phone, MessageSquare, Mail, ExternalLink, Trash2, FileText, AlertTriangle, X, Loader2, CheckCircle2, Copy, Check, Bike, Truck, Zap, Box, Eye, Download, FileCheck, Stethoscope } from 'lucide-react';
 import { generateAndPrintInvoice } from '../../utils/invoiceGenerator';
 import { LiveOrderTrackingModal } from '../../components/common/LiveOrderTrackingModal';
+import { PaginationBar } from '../../components/common/PaginationBar';
 
 function parseOrderPrescription(notes?: string | null) {
   if (!notes || !notes.includes('Rx Prescription:')) return null;
@@ -184,6 +185,15 @@ export const VendorOrders: React.FC = () => {
     return matchesChannel && matchesQ && matchesStatus;
   });
 
+  const PAGE_SIZE = 15;
+  const [currentPage, setCurrentPage] = useState(1);
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [q, statusFilter, channelFilter]);
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const safePage = Math.min(currentPage, totalPages);
+  const paginatedOrders = filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
+
   return (
     <div className="space-y-6">
       {/* Toast Notification */}
@@ -309,7 +319,7 @@ export const VendorOrders: React.FC = () => {
             ) : filtered.length === 0 ? (
               <tr><td colSpan={8} className="text-center py-14 text-gray-400 font-medium">No matching orders found.</td></tr>
             ) : (
-              filtered.map(o => {
+              paginatedOrders.map(o => {
                 const customer = o.customer || {};
                 const customerName = customer.name || 'Customer';
                 const customerPhone = customer.phone || o.deliveryPhone || '';
@@ -772,6 +782,17 @@ export const VendorOrders: React.FC = () => {
           </tbody>
         </table>
       </div>
+
+      <PaginationBar
+        currentPage={safePage}
+        totalItems={filtered.length}
+        pageSize={PAGE_SIZE}
+        onPageChange={(pg) => {
+          setCurrentPage(pg);
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }}
+        itemLabel="orders"
+      />
 
       {/* STICKY DELETE CONFIRMATION MODAL */}
       {orderToDelete && (

@@ -178,7 +178,7 @@ export const ServiceAreasPage: React.FC = () => {
             }`}
         >
           <Building2 size={15} />
-          <span>Glacons Regional Hubs ({coverageData?.regionalHubs.length ?? 0})</span>
+          <span>Services Regional Hubs ({coverageData?.regionalHubs.length ?? 0})</span>
         </button>
 
         <button
@@ -308,14 +308,14 @@ export const ServiceAreasPage: React.FC = () => {
         </div>
       )}
 
-      {/* TAB 2: Glacons Regional Hubs & Technician Centers */}
+      {/* TAB 2: Services Regional Hubs & Technician Centers */}
       {activeTab === 'regional' && (
         <div className="space-y-4">
           <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
             <div className="p-4 border-b border-gray-100 bg-gray-50/50 flex items-center justify-between">
               <div>
                 <h3 className="font-bold text-gray-900 text-sm">Regional Admin Territories & Supervised Centers</h3>
-                <p className="text-xs text-gray-500">Supervised areas handling hyperlocal quick dispatch and Glacons doorstep service operations</p>
+                <p className="text-xs text-gray-500">Supervised areas handling hyperlocal quick dispatch and Services doorstep service operations</p>
               </div>
               <span className="text-xs font-bold text-blue-700 bg-blue-50 px-2.5 py-1 rounded-full border border-blue-200">
                 {coverageData?.regionalHubs.length ?? 0} Territories

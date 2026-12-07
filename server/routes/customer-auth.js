@@ -4,6 +4,7 @@ const jwt = require('jsonwebtoken');
 const crypto = require('crypto');
 const prisma = require('../lib/prisma');
 const customerAuth = require('../middleware/customerAuth');
+const loginRateLimiter = require('../middleware/loginRateLimiter');
 const { sendPasswordResetEmail, sendSignupOtpEmail } = require('../lib/mailer');
 
 const router = express.Router();
@@ -156,7 +157,7 @@ router.post('/register', async (req, res) => {
 });
 
 /** POST /api/customer/login — authenticate a customer */
-router.post('/login', async (req, res) => {
+router.post('/login', loginRateLimiter, async (req, res) => {
   try {
     const { email, password } = req.body || {};
     if (!email || !password) {

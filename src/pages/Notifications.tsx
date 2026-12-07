@@ -341,7 +341,7 @@ export const NotificationsPage: React.FC = () => {
                       {selectedNotification.type === 'quick'
                         ? '⚡ Quick Shopping'
                         : selectedNotification.type === 'service'
-                        ? '🛠️ Glacons Service'
+                        ? '🛠️ Service'
                         : selectedNotification.type === 'promo'
                         ? '🏷️ Offer / Promo'
                         : '📢 Platform Alert'}

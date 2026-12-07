@@ -4,7 +4,7 @@
  * Public Storefront Products Catalog.
  * Implements:
  * 1. Hyper-local quick-commerce radius filtering (5km - 100km slider) with dynamic prepTime
- * 2. Glacons real-time technician & skill radius checking with demand capture
+ * 2. Services real-time technician & skill radius checking with demand capture
  * 3. Pan-India traditional e-commerce nationwide catalog (exempt from distance checks)
  */
 
@@ -102,7 +102,7 @@ router.get('/', async (req, res) => {
       orderBy: { createdAt: 'desc' },
     });
 
-    // If query could involve Glacons services, fetch active, approved technicians
+    // If query could involve Services services, fetch active, approved technicians
     let technicians = [];
     if (!requestedVertical || requestedVertical === 'services') {
       try {
@@ -184,7 +184,7 @@ router.get('/', async (req, res) => {
         }
       }
 
-      // ─── Glacons Doorstep Services Technician Availability ─────────────────
+      // ─── Doorstep Services Technician Availability ─────────────────
       let isServiceAvailable = true;
       let nearbyTechniciansCount = 0;
 

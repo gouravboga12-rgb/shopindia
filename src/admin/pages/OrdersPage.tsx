@@ -4,6 +4,7 @@ import { useSocketEvent } from '../../lib/socket';
 import { Search, RefreshCw, Eye, Download, Calendar, Trash2 } from 'lucide-react';
 import { OrderDetailsModal } from '../components/OrderDetailsModal';
 import { generateAndPrintInvoice } from '../../utils/invoiceGenerator';
+import { PaginationBar } from '../../components/common/PaginationBar';
 
 export const OrdersPage: React.FC = () => {
   const [orders, setOrders] = useState<any[]>([]);
@@ -132,6 +133,15 @@ export const OrdersPage: React.FC = () => {
 
     return matchesQuery && matchesStatus && matchesDate;
   });
+
+  const PAGE_SIZE = 15;
+  const [currentPage, setCurrentPage] = useState(1);
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [q, statusFilter, dateRange, startDate, endDate]);
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const safePage = Math.min(currentPage, totalPages);
+  const paginatedOrders = filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
 
   return (
     <div className="space-y-6">
@@ -262,7 +272,7 @@ export const OrdersPage: React.FC = () => {
               ) : filtered.length === 0 ? (
                 <tr><td colSpan={8} className="text-center py-14 text-gray-400 font-medium">No orders found matching filters.</td></tr>
               ) : (
-                filtered.map(o => {
+                paginatedOrders.map(o => {
                   const customer = o.customer || o.customerId;
                   const vendor = o.vendor || o.items?.[0]?.product?.vendor;
                   const orderId = o.id || o._id;
@@ -404,6 +414,17 @@ export const OrdersPage: React.FC = () => {
           </table>
         </div>
       </div>
+
+      <PaginationBar
+        currentPage={safePage}
+        totalItems={filtered.length}
+        pageSize={PAGE_SIZE}
+        onPageChange={(pg) => {
+          setCurrentPage(pg);
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }}
+        itemLabel="orders"
+      />
 
       {/* Order Details Modal */}
       <OrderDetailsModal

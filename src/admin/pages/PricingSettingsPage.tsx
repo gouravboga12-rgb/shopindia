@@ -553,7 +553,7 @@ export const PricingSettingsPage: React.FC = () => {
             Delivery Charges & Commission Engine
           </h1>
           <p className="text-sm text-gray-500 mt-1">
-            Dynamic pricing controls for Pan-India E-Commerce, Quick Commerce Riders, Glacons Services, and Platform Taxes.
+            Dynamic pricing controls for Pan-India E-Commerce, Quick Commerce Riders, Services, and Platform Taxes.
           </p>
         </div>
 
@@ -812,7 +812,7 @@ export const PricingSettingsPage: React.FC = () => {
               <div className="p-4 rounded-2xl bg-slate-50 border border-slate-100 space-y-1">
                 <div className="font-bold text-slate-800">Quick Shopping &amp; Services</div>
                 <p className="text-[11px] text-slate-500 leading-relaxed">
-                  10-Min Delivery riders &amp; Glacons technicians remain completely isolated in the Quick Shopping &amp; Operating Hours tabs.
+                  10-Min Delivery riders &amp; Services technicians remain completely isolated in the Quick Shopping &amp; Operating Hours tabs.
                 </p>
               </div>
             </div>
@@ -1444,7 +1444,7 @@ export const PricingSettingsPage: React.FC = () => {
                 Platform Operating Hours &amp; Scheduled Blackouts
               </h2>
               <p className="text-xs text-slate-300 max-w-2xl leading-relaxed">
-                Configure midnight closing hours to give riders rest, and weekly Friday prayer breaks to pause customer bookings in Quick Commerce and Glacons Services with live countdown alerts.
+                Configure midnight closing hours to give riders rest, and weekly Friday prayer breaks to pause customer bookings in Quick Commerce and Services with live countdown alerts.
               </p>
             </div>
             <div className="flex items-center gap-3 self-start md:self-center">
@@ -1590,9 +1590,9 @@ export const PricingSettingsPage: React.FC = () => {
                     onChange={e => setSettings(prev => ({ ...prev, midnight_blackout_verticals: e.target.value }))}
                     className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-bold text-gray-800"
                   >
-                    <option value="both">Both (Quick Commerce &amp; Glacons Services)</option>
+                    <option value="both">Both (Quick Commerce &amp; Services)</option>
                     <option value="quick">Quick Commerce Only (10-15 Min Delivery)</option>
-                    <option value="services">Glacons Services Only (HVAC &amp; Home Services)</option>
+                    <option value="services">Services Only (HVAC &amp; Home Services)</option>
                   </select>
                 </div>
 
@@ -1756,9 +1756,9 @@ export const PricingSettingsPage: React.FC = () => {
                     onChange={e => setSettings(prev => ({ ...prev, friday_break_verticals: e.target.value }))}
                     className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-bold text-gray-800"
                   >
-                    <option value="both">Both (Quick Commerce & Glacons Services)</option>
+                    <option value="both">Both (Quick Commerce & Services)</option>
                     <option value="quick">Quick Commerce Only</option>
-                    <option value="services">Glacons Services Only</option>
+                    <option value="services">Services Only</option>
                   </select>
                 </div>
 

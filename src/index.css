@@ -3,6 +3,10 @@
 @tailwind utilities;
 
 @layer base {
+  html {
+    scroll-behavior: smooth;
+  }
+
   body {
     background-color: #FAF9F6; /* Warm White */
     color: #1C1C1E; /* Graphite */

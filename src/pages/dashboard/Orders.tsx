@@ -9,6 +9,7 @@ import type { OrderItem, VerticalType } from '../../context/AppContext';
 import { generateAndPrintInvoice } from '../../utils/invoiceGenerator';
 import { LiveOrderTrackingModal } from '../../components/common/LiveOrderTrackingModal';
 import { InlineOrderTracking } from '../../components/common/InlineOrderTracking';
+import { PaginationBar } from '../../components/common/PaginationBar';
 
 interface Milestone {
   label: string;
@@ -166,6 +167,15 @@ export const OrdersPage: React.FC = () => {
     ? orders
     : orders.filter(o => getOrderVertical(o) === filterVertical);
 
+  const PAGE_SIZE = 15;
+  const [currentPage, setCurrentPage] = useState(1);
+  React.useEffect(() => {
+    setCurrentPage(1);
+  }, [filterVertical]);
+  const totalPages = Math.max(1, Math.ceil(filteredOrders.length / PAGE_SIZE));
+  const safePage = Math.min(currentPage, totalPages);
+  const paginatedOrders = filteredOrders.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
+
   const countQuick = orders.filter(o => getOrderVertical(o) === 'quick').length;
   const countServices = orders.filter(o => getOrderVertical(o) === 'services').length;
   const countShop = orders.filter(o => getOrderVertical(o) === 'shop').length;
@@ -217,7 +227,7 @@ export const OrdersPage: React.FC = () => {
       )}
 
       <div className="flex flex-col gap-4">
-        {filteredOrders.map((o) => {
+        {paginatedOrders.map((o) => {
           const isOpen = openId === o.id;
           const v = getOrderVertical(o);
           const firstImage = o.items?.[0]?.product?.image;
@@ -300,7 +310,7 @@ export const OrdersPage: React.FC = () => {
                   <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ duration: 0.25 }} className="border-t border-brand-border/60 bg-slate-50/40 overflow-hidden">
                     <div className="p-4 sm:p-6 space-y-6">
                       
-                      {/* CONDITIONAL LAYOUT: Quick Commerce & Glacons Services vs Traditional ShopIndia */}
+                      {/* CONDITIONAL LAYOUT: Quick Commerce & Services vs Traditional ShopIndia */}
                       {orderVert === 'quick' || orderVert === 'services' ? (
                         <>
                           {/* TOP SECTION: Stepper on Left, Live Street Tracking Radar on Right (As requested!) */}
@@ -313,7 +323,7 @@ export const OrdersPage: React.FC = () => {
                                     {orderVert === 'services' ? 'Service Timeline' : 'Delivery Progress'}
                                   </h4>
                                   <span className={`text-[10px] font-bold px-2.5 py-1 rounded-full ${orderVert === 'services' ? 'bg-amber-100 text-amber-800' : 'bg-orange-100 text-orange-800'}`}>
-                                    {orderVert === 'services' ? 'Glacons Tech Booking' : '⚡ 10-Min Delivery'}
+                                    {orderVert === 'services' ? 'Services Tech Booking' : '⚡ 10-Min Delivery'}
                                   </span>
                                 </div>
 
@@ -776,6 +786,17 @@ export const OrdersPage: React.FC = () => {
           );
         })}
       </div>
+
+      <PaginationBar
+        currentPage={safePage}
+        totalItems={filteredOrders.length}
+        pageSize={PAGE_SIZE}
+        onPageChange={(pg) => {
+          setCurrentPage(pg);
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }}
+        itemLabel="orders"
+      />
 
       {trackingOrderId && (
         <LiveOrderTrackingModal

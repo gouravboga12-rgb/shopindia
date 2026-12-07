@@ -383,7 +383,7 @@ export const PromotionsPage: React.FC = () => {
                   >
                     <option value="shop">Main Shop (Shop India)</option>
                     <option value="quick">Quick Shopping (10-20 Min)</option>
-                    <option value="services">Glacons Services</option>
+                    <option value="services">Services</option>
                   </select>
                 </div>
                 <div className="flex flex-col justify-center">

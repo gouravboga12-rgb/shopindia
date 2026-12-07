@@ -15,10 +15,11 @@ import { PrescriptionUploadModal } from '../common/PrescriptionUploadModal';
 import { PlatformOperatingHoursModal } from '../common/PlatformOperatingHoursModal';
 import { requireCustomerAuth } from '../../lib/customerAuth';
 import { api } from '../../lib/api';
+import { HeroSkeleton, CategoryStripSkeleton, ProductGridSkeleton } from '../common/Skeleton';
 
 export const VerticalQuickCommerce: React.FC = () => {
   const { cart, addToCart, updateQuantity, navigateTo, location, setCurrentVertical } = useApp();
-  const { products } = useProducts();
+  const { products, loading: productsLoading } = useProducts();
   const { categories: apiCategories } = useCategories();
   const { departments: quickDepts } = useQuickDepartments();
 
@@ -145,6 +146,16 @@ export const VerticalQuickCommerce: React.FC = () => {
   }, [apiCategories, activeSubVertical, quickProducts, quickDepts]);
 
   const activeDeptObj = quickDepts.find(d => d.id === activeSubVertical);
+
+  if (productsLoading && products.length === 0) {
+    return (
+      <div className="max-w-[1440px] mx-auto w-full px-8 py-8 flex flex-col gap-6">
+        <CategoryStripSkeleton count={6} />
+        <HeroSkeleton heightClass="h-[220px]" />
+        <ProductGridSkeleton count={8} colsClass="grid-cols-4 gap-5" />
+      </div>
+    );
+  }
 
   return (
     <div className="w-full flex flex-col min-h-screen bg-brand-bg text-brand-graphite relative select-none font-sans">

@@ -1,4 +1,5 @@
 import React from 'react';
+import { motion } from 'framer-motion';
 
 interface SkeletonProps {
   className?: string;
@@ -22,14 +23,85 @@ export const Skeleton: React.FC<SkeletonProps> = ({
 export const ProductCardSkeleton: React.FC<{ theme?: 'light' | 'dark' }> = ({ theme = 'light' }) => {
   const isDark = theme === 'dark';
   return (
-    <div className={`p-4 rounded border ${isDark ? 'border-zinc-800 bg-zinc-900' : 'border-gray-200 bg-white'} flex flex-col gap-3 h-full`}>
-      <Skeleton className="w-full aspect-square" theme={theme} />
-      <Skeleton className="w-2/3 h-5" variant="text" theme={theme} />
-      <Skeleton className="w-1/2 h-4" variant="text" theme={theme} />
-      <div className="flex items-center gap-2 mt-auto">
-        <Skeleton className="w-1/4 h-5" variant="text" theme={theme} />
+    <div className={`p-3.5 rounded-xl border ${isDark ? 'border-zinc-800 bg-zinc-900' : 'border-gray-200/80 bg-white'} flex flex-col gap-3 h-full`}>
+      <Skeleton className="w-full aspect-square rounded-lg" theme={theme} />
+      <Skeleton className="w-3/4 h-4" variant="text" theme={theme} />
+      <Skeleton className="w-1/2 h-3.5" variant="text" theme={theme} />
+      <div className="flex items-center gap-2 mt-auto pt-2">
+        <Skeleton className="w-1/3 h-5" variant="text" theme={theme} />
         <Skeleton className="w-1/4 h-4" variant="text" theme={theme} />
       </div>
     </div>
   );
 };
+
+export const HeroSkeleton: React.FC<{ heightClass?: string; theme?: 'light' | 'dark' }> = ({
+  heightClass = 'h-[190px] md:h-[300px]',
+  theme = 'light',
+}) => (
+  <div className="w-full">
+    <Skeleton className={`w-full ${heightClass} rounded-2xl`} theme={theme} />
+  </div>
+);
+
+export const CategoryStripSkeleton: React.FC<{ count?: number; theme?: 'light' | 'dark' }> = ({
+  count = 6,
+  theme = 'light',
+}) => (
+  <div className="flex items-center gap-3 overflow-hidden py-1">
+    {Array.from({ length: count }).map((_, idx) => (
+      <div key={idx} className="flex flex-col items-center gap-2 shrink-0 w-20">
+        <Skeleton className="w-14 h-14" variant="circle" theme={theme} />
+        <Skeleton className="w-14 h-3" variant="text" theme={theme} />
+      </div>
+    ))}
+  </div>
+);
+
+export const ProductGridSkeleton: React.FC<{
+  count?: number;
+  colsClass?: string;
+  theme?: 'light' | 'dark';
+}> = ({
+  count = 8,
+  colsClass = 'grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3 md:gap-4',
+  theme = 'light',
+}) => (
+  <div className={`grid ${colsClass}`}>
+    {Array.from({ length: count }).map((_, idx) => (
+      <ProductCardSkeleton key={idx} theme={theme} />
+    ))}
+  </div>
+);
+
+export const DetailSkeleton: React.FC<{ theme?: 'light' | 'dark' }> = ({ theme = 'light' }) => (
+  <div className="max-w-6xl mx-auto px-4 py-6 grid grid-cols-1 md:grid-cols-2 gap-6">
+    <Skeleton className="w-full aspect-square rounded-2xl" theme={theme} />
+    <div className="flex flex-col gap-4">
+      <Skeleton className="w-1/3 h-4" variant="text" theme={theme} />
+      <Skeleton className="w-5/6 h-7" variant="text" theme={theme} />
+      <Skeleton className="w-1/2 h-6" variant="text" theme={theme} />
+      <Skeleton className="w-full h-28 rounded-xl" theme={theme} />
+      <div className="flex gap-3 mt-2">
+        <Skeleton className="flex-1 h-12 rounded-xl" theme={theme} />
+        <Skeleton className="flex-1 h-12 rounded-xl" theme={theme} />
+      </div>
+    </div>
+  </div>
+);
+
+export const ScrollReveal: React.FC<{
+  children: React.ReactNode;
+  className?: string;
+  delay?: number;
+}> = ({ children, className = '', delay = 0 }) => (
+  <motion.div
+    initial={{ opacity: 0, y: 18 }}
+    whileInView={{ opacity: 1, y: 0 }}
+    viewport={{ once: true, amount: 0.08 }}
+    transition={{ duration: 0.4, delay, ease: 'easeOut' }}
+    className={className}
+  >
+    {children}
+  </motion.div>
+);

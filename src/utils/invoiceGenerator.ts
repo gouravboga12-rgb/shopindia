@@ -140,7 +140,7 @@ export function generateAndPrintInvoice(order: InvoiceOrderData) {
 
   // Vendor Shipped-From Details
   const vendor = order.vendor || {};
-  const vendorName = vendor.businessName || (isService ? 'Glacons Certified Service Partner' : 'ShopIndia Official Fulfilment Partner');
+  const vendorName = vendor.businessName || (isService ? 'Certified Service Partner' : 'ShopIndia Official Fulfilment Partner');
   const vendorStreet = vendor.street || 'Plot No. 44, Electronic City Phase 1, Hosur Road';
   const vendorCity = vendor.city || 'Bengaluru';
   const vendorState = vendor.state || 'Karnataka';
@@ -159,7 +159,7 @@ export function generateAndPrintInvoice(order: InvoiceOrderData) {
   const invoiceBadge = isQuick 
     ? '10-Min Fast Delivery Tax Invoice' 
     : isService 
-    ? 'Glacons Service & Maintenance Tax Invoice' 
+    ? 'Service & Maintenance Tax Invoice' 
     : 'E-Commerce Retail Tax Invoice';
 
   const platformFeeLabel = isService 

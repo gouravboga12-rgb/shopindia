@@ -20,6 +20,13 @@ export const CartPage: React.FC = () => {
   const [operatingStatus, setOperatingStatus] = useState<OperatingHoursStatus | null>(null);
   const [showOperatingModal, setShowOperatingModal] = useState<boolean>(false);
   const [editingServiceForSlot, setEditingServiceForSlot] = useState<Product | null>(null);
+  const [pendingCheckoutAfterSlot, setPendingCheckoutAfterSlot] = useState<boolean>(false);
+
+  const isServiceProduct = (p: any): boolean =>
+    p?.vertical === 'services' || p?.type === 'hvac_service' || p?.fulfillmentType === 'hvac_service';
+
+  const hasConfiguredSlot = (p: any): boolean =>
+    Boolean(p?.specs?.['Scheduled Slot'] && p?.specs?.['Booking Mode']);
 
   const [pricingConfig, setPricingConfig] = useState<any>({
     shiprocket_base_fee: 49,
@@ -122,7 +129,7 @@ export const CartPage: React.FC = () => {
   const isOperatingBlocked = () => {
     if (!operatingStatus) return false;
 
-    // Detect whether the current cart or active context contains Quick Commerce items or Glacons Services
+    // Detect whether the current cart or active context contains Quick Commerce items or Services
     const hasQuick = cart.some(item => item.product?.vertical === 'quick') || currentVertical === 'quick';
     const hasServices = cart.some(item => item.product?.vertical === 'services' || (item.product as any)?.type === 'hvac_service') || currentVertical === 'services';
 
@@ -172,7 +179,22 @@ export const CartPage: React.FC = () => {
     };
 
     updateCartItemProduct(updatedProduct);
+
+    const remainingUnconfigured = cart.find(item => {
+      if (item.product.id === updatedProduct.id) return false;
+      return isServiceProduct(item.product) && !hasConfiguredSlot(item.product);
+    });
+
+    if (remainingUnconfigured) {
+      setEditingServiceForSlot(remainingUnconfigured.product);
+      return;
+    }
+
     setEditingServiceForSlot(null);
+    if (pendingCheckoutAfterSlot) {
+      setPendingCheckoutAfterSlot(false);
+      setIsCheckoutOpen(true);
+    }
   };
 
   const handleCheckout = () => {
@@ -182,16 +204,13 @@ export const CartPage: React.FC = () => {
     }
     if (!requireCustomerAuth('proceed to checkout and place an order')) return;
 
-    // Verify whether any service item in the cart needs slot/timing selection
-    const unconfiguredService = cart.find(item => {
-      const isService = item.product.vertical === 'services' || (item.product as any).type === 'hvac_service';
-      if (!isService) return false;
-      const slot = item.product.deliveryTime || item.product.specs?.['Scheduled Slot'];
-      const mode = item.product.specs?.['Booking Mode'];
-      return !slot || !mode;
-    });
+    // Verify whether any service item in the cart needs slot/timing selection (including mixed 3-vertical carts)
+    const unconfiguredService = cart.find(item =>
+      isServiceProduct(item.product) && !hasConfiguredSlot(item.product)
+    );
 
     if (unconfiguredService) {
+      setPendingCheckoutAfterSlot(true);
       setEditingServiceForSlot(unconfiguredService.product);
       return;
     }
@@ -253,27 +272,42 @@ export const CartPage: React.FC = () => {
                           {item.product.specs?.['Weight'] && (
                             <span className="text-xs text-brand-slate font-extrabold block mt-1">Pack Size: {item.product.specs['Weight']}</span>
                           )}
-                          {(item.product.vertical === 'services' || (item.product as any).type === 'hvac_service' || item.product.specs?.['Scheduled Slot'] || item.product.deliveryTime) && (
-                            <div className="mt-2.5 p-2 rounded-xl bg-teal-50/90 border border-teal-200 flex items-center justify-between gap-3">
-                              <div className="flex items-center gap-1.5 text-xs font-bold text-teal-900">
+                          {(isServiceProduct(item.product) || item.product.specs?.['Scheduled Slot']) && (
+                            <div className={`mt-2.5 p-2 rounded-xl border flex items-center justify-between gap-3 ${
+                              hasConfiguredSlot(item.product)
+                                ? 'bg-teal-50/90 border-teal-200'
+                                : 'bg-amber-50 border-amber-300'
+                            }`}>
+                              <div className={`flex items-center gap-1.5 text-xs font-bold ${
+                                hasConfiguredSlot(item.product) ? 'text-teal-900' : 'text-amber-900'
+                              }`}>
                                 {item.product.specs?.['Booking Mode'] === 'instant' ? (
                                   <>
                                     <Zap size={13} className="text-amber-500 fill-amber-400 shrink-0" />
                                     <span>⚡ Instant Match (15–30 Min ETA)</span>
                                   </>
-                                ) : (
+                                ) : hasConfiguredSlot(item.product) ? (
                                   <>
                                     <Calendar size={13} className="text-teal-600 shrink-0" />
-                                    <span>{item.product.deliveryTime ? `📅 Scheduled: ${item.product.deliveryTime}` : 'Select Service Timing'}</span>
+                                    <span>📅 Scheduled: {item.product.specs?.['Scheduled Slot'] || item.product.deliveryTime}</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <Clock size={13} className="text-amber-600 shrink-0" />
+                                    <span>Schedule Timing Required</span>
                                   </>
                                 )}
                               </div>
                               <button
                                 type="button"
                                 onClick={() => setEditingServiceForSlot(item.product)}
-                                className="px-2.5 py-1 text-[11px] font-black rounded-lg bg-teal-600 hover:bg-teal-700 text-white shadow-xs cursor-pointer transition-colors"
+                                className={`px-2.5 py-1 text-[11px] font-black rounded-lg text-white shadow-xs cursor-pointer transition-colors ${
+                                  hasConfiguredSlot(item.product)
+                                    ? 'bg-teal-600 hover:bg-teal-700'
+                                    : 'bg-amber-600 hover:bg-amber-700'
+                                }`}
                               >
-                                {item.product.deliveryTime ? 'Change Slot' : 'Select Slot'}
+                                {hasConfiguredSlot(item.product) ? 'Change Slot' : 'Select Time Slot'}
                               </button>
                             </div>
                           )}
@@ -431,7 +465,7 @@ export const CartPage: React.FC = () => {
 
   const renderMobile = () => {
     return (
-      <div className="w-full flex flex-col bg-slate-50/50 min-h-screen text-left pb-36 select-none text-brand-graphite font-sans">
+      <div className="w-full flex flex-col bg-slate-50/50 min-h-screen text-left pb-44 select-none text-brand-graphite font-sans">
         {/* Glassmorphism Header */}
         <div className="px-5 py-4 sticky top-0 z-30 bg-white/90 backdrop-blur-xl border-b border-slate-200/60 shadow-[0_4px_20px_-10px_rgba(0,0,0,0.05)] flex items-center justify-between">
           <div className="flex items-center gap-3">
@@ -488,27 +522,40 @@ export const CartPage: React.FC = () => {
                             <Trash2 size={14} strokeWidth={2.5} />
                           </button>
                         </div>
-                        {(item.product.vertical === 'services' || (item.product as any).type === 'hvac_service' || item.product.specs?.['Scheduled Slot'] || item.product.deliveryTime) && (
-                          <div className="mt-2 p-2 rounded-xl bg-teal-50/90 border border-teal-200 flex items-center justify-between gap-2">
-                            <div className="flex items-center gap-1 text-[11px] font-bold text-teal-900 truncate">
+                        {(isServiceProduct(item.product) || item.product.specs?.['Scheduled Slot']) && (
+                          <div className={`mt-2 p-2 rounded-xl border flex items-center justify-between gap-2 ${
+                            hasConfiguredSlot(item.product)
+                              ? 'bg-teal-50/90 border-teal-200'
+                              : 'bg-amber-50 border-amber-300'
+                          }`}>
+                            <div className={`flex items-center gap-1 text-[11px] font-bold truncate ${
+                              hasConfiguredSlot(item.product) ? 'text-teal-900' : 'text-amber-900'
+                            }`}>
                               {item.product.specs?.['Booking Mode'] === 'instant' ? (
                                 <>
                                   <Zap size={12} className="text-amber-500 fill-amber-400 shrink-0" />
                                   <span className="truncate">⚡ Instant (15–30 Min)</span>
                                 </>
-                              ) : (
+                              ) : hasConfiguredSlot(item.product) ? (
                                 <>
                                   <Calendar size={12} className="text-teal-600 shrink-0" />
-                                  <span className="truncate">{item.product.deliveryTime ? item.product.deliveryTime : 'Select Timing'}</span>
+                                  <span className="truncate">{item.product.specs?.['Scheduled Slot'] || item.product.deliveryTime}</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Clock size={12} className="text-amber-600 shrink-0" />
+                                  <span className="truncate">Select Time Slot</span>
                                 </>
                               )}
                             </div>
                             <button
                               type="button"
                               onClick={() => setEditingServiceForSlot(item.product)}
-                              className="px-2 py-0.5 text-[10px] font-black rounded-lg bg-teal-600 text-white shrink-0 shadow-xs cursor-pointer"
+                              className={`px-2 py-0.5 text-[10px] font-black rounded-lg text-white shrink-0 shadow-xs cursor-pointer ${
+                                hasConfiguredSlot(item.product) ? 'bg-teal-600' : 'bg-amber-600'
+                              }`}
                             >
-                              {item.product.deliveryTime ? 'Edit' : 'Select'}
+                              {hasConfiguredSlot(item.product) ? 'Edit' : 'Select'}
                             </button>
                           </div>
                         )}
@@ -588,9 +635,9 @@ export const CartPage: React.FC = () => {
           </div>
         )}
 
-        {/* Mobile checkout floating bar */}
+        {/* Mobile checkout floating bar (positioned cleanly above the 64px mobile bottom nav) */}
         {cart.length > 0 && (
-          <div className="fixed bottom-0 left-0 right-0 bg-white/95 backdrop-blur-xl border-t border-slate-200/80 px-5 py-4 pb-safe flex flex-col gap-2 z-50 select-none shadow-[0_-8px_25px_-4px_rgba(0,0,0,0.12)]">
+          <div className="fixed bottom-16 left-0 right-0 bg-white/95 backdrop-blur-xl border-t border-slate-200/80 px-5 py-3.5 flex flex-col gap-2 z-40 select-none shadow-[0_-8px_25px_-4px_rgba(0,0,0,0.12)]">
             {isOperatingBlocked() && (
               <div
                 onClick={() => setShowOperatingModal(true)}

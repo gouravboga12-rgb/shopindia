@@ -666,7 +666,7 @@ export const SupportPage: React.FC = () => {
       <div className="bg-white p-4 rounded-2xl border border-gray-100 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-xs font-bold text-gray-500 mr-1">Topic:</span>
-          {['All', 'Shop India', 'Quick Shopping', 'Glacons Services', 'Refunds & Payments', 'Superiors & Tickets'].map(cat => (
+          {['All', 'Shop India', 'Quick Shopping', 'Services', 'Refunds & Payments', 'Superiors & Tickets'].map(cat => (
             <button
               key={cat}
               onClick={() => setFaqCategoryFilter(cat)}
@@ -1195,7 +1195,7 @@ export const SupportPage: React.FC = () => {
                 >
                   <option value="Shop India">Shop India (Ecommerce 2–5 days delivery)</option>
                   <option value="Quick Shopping">Quick Shopping (10–20 min instant delivery)</option>
-                  <option value="Glacons Services">Glacons Services (30-day guarantee & slots)</option>
+                  <option value="Services">Services (30-day guarantee & slots)</option>
                   <option value="Refunds & Payments">Refunds & Payments (2–4 business days)</option>
                   <option value="Superiors & Tickets">Superiors & Tickets (Escalations)</option>
                 </select>

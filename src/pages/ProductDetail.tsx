@@ -23,7 +23,7 @@ export const ProductDetailPage: React.FC = () => {
   const product = products.find(p => p.id === selectedProductId);
   const isWishlisted = product ? wishlist.includes(product.id) : false;
   const discount = product ? Math.round(((product.originalPrice - product.price) / product.originalPrice) * 100) : 0;
-  const isServices = currentVertical === 'services' || product?.vertical === 'services';
+  const isServices = currentVertical === 'services' || product?.vertical === 'services' || (product as any)?.type === 'hvac_service' || (product as any)?.fulfillmentType === 'hvac_service';
 
   const [selectedMediaIndex, setSelectedMediaIndex] = useState<number>(0);
 
@@ -299,7 +299,7 @@ export const ProductDetailPage: React.FC = () => {
             title="Go back to recent page"
           >
             <ArrowLeft size={16} strokeWidth={2.5} />
-            <span>Back to {currentVertical === 'quick' ? 'Quick Shopping' : currentVertical === 'services' ? 'Glacons Services' : 'Shop India'}</span>
+            <span>Back to {currentVertical === 'quick' ? 'Quick Shopping' : currentVertical === 'services' ? 'Services' : 'Shop India'}</span>
           </button>
 
           {/* Breadcrumbs */}
@@ -581,6 +581,10 @@ export const ProductDetailPage: React.FC = () => {
                           whileTap={{ scale: 0.94 }}
                           onClick={(e) => {
                             e.stopPropagation();
+                            if (p.vertical === 'services' || (p as any).type === 'hvac_service' || (p as any).fulfillmentType === 'hvac_service') {
+                              navigateTo('detail', p.id);
+                              return;
+                            }
                             addToCart(p);
                           }}
                           className="py-1.5 px-1.5 rounded-lg bg-orange-50 hover:bg-orange-100 border border-brand-orange/30 text-brand-orange font-extrabold text-[11px] flex items-center justify-center gap-1 shadow-xs transition-colors"
@@ -593,6 +597,10 @@ export const ProductDetailPage: React.FC = () => {
                           whileTap={{ scale: 0.94 }}
                           onClick={(e) => {
                             e.stopPropagation();
+                            if (p.vertical === 'services' || (p as any).type === 'hvac_service' || (p as any).fulfillmentType === 'hvac_service') {
+                              navigateTo('detail', p.id);
+                              return;
+                            }
                             if (!requireCustomerAuth('buy this product')) return;
                             addToCart(p);
                             navigateTo('cart');
@@ -927,6 +935,10 @@ export const ProductDetailPage: React.FC = () => {
                           whileTap={{ scale: 0.94 }}
                           onClick={(e) => {
                             e.stopPropagation();
+                            if (p.vertical === 'services' || (p as any).type === 'hvac_service' || (p as any).fulfillmentType === 'hvac_service') {
+                              navigateTo('detail', p.id);
+                              return;
+                            }
                             addToCart(p);
                           }}
                           className="py-1 px-1 rounded-lg bg-orange-50 hover:bg-orange-100 border border-brand-orange/30 text-brand-orange font-extrabold text-[10px] flex items-center justify-center gap-1 shadow-xs transition-colors"
@@ -939,6 +951,10 @@ export const ProductDetailPage: React.FC = () => {
                           whileTap={{ scale: 0.94 }}
                           onClick={(e) => {
                             e.stopPropagation();
+                            if (p.vertical === 'services' || (p as any).type === 'hvac_service' || (p as any).fulfillmentType === 'hvac_service') {
+                              navigateTo('detail', p.id);
+                              return;
+                            }
                             if (!requireCustomerAuth('buy this product')) return;
                             addToCart(p);
                             navigateTo('cart');

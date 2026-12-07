@@ -67,7 +67,7 @@ export const AboutUsPage: React.FC = () => {
               <div className="w-12 h-12 rounded-2xl bg-indigo-500/10 text-indigo-600 flex items-center justify-center">
                 <Wrench className="w-6 h-6" />
               </div>
-              <h3 className="text-xl font-black text-slate-900">Glacons Services</h3>
+              <h3 className="text-xl font-black text-slate-900">Services</h3>
               <p className="text-xs text-slate-600 leading-relaxed">
                 Doorstep professional services including AC installation, repair, appliance diagnostics, plumbing, and electrical works executed by verified and background-checked technicians.
               </p>

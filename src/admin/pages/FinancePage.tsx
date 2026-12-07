@@ -97,7 +97,7 @@ export const FinancePage: React.FC = () => {
     },
     glacons: {
       channelKey: 'glacons',
-      label: 'Glacons Doorstep Services',
+      label: 'Doorstep Services',
       badge: '🛠️',
       customerPaid: 0,
       vendorPayout: 0,
@@ -223,7 +223,7 @@ export const FinancePage: React.FC = () => {
             Financial Center & Profit Ledger
           </h1>
           <p className="text-xs text-gray-500 mt-1">
-            Real-time profit tracking across <span className="font-semibold text-gray-700">Shop India</span>, <span className="font-semibold text-gray-700">Quick Shopping</span>, and <span className="font-semibold text-gray-700">Glacons Services</span> (excluding 3% Razorpay charges).
+            Real-time profit tracking across <span className="font-semibold text-gray-700">Shop India</span>, <span className="font-semibold text-gray-700">Quick Shopping</span>, and <span className="font-semibold text-gray-700">Services</span> (excluding 3% Razorpay charges).
           </p>
         </div>
 
@@ -523,7 +523,7 @@ export const FinancePage: React.FC = () => {
               </div>
             </div>
 
-            {/* CARD 3: Glacons (Doorstep Services & Repairs) */}
+            {/* CARD 3: Services (Doorstep Services & Repairs) */}
             <div
               onClick={() => setSelectedChannelFilter('glacons')}
               className={`p-5 rounded-2xl border transition-all cursor-pointer bg-white ${
@@ -536,7 +536,7 @@ export const FinancePage: React.FC = () => {
                 <div className="flex items-center gap-2">
                   <span className="text-xl">🛠️</span>
                   <div>
-                    <h3 className="text-sm font-bold text-gray-900">Glacons Services</h3>
+                    <h3 className="text-sm font-bold text-gray-900">Services</h3>
                     <p className="text-[10px] text-gray-400">Home & Appliance Services</p>
                   </div>
                 </div>
@@ -574,7 +574,7 @@ export const FinancePage: React.FC = () => {
 
               <div className="mt-3.5 pt-2 text-right">
                 <span className="text-[11px] font-bold text-emerald-600 hover:text-emerald-700 inline-flex items-center gap-0.5">
-                  View Glacons Bookings <ChevronRight className="w-3 h-3" />
+                  View Service Bookings <ChevronRight className="w-3 h-3" />
                 </span>
               </div>
             </div>
@@ -599,7 +599,7 @@ export const FinancePage: React.FC = () => {
                   { id: 'all', label: 'All Channels', badge: '🌐', count: orders.length },
                   { id: 'shop_india', label: 'Shop India', badge: '🛍️', count: channels.shop_india.ordersCount },
                   { id: 'quick_shopping', label: 'Quick Shopping', badge: '⚡', count: channels.quick_shopping.ordersCount },
-                  { id: 'glacons', label: 'Glacons Services', badge: '🛠️', count: channels.glacons.ordersCount },
+                  { id: 'glacons', label: 'Services', badge: '🛠️', count: channels.glacons.ordersCount },
                 ].map((tab) => (
                   <button
                     key={tab.id}

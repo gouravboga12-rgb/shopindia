@@ -10,6 +10,7 @@ import {
 import { TimeSlotWheelPickerModal, type SlotConfirmationData } from '../common/TimeSlotWheelPickerModal';
 import { requireCustomerAuth } from '../../lib/customerAuth';
 import type { Product } from '../../data/types';
+import { HeroSkeleton, CategoryStripSkeleton, ProductGridSkeleton, ScrollReveal } from '../common/Skeleton';
 
 type ServiceSubVertical = 'home' | 'vehicle';
 
@@ -36,7 +37,7 @@ const VEHICLE_CATEGORIES = [
 
 export const VerticalServicesMobile: React.FC = () => {
   const { addToCart, navigateTo, userCoords, addNotification, location } = useApp();
-  const { products } = useProducts();
+  const { products, loading: productsLoading } = useProducts();
   const { categories: apiCategories } = useCategories();
 
   const [activeSubVertical, setActiveSubVertical] = useState<ServiceSubVertical>('home');
@@ -180,6 +181,16 @@ export const VerticalServicesMobile: React.FC = () => {
     customerToggleWishlist(productId);
   };
 
+  if (productsLoading && products.length === 0) {
+    return (
+      <div className="w-full flex flex-col gap-4 py-4 px-3 bg-[#FAF9F6] min-h-screen pb-32">
+        <CategoryStripSkeleton count={4} />
+        <HeroSkeleton heightClass="h-[150px]" />
+        <ProductGridSkeleton count={4} colsClass="grid-cols-2 gap-3" />
+      </div>
+    );
+  }
+
   return (
     <div className="w-full flex flex-col gap-3 py-3 px-3 bg-[#FAF9F6] min-h-screen text-slate-800 font-sans pb-32">
       {/* 1. Mobile Sub-Vertical Switcher */}
@@ -242,11 +253,14 @@ export const VerticalServicesMobile: React.FC = () => {
             : 0;
 
           return (
-            <div
+            <ScrollReveal
               key={service.id}
-              onClick={() => navigateTo('detail', service.id)}
               className="bg-white p-3.5 rounded-2xl border border-slate-200 shadow-sm flex flex-col gap-2.5 relative"
             >
+              <div
+                onClick={() => navigateTo('detail', service.id)}
+                className="flex flex-col gap-2.5 relative cursor-pointer"
+              >
               {discount > 0 && (
                 <span className="absolute top-2 left-2 bg-emerald-600 text-white text-[9px] font-black px-1.5 py-0.5 rounded shadow-sm z-10">
                   {discount}% OFF
@@ -334,7 +348,8 @@ export const VerticalServicesMobile: React.FC = () => {
                   </div>
                 </div>
               </div>
-            </div>
+              </div>
+            </ScrollReveal>
           );
         })}
       </div>

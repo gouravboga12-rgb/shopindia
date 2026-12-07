@@ -83,14 +83,14 @@ export const RefundPolicyPage: React.FC = () => {
             </div>
           </div>
 
-          {/* Vertical 3: Glacons Services */}
+          {/* Vertical 3: Services */}
           <div className="bg-white rounded-3xl p-6 sm:p-8 border border-slate-200 shadow-xs space-y-4">
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center font-bold">
                 <ShieldCheck className="w-5 h-5" />
               </div>
               <div>
-                <span className="text-xs font-bold text-indigo-600 uppercase tracking-wider">Glacons Services</span>
+                <span className="text-xs font-bold text-indigo-600 uppercase tracking-wider">Services</span>
                 <h3 className="text-lg font-black text-slate-900">Doorstep Repairs & Service Visits</h3>
               </div>
             </div>

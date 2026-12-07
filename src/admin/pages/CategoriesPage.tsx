@@ -92,21 +92,21 @@ const VERTICAL_METADATA: Record<string, {
   services_home: {
     label: 'Home Services',
     channel: 'services',
-    channelName: 'Glacons: Home Repairs',
+    channelName: 'Services: Home Repairs',
     badgeBg: 'bg-amber-50',
     badgeText: 'text-amber-800',
     badgeBorder: 'border-amber-200',
-    usedFor: 'Glacons Services (Technician visits: AC cleaning, Electrician, Plumbing, Appliance fixes)',
+    usedFor: 'Services (Technician visits: AC cleaning, Electrician, Plumbing, Appliance fixes)',
     icon: Home,
   },
   services_vehicle: {
     label: 'Vehicle Services',
     channel: 'services',
-    channelName: 'Glacons: Vehicle Repairs',
+    channelName: 'Services: Vehicle Repairs',
     badgeBg: 'bg-purple-50',
     badgeText: 'text-purple-700',
     badgeBorder: 'border-purple-200',
-    usedFor: 'Glacons Vehicle Care (Mechanic visits: Car wash, Bike servicing, Battery replacement)',
+    usedFor: 'Services Vehicle Care (Mechanic visits: Car wash, Bike servicing, Battery replacement)',
     icon: Car,
   },
 };
@@ -429,7 +429,7 @@ export const CategoriesPage: React.FC = () => {
         <div>
           <h1 className="text-2xl font-black text-slate-900 tracking-tight">Categories &amp; Official Brands</h1>
           <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-            Organize catalog categories by business vertical (Shop India, Quick Shopping, Glacons) and manage official brands
+            Organize catalog categories by business vertical (Shop India, Quick Shopping, Services) and manage official brands
           </p>
         </div>
 
@@ -479,7 +479,7 @@ export const CategoriesPage: React.FC = () => {
       {/* ────────────────── CATEGORIES TAB ────────────────── */}
       {activeTab === 'categories' && (
         <div className="space-y-4">
-          {/* Explanation Banner to clear confusion between Shop India, Quick Shopping, and Glacons */}
+          {/* Explanation Banner to clear confusion between Shop India, Quick Shopping, and Services */}
           <div className="bg-gradient-to-r from-blue-50/80 via-emerald-50/50 to-amber-50/50 border border-slate-200/80 rounded-2xl p-4 flex flex-col md:flex-row items-start md:items-center justify-between gap-3 text-xs">
             <div className="flex items-start gap-2.5">
               <div className="p-1.5 bg-indigo-600 text-white rounded-lg shrink-0 mt-0.5">
@@ -498,7 +498,7 @@ export const CategoriesPage: React.FC = () => {
                   </div>
                   <div className="flex items-center gap-1.5">
                     <span className="w-2 h-2 rounded-full bg-amber-600 shrink-0"></span>
-                    <span><strong>Glacons:</strong> At-home technician repairs & maintenance</span>
+                    <span><strong>Services:</strong> At-home technician repairs & maintenance</span>
                   </div>
                 </div>
               </div>
@@ -601,7 +601,7 @@ export const CategoriesPage: React.FC = () => {
               }`}
             >
               <Wrench className="w-3.5 h-3.5" />
-              <span>Glacons Services ({servicesCount})</span>
+              <span>Services ({servicesCount})</span>
             </button>
           </div>
 
@@ -950,11 +950,11 @@ export const CategoriesPage: React.FC = () => {
                   </div>
                 </div>
 
-                {/* 3. Glacons Services */}
+                {/* 3. Services */}
                 <div className="p-3 bg-amber-50/40 rounded-2xl border border-amber-200/80 space-y-2">
                   <span className="text-xs font-bold text-amber-900 flex items-center gap-1.5">
                     <Wrench className="w-3.5 h-3.5 text-amber-600" />
-                    <span>🔧 Glacons (On-Demand Repair & Maintenance Services)</span>
+                    <span>🔧 Services (On-Demand Repair & Maintenance Services)</span>
                   </span>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     {[

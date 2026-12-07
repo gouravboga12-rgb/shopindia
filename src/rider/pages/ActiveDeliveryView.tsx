@@ -422,7 +422,7 @@ export const ActiveDeliveryView: React.FC = () => {
             <div className="flex flex-wrap items-center gap-2">
               <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse" />
               <span className="text-xs font-mono font-bold uppercase tracking-wider text-emerald-700">
-                {isService ? 'Active Glacons Service Appointment' : 'Active Quick-Commerce Delivery'}
+                {isService ? 'Active Service Appointment' : 'Active Quick-Commerce Delivery'}
               </span>
               <span className="px-2 py-0.5 bg-orange-100 text-orange-900 border border-orange-300 font-black rounded-lg text-xs font-mono shadow-2xs">
                 Token: #{(activeDelivery.order?.orderNumber || activeDelivery.orderId || '').replace(/^OD-/, '').slice(-4) || '9786'}
@@ -870,7 +870,7 @@ export const ActiveDeliveryView: React.FC = () => {
                       Work in Progress
                     </span>
                     <h4 className="text-sm font-extrabold text-white">
-                      {activeDelivery.order?.items?.[0]?.name || activeDelivery.pickupName || 'Glacons AC Service'}
+                      {activeDelivery.order?.items?.[0]?.name || activeDelivery.pickupName || 'Services AC Service'}
                     </h4>
                   </div>
                 </div>

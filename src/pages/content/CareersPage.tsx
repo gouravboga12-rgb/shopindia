@@ -85,7 +85,7 @@ export const CareersPage: React.FC = () => {
             </div>
           </div>
 
-          {/* Card 2: Glacons Service Technician */}
+          {/* Card 2: Service Technician */}
           <div className="bg-white rounded-3xl p-8 border border-slate-200 shadow-sm hover:shadow-md transition-shadow flex flex-col justify-between">
             <div className="space-y-6">
               <div className="w-14 h-14 rounded-2xl bg-indigo-500/10 text-indigo-600 flex items-center justify-center">
@@ -93,7 +93,7 @@ export const CareersPage: React.FC = () => {
               </div>
 
               <div>
-                <span className="text-xs font-bold text-indigo-600 uppercase tracking-wider">Glacons Services</span>
+                <span className="text-xs font-bold text-indigo-600 uppercase tracking-wider">Services</span>
                 <h2 className="text-2xl font-black text-slate-900 mt-1">Service Technician</h2>
                 <p className="text-sm text-slate-600 mt-2 leading-relaxed">
                   Provide professional doorstep AC service, appliance repair, plumbing, or electrical installation with zero lead-acquisition fees.

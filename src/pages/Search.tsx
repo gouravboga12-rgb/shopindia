@@ -6,6 +6,7 @@ import { useIsMobile } from '../hooks/useMediaQuery';
 import { Search, Star, Filter, ArrowUpDown, Heart, ShoppingCart, Zap } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { requireCustomerAuth } from '../lib/customerAuth';
+import { ProductGridSkeleton } from '../components/common/Skeleton';
 
 export const SearchPage: React.FC = () => {
   const { currentVertical, searchQuery, setSearchQuery, navigateTo, addToCart } = useApp();
@@ -341,9 +342,7 @@ export const SearchPage: React.FC = () => {
           </div>
 
           {loading ? (
-            <div className="w-full py-16 flex justify-center items-center">
-              <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-brand-blue"></div>
-            </div>
+            <ProductGridSkeleton count={8} colsClass="grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-5" />
           ) : searchedProducts.length === 0 ? (
             <div className="w-full py-16 bg-white border border-brand-border rounded-card flex flex-col items-center justify-center text-center p-6 shadow-premium">
               <span className="text-4xl mb-4">🔍</span>
@@ -447,9 +446,7 @@ export const SearchPage: React.FC = () => {
         </div>
 
         {loading ? (
-          <div className="w-full py-16 flex justify-center items-center">
-            <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-brand-blue"></div>
-          </div>
+          <ProductGridSkeleton count={6} colsClass="grid-cols-2 gap-3 mt-2" />
         ) : searchedProducts.length === 0 ? (
           <div className="w-full py-16 bg-white border border-brand-border rounded-[20px] flex flex-col items-center justify-center text-center p-6 shadow-soft mt-2">
             <span className="text-3xl mb-4">🔍</span>

@@ -343,7 +343,7 @@ export const FleetPayoutsPage: React.FC<FleetPayoutsPageProps> = ({ onOpenStatem
           className={`flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap cursor-pointer ${roleFilter === 'service' ? 'bg-white text-purple-700 shadow-xs' : 'text-slate-600 hover:text-slate-900'}`}
         >
           <Wrench className="w-3.5 h-3.5" />
-          <span>Service Technicians (Glacons)</span>
+          <span>Service Technicians (Services)</span>
         </button>
         <button
           onClick={() => setRoleFilter('both')}

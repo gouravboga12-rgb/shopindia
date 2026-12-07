@@ -4,6 +4,7 @@ const jwt = require('jsonwebtoken');
 const nodemailer = require('nodemailer');
 const multer = require('multer');
 const prisma = require('../../lib/prisma');
+const loginRateLimiter = require('../../middleware/loginRateLimiter');
 const { verifyToken } = require('../../middleware/auth');
 const { uploadToS3 } = require('../../lib/s3');
 
@@ -226,7 +227,7 @@ router.post('/register', async (req, res) => {
  * POST /api/rider/auth/login
  * Rider authentication
  */
-router.post('/login', async (req, res) => {
+router.post('/login', loginRateLimiter, async (req, res) => {
   try {
     const { email, password } = req.body;
     if (!email || !password) {

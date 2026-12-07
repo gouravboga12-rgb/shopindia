@@ -219,7 +219,7 @@ export const VendorLogin: React.FC<{ initialRegister?: boolean }> = ({ initialRe
                   >
                     <option value="grocery">Grocery & Essentials (Quick Store)</option>
                     <option value="electronics">Electronics & Retail (ShopIndia)</option>
-                    <option value="eyewear">Eyewear & Optical (Glacons Store)</option>
+                    <option value="eyewear">Eyewear & Optical (Services Store)</option>
                     <option value="food">Restaurant & Food Express</option>
                     <option value="pharmacy">Pharmacy & Wellness</option>
                     <option value="services">Home & Technician Services</option>

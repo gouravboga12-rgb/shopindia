@@ -13,6 +13,7 @@ import { motion } from 'framer-motion';
 import { TimeSlotWheelPickerModal, type SlotConfirmationData } from '../common/TimeSlotWheelPickerModal';
 import { requireCustomerAuth } from '../../lib/customerAuth';
 import type { Product } from '../../data/types';
+import { HeroSkeleton, CategoryStripSkeleton, ProductGridSkeleton, ScrollReveal } from '../common/Skeleton';
 
 type ServiceSubVertical = 'home' | 'vehicle';
 
@@ -40,7 +41,7 @@ const VEHICLE_CATEGORIES = [
 
 export const VerticalServices: React.FC = () => {
   const { addToCart, navigateTo, userCoords, addNotification, location } = useApp();
-  const { products } = useProducts();
+  const { products, loading: productsLoading } = useProducts();
   const { categories: apiCategories } = useCategories();
 
   const [activeSubVertical, setActiveSubVertical] = useState<ServiceSubVertical>('home');
@@ -187,9 +188,19 @@ export const VerticalServices: React.FC = () => {
     customerToggleWishlist(productId);
   };
 
+  if (productsLoading && products.length === 0) {
+    return (
+      <div className="max-w-[1440px] mx-auto w-full px-8 py-8 flex flex-col gap-6">
+        <CategoryStripSkeleton count={5} />
+        <HeroSkeleton heightClass="h-[220px]" />
+        <ProductGridSkeleton count={6} colsClass="grid-cols-3 gap-5" />
+      </div>
+    );
+  }
+
   return (
     <div className="w-full flex flex-col min-h-screen bg-[#FAF9F6] text-slate-800 py-6 px-8 select-none font-sans">
-      <div className="max-w-[1440px] mx-auto w-full space-y-6">
+      <ScrollReveal className="max-w-[1440px] mx-auto w-full space-y-6">
         {/* 1. Sub-Vertical Segmented Switcher */}
         <div className="bg-white/90 backdrop-blur-md p-2 rounded-3xl border border-slate-200 shadow-sm flex flex-col md:flex-row items-center justify-between gap-3">
           <div className="flex items-center gap-2 w-full md:w-auto">
@@ -426,7 +437,7 @@ export const VerticalServices: React.FC = () => {
             )}
           </main>
         </div>
-      </div>
+      </ScrollReveal>
 
       {/* 4. Slot Booking Dialog (Wheel/Roller Picker matching reference) */}
       <TimeSlotWheelPickerModal

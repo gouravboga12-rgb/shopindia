@@ -179,7 +179,7 @@ export const CheckoutDrawer: React.FC<CheckoutDrawerProps> = ({ isOpen, onClose,
     setIsSubmitting(true);
     const selectedAddrObj = addresses.find(a => a.id === selectedAddress);
 
-    // Preserve Glacons service booking details (Instant vs Scheduled, arrival window, notes)
+    // Preserve Services service booking details (Instant vs Scheduled, arrival window, notes)
     const serviceCartItem = cart.find(
       item => item.product.deliveryTime || item.product.specs?.['Scheduled Slot'] || item.product.vertical === 'services'
     );
@@ -366,7 +366,7 @@ export const CheckoutDrawer: React.FC<CheckoutDrawerProps> = ({ isOpen, onClose,
                     <div className="flex items-center justify-between">
                       <span className="text-[11px] font-black uppercase tracking-wider text-teal-800 flex items-center gap-1.5">
                         <Wrench size={12} className="text-teal-600" />
-                        <span>Glacons Service Timing</span>
+                        <span>Service Timing</span>
                       </span>
                       <span className="px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wide bg-teal-600 text-white">
                         {isInstant ? '⚡ Instant' : '📅 Scheduled'}

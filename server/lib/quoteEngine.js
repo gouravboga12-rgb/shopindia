@@ -5,7 +5,7 @@
  * and Live Delivery/Shipping Charge across all three isolated verticals:
  *   - Shop India ('traditional'): Smart Nearby Vendor Routing + Live Shiprocket Rate per store
  *   - Quick Shopping ('quick_commerce'): Unchanged hyperlocal distance rider pricing
- *   - Glacons Services ('hvac_service'): Unchanged catalog service pricing
+ *   - Services ('hvac_service'): Unchanged catalog service pricing
  */
 
 const prisma = require('./prisma');
@@ -306,7 +306,7 @@ async function buildAuthoritativeQuote({
 
     for (const group of otherGroups.values()) {
       let gDistKm = 3.5;
-      let vendorName = group.channel === 'hvac_service' ? 'Glacons Certified Partner' : 'Local Quick Store';
+      let vendorName = group.channel === 'hvac_service' ? 'Certified Service Partner' : 'Local Quick Store';
       if (group.vendorId) {
         const v = await prisma.vendor.findUnique({
           where: { id: group.vendorId },

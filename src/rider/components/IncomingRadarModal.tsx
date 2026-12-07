@@ -194,7 +194,7 @@ export const IncomingRadarModal: React.FC<IncomingRadarModalProps> = ({ onNaviga
           />
         </div>
 
-        {/* Glacons Service Mode Header (Instant Match vs. Advance Scheduled) */}
+        {/* Service Mode Header (Instant Match vs. Advance Scheduled) */}
         {isServiceJob && (
           isInstantMatch ? (
             <div className="bg-gradient-to-r from-orange-600 via-amber-600 to-orange-700 text-white px-4 py-2.5 flex items-center justify-between border-b border-orange-400/40 shrink-0">
@@ -264,7 +264,7 @@ export const IncomingRadarModal: React.FC<IncomingRadarModalProps> = ({ onNaviga
               {isServiceJob ? (
                 <>
                   <Wrench className="w-3.5 h-3.5" />
-                  {isUrgentReplacement ? 'Urgent Replacement Technician Needed' : 'Glacons Service Opportunity'}
+                  {isUrgentReplacement ? 'Urgent Replacement Technician Needed' : 'Service Opportunity'}
                 </>
               ) : (
                 <>
@@ -330,7 +330,7 @@ export const IncomingRadarModal: React.FC<IncomingRadarModalProps> = ({ onNaviga
             </div>
           </div>
 
-          {/* Service Details Card (For HVAC / Glacons Services) */}
+          {/* Service Details Card (For HVAC / Services) */}
           {isServiceJob ? (
             <div className="bg-teal-50/70 border border-teal-200 rounded-2xl p-4 space-y-3">
               <div className="flex items-center justify-between">
@@ -602,7 +602,7 @@ export const IncomingRadarModal: React.FC<IncomingRadarModalProps> = ({ onNaviga
               <div className="flex items-center justify-between border-b pb-3">
                 <div className="flex items-center gap-2">
                   <Wrench className="w-4 h-4 text-teal-600" />
-                  <h3 className="font-extrabold text-sm text-slate-900">Glacons Service Job Details</h3>
+                  <h3 className="font-extrabold text-sm text-slate-900">Service Job Details</h3>
                 </div>
                 <button
                   onClick={() => setShowDetailsModal(false)}

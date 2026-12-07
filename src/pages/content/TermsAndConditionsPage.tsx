@@ -28,7 +28,7 @@ export const TermsAndConditionsPage: React.FC = () => {
               Agreement to Terms
             </h2>
             <p>
-              These Terms and Conditions constitute a legally binding agreement between you ("Customer", "User", or "You") and <strong>ShopIndia Internet Private Limited</strong> ("Shop India", "We", "Us", or "Our"). By accessing our website, mobile application, or any associated platform services (Shop India E-Commerce, Quick Shopping, and Glacons Services), you acknowledge that you have read, understood, and agree to be bound by all of these terms.
+              These Terms and Conditions constitute a legally binding agreement between you ("Customer", "User", or "You") and <strong>ShopIndia Internet Private Limited</strong> ("Shop India", "We", "Us", or "Our"). By accessing our website, mobile application, or any associated platform services (Shop India E-Commerce, Quick Shopping, and Services), you acknowledge that you have read, understood, and agree to be bound by all of these terms.
             </p>
           </section>
 
@@ -63,7 +63,7 @@ export const TermsAndConditionsPage: React.FC = () => {
             <ul className="list-disc list-inside space-y-1.5 pl-2 text-slate-600">
               <li><strong>Shop India (E-Commerce):</strong> Dispatched nationwide via licensed third-party courier aggregators (Shiprocket). Estimated delivery is typically 3–7 business days depending on destination pincode.</li>
               <li><strong>Quick Shopping:</strong> Delivered by local fleet partners within an estimated 10 to 20 minutes from store dispatch, subject to traffic, weather, and distance constraints.</li>
-              <li><strong>Glacons Services:</strong> Doorstep technician visit executed at your scheduled appointment time slot by verified technicians.</li>
+              <li><strong>Services:</strong> Doorstep technician visit executed at your scheduled appointment time slot by verified technicians.</li>
             </ul>
           </section>
 

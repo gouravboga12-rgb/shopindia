@@ -13,7 +13,7 @@ import { useSocketEvent } from '../../lib/socket';
 const INITIAL_FAQS = [
   { q: 'When will my Shop India order be delivered?', a: 'Standard Shop India orders are dispatched via our verified logistics partners and delivered within 2 to 5 business working days depending on your pin code. Live tracking is available in My Orders.' },
   { q: 'How fast is Quick Shopping delivery?', a: 'Quick Shopping grocery and food orders are delivered within 10 to 20 minutes from our nearest local dark stores and vendor hubs by dedicated express riders.' },
-  { q: 'Is there a warranty or guarantee on Glacons repairs?', a: 'Yes! All services booked on ShopIndia include a 30-Day Guarantee with free technician revisit for complete peace of mind.' },
+  { q: 'Is there a warranty or guarantee on Services repairs?', a: 'Yes! All services booked on ShopIndia include a 30-Day Guarantee with free technician revisit for complete peace of mind.' },
   { q: 'How long does a refund take to reflect in my account?', a: 'Once approved, refunds are credited back to your original payment method (UPI / Cards / Netbanking) within 2 to 4 business working days.' },
   { q: 'How do I escalate an issue to Shop India superiors?', a: 'Submit your complaint using the "Raise a Support Ticket" form on the left. Higher-level support executives and desk supervisors review all escalated tickets and resolve them within 2 to 4 business working days.' }
 ];
@@ -22,7 +22,7 @@ const INITIAL_CHAT = [
   { 
     from: 'agent', 
     senderLabel: 'ShopIndia Assistant',
-    text: 'Hi! 👋 Welcome to ShopIndia Support Chat.\n\nYou can select any common question below regarding Shop India (2–5 day delivery), Quick Shopping (10–20 min delivery), Glacons Services (30-day guarantee), or Refunds (2–4 business days), or raise an official support ticket directly on the left.' 
+    text: 'Hi! 👋 Welcome to ShopIndia Support Chat.\n\nYou can select any common question below regarding Shop India (2–5 day delivery), Quick Shopping (10–20 min delivery), Services (30-day guarantee), or Refunds (2–4 business days), or raise an official support ticket directly on the left.' 
   },
 ];
 
@@ -65,7 +65,7 @@ export const SupportCenterPage: React.FC = () => {
     'All',
     'Shop India',
     'Quick Shopping',
-    'Glacons Services',
+    'Services',
     'Refunds & Payments',
     'Superiors & Tickets'
   ]);
@@ -764,7 +764,7 @@ export const SupportCenterPage: React.FC = () => {
                   )}
                 </div>
                 <p className="text-[10.5px] text-white/70">
-                  {isAgentConnected ? `Connected with ${connectedAgentName || 'Specialist'}` : 'Instant answers for Shop India, Quick & Glacons Services'}
+                  {isAgentConnected ? `Connected with ${connectedAgentName || 'Specialist'}` : 'Instant answers for Shop India, Quick & Services'}
                 </p>
               </div>
             </div>
@@ -872,7 +872,7 @@ export const SupportCenterPage: React.FC = () => {
             {(faqsList.length > 0 ? faqsList : [
               { question: 'When will my Shop India order be delivered?', answer: 'Standard Shop India orders are dispatched via our verified logistics partners and delivered within 2 to 5 business working days depending on your pin code.', category: 'Shop India' },
               { question: 'How fast is Quick Shopping delivery?', answer: 'Quick Shopping grocery and food orders are delivered within 10 to 20 minutes from our nearest local dark stores and vendor hubs by dedicated express delivery partners.', category: 'Quick Shopping' },
-              { question: 'Is there a warranty or guarantee on Glacons repairs?', answer: 'Yes! All appliance and home services booked through ShopIndia include a complete 30-Day Guarantee. If you experience any issues with the serviced appliance within 30 days, we provide a 100% free technician revisit.', category: 'Glacons Services' },
+              { question: 'Is there a warranty or guarantee on Services repairs?', answer: 'Yes! All appliance and home services booked through ShopIndia include a complete 30-Day Guarantee. If you experience any issues with the serviced appliance within 30 days, we provide a 100% free technician revisit.', category: 'Services' },
               { question: 'How long does a refund take to reach my bank account?', answer: 'Once approved, refunds are credited back to your original payment method (UPI / Cards / Netbanking) within 2 to 4 business working days. UPI and wallet refunds typically reflect within 2 to 4 hours.', category: 'Refunds & Payments', canRaiseTicket: true },
               { question: 'How do I escalate an issue to Shop India superiors?', answer: 'To ensure formal management tracking and priority review, please submit your complaint using the "Raise a Support Ticket" form on the left. Higher-level support executives and desk supervisors review all escalated tickets and resolve them within 2 to 4 business working days.', category: 'Superiors & Tickets', canRaiseTicket: true }
             ])

@@ -127,6 +127,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (p === '/refund-policy' || p === '/refunds' || p === '/cancellation-and-returns') return { path: 'refund-policy' as PathType, vertical: 'shop' as VerticalType };
     if (p === '/terms' || p === '/terms-and-conditions' || p === '/terms-of-use') return { path: 'terms' as PathType, vertical: 'shop' as VerticalType };
     if (p === '/privacy' || p === '/privacy-policy') return { path: 'privacy' as PathType, vertical: 'shop' as VerticalType };
+    if (p === '/support' || p === '/contact' || p === '/help' || p === '/customer-support') return { path: 'support' as PathType, vertical: 'shop' as VerticalType };
     if (p === '/quick') return { path: 'home' as PathType, vertical: 'quick' as VerticalType };
     if (p === '/services' || p === '/glacons') return { path: 'home' as PathType, vertical: 'services' as VerticalType };
     return { path: 'home' as PathType, vertical: 'shop' as VerticalType };
@@ -187,8 +188,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return () => window.removeEventListener('shopindia:location_updated', handleLocationSync);
   }, []);
 
-  // Cart
-  const [cart, setCart] = useState<OrderItem[]>([]);
+  // Cart (persisted in localStorage so items remain across refreshes until removed or ordered)
+  const [cart, setCart] = useState<OrderItem[]>(() => {
+    try {
+      const saved = localStorage.getItem('shopindia_cart');
+      const parsed = saved ? JSON.parse(saved) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem('shopindia_cart', JSON.stringify(cart));
+    } catch (e) {
+      console.error('Failed to save cart to localStorage', e);
+    }
+  }, [cart]);
   const [lastAddedProduct, setLastAddedProduct] = useState<{ product: Product; timestamp: number } | null>(null);
 
   const clearLastAddedProduct = useCallback(() => {
@@ -293,7 +309,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           api.get<any>('/api/customer/notifications').catch(() => null)
         ]);
 
-        if (cartRes.status === 'fulfilled' && cartRes.value?.items) setCart(cartRes.value.items);
+        if (cartRes.status === 'fulfilled' && Array.isArray(cartRes.value?.items) && cartRes.value.items.length > 0) {
+          setCart(prev => {
+            if (prev.length === 0) return cartRes.value!.items;
+            const merged = [...prev];
+            for (const sItem of cartRes.value!.items) {
+              if (!merged.some(m => m.product?.id === sItem.product?.id)) {
+                merged.push(sItem);
+              }
+            }
+            return merged;
+          });
+        }
         if (ordersRes.status === 'fulfilled' && ordersRes.value?.orders) setOrders(ordersRes.value.orders);
         if (notifsRes.status === 'fulfilled' && notifsRes.value?.notifications && Array.isArray(notifsRes.value.notifications) && notifsRes.value.notifications.length > 0) {
           setNotifications(prev => {

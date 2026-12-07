@@ -560,7 +560,7 @@ router.patch(['/:id/stage', '/orders/:id/stage'], async (req, res) => {
     if (!existing) return res.status(404).json({ error: 'Active delivery not found.' });
 
     // Strict Handover Gate: ONLY for Quick Instant Shopping (quick_commerce)
-    // Services, Glacons, and Pan-India e-commerce do not have a store handover step
+    // Services, Services, and Pan-India e-commerce do not have a store handover step
     const isQuickCommerce = existing.order?.type === 'quick_commerce';
     if (stage === 'picked_up' && isQuickCommerce) {
       if (!existing.vendorHandoverAt && existing.status !== 'picked_up') {
@@ -960,7 +960,7 @@ router.post(['/:id/complete', '/orders/:id/complete'], async (req, res) => {
       });
 
       // Credit Vendor Wallet (Vendor Net Model: Vendor receives 100% of product price)
-      // Service jobs (Glacons technicians) are credited to the technician partner, NEVER to a retail vendor
+      // Service jobs (Services technicians) are credited to the technician partner, NEVER to a retail vendor
       const isServiceJob = delivery.orderType === 'hvac_service' || delivery.order?.type === 'hvac_service';
       if (delivery.order?.vendorId && !isServiceJob) {
         const orderForVendor = await tx.order.findUnique({

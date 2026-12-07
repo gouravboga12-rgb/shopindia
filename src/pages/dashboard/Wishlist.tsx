@@ -95,7 +95,7 @@ export const WishlistPage: React.FC = () => {
                 : 'bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
             }`}
           >
-            <span>🛠️ Glacons ({servicesCount})</span>
+            <span>🛠️ Services ({servicesCount})</span>
           </button>
         </div>
       )}
@@ -104,7 +104,7 @@ export const WishlistPage: React.FC = () => {
         <EmptyState 
           icon={<Heart className="w-6 h-6" />} 
           title="Your wishlist is empty" 
-          message="Tap the heart on any product across ShopIndia, Quick Shopping, or Glacons to save it here for later." 
+          message="Tap the heart on any product across ShopIndia, Quick Shopping, or Services to save it here for later." 
         />
       ) : displayedItems.length === 0 ? (
         <div className="bg-white border border-brand-border rounded-card p-8 text-center space-y-2">
@@ -147,7 +147,7 @@ export const WishlistPage: React.FC = () => {
                     <span className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider ${
                       vert === 'quick' ? 'bg-amber-500 text-white' : vert === 'services' ? 'bg-emerald-600 text-white' : 'bg-blue-600 text-white'
                     }`}>
-                      {vert === 'quick' ? '⚡ Quick' : vert === 'services' ? '🛠️ Glacons' : '🛍️ ShopIndia'}
+                      {vert === 'quick' ? '⚡ Quick' : vert === 'services' ? '🛠️ Services' : '🛍️ ShopIndia'}
                     </span>
                   </div>
                 </div>

@@ -3,7 +3,7 @@ import { useApp } from '../../context/AppContext';
 import { CreditCard, Smartphone, Wallet, ShieldCheck, ExternalLink } from 'lucide-react';
 
 export const DesktopFooter: React.FC = () => {
-  const { currentVertical, navigateTo } = useApp();
+  const { currentVertical } = useApp();
 
   const isServices = currentVertical === 'services';
 
@@ -18,32 +18,40 @@ export const DesktopFooter: React.FC = () => {
         {/* Column 1: About */}
         <div className="flex flex-col gap-2.5">
           <span className="font-bold text-gray-400 uppercase tracking-wider mb-1 text-[11px]">About</span>
-          <button
-            onClick={() => navigateTo('about')}
+          <a
+            href="/about"
+            target="_blank"
+            rel="noopener noreferrer"
             className="text-left hover:underline text-gray-200 transition-colors"
           >
             About Us
-          </button>
-          <button
-            onClick={() => navigateTo('support')}
+          </a>
+          <a
+            href="/support"
+            target="_blank"
+            rel="noopener noreferrer"
             className="text-left hover:underline text-gray-200 transition-colors flex items-center gap-1.5 cursor-pointer"
           >
             <span>Customer Support</span>
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
-          </button>
+          </a>
         </div>
 
         {/* Column 2: Join Our Fleet */}
         <div className="flex flex-col gap-2.5">
           <span className="font-bold text-gray-400 uppercase tracking-wider mb-1 text-[11px]">Join Our Fleet</span>
-          <button
-            onClick={() => navigateTo('careers')}
+          <a
+            href="/careers"
+            target="_blank"
+            rel="noopener noreferrer"
             className="text-left hover:underline text-gray-200 transition-colors"
           >
             Careers (Rider & Tech)
-          </button>
+          </a>
           <a
             href="/rider"
+            target="_blank"
+            rel="noopener noreferrer"
             className="hover:underline text-amber-300 font-semibold transition-colors flex items-center gap-1"
           >
             <span>Rider Portal</span>
@@ -54,14 +62,18 @@ export const DesktopFooter: React.FC = () => {
         {/* Column 3: Sell & Grow */}
         <div className="flex flex-col gap-2.5">
           <span className="font-bold text-gray-400 uppercase tracking-wider mb-1 text-[11px]">Sell & Grow</span>
-          <button
-            onClick={() => navigateTo('vendor-guide')}
+          <a
+            href="/vendor-guide"
+            target="_blank"
+            rel="noopener noreferrer"
             className="text-left hover:underline text-gray-200 transition-colors"
           >
             Register as Vendor
-          </button>
+          </a>
           <a
             href="/vendor"
+            target="_blank"
+            rel="noopener noreferrer"
             className="hover:underline text-blue-300 font-semibold transition-colors flex items-center gap-1"
           >
             <span>Vendor Login</span>
@@ -72,24 +84,30 @@ export const DesktopFooter: React.FC = () => {
         {/* Column 4: Policies */}
         <div className="flex flex-col gap-2.5">
           <span className="font-bold text-gray-400 uppercase tracking-wider mb-1 text-[11px]">Policies</span>
-          <button
-            onClick={() => navigateTo('refund-policy')}
+          <a
+            href="/refund-policy"
+            target="_blank"
+            rel="noopener noreferrer"
             className="text-left hover:underline text-gray-200 transition-colors"
           >
             Refund Policy
-          </button>
-          <button
-            onClick={() => navigateTo('terms')}
+          </a>
+          <a
+            href="/terms"
+            target="_blank"
+            rel="noopener noreferrer"
             className="text-left hover:underline text-gray-200 transition-colors"
           >
             Terms and Conditions
-          </button>
-          <button
-            onClick={() => navigateTo('privacy')}
+          </a>
+          <a
+            href="/privacy"
+            target="_blank"
+            rel="noopener noreferrer"
             className="text-left hover:underline text-gray-200 transition-colors"
           >
             Privacy Policy
-          </button>
+          </a>
         </div>
 
         {/* Column 5: Social */}

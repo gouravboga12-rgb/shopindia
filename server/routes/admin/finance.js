@@ -6,7 +6,7 @@
  * Vendor/Technician Payouts, and Net Super Admin Profit across:
  * 1) Shop India (Courier E-Commerce)
  * 2) Quick Shopping (Hyperlocal 10-20 Min Delivery)
- * 3) Glacons (Doorstep Services & Repairs)
+ * 3) Services (Doorstep Services & Repairs)
  */
 
 const express = require('express');
@@ -134,7 +134,7 @@ router.get('/overview', async (req, res) => {
       },
       glacons: {
         channelKey: 'glacons',
-        label: 'Glacons Doorstep Services',
+        label: 'Doorstep Services',
         badge: '🛠️',
         customerPaid: 0,
         vendorPayout: 0,
@@ -167,7 +167,7 @@ router.get('/overview', async (req, res) => {
         channelLabel = 'Quick Shopping';
       } else if (order.type === 'hvac' || order.type === 'hvac_service') {
         channel = 'glacons';
-        channelLabel = 'Glacons Services';
+        channelLabel = 'Services';
       }
 
       const rawTotal = Number(order.total || order.subtotal || 0);
@@ -279,7 +279,7 @@ router.get('/overview', async (req, res) => {
         refundAmount: Math.round(refundAmt * 100) / 100,
         refundReason: order.refundReason || (isRefunded ? 'Refunded through admin panel' : null),
         customerName: order.customer?.name || 'Customer',
-        partnerName: order.vendor?.businessName || (channel === 'glacons' ? 'Glacons Technician' : 'Store Partner'),
+        partnerName: order.vendor?.businessName || (channel === 'glacons' ? 'Service Technician' : 'Store Partner'),
         createdAt: order.createdAt,
       };
     });

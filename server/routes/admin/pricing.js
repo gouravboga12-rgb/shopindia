@@ -715,7 +715,7 @@ router.post('/apply-service-commission', async (req, res) => {
       create: {
         key: 'service_commission_pct',
         value: String(pct),
-        description: 'Glacons Doorstep Services Platform Commission %'
+        description: 'Doorstep Services Platform Commission %'
       }
     });
 
@@ -736,7 +736,7 @@ router.post('/apply-service-commission', async (req, res) => {
           vertical: 'services',
           commissionPct: pct,
           includeGateway: true,
-          description: 'Glacons Doorstep Services Platform Commission',
+          description: 'Doorstep Services Platform Commission',
           isActive: true
         }
       });
