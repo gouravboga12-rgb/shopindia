@@ -233,7 +233,8 @@ async function calculateItemPricing({
     ? Number(vendorPrice)
     : Number(basePrice || 0);
   const resolvedRule = rule || await resolvePricingRule({ ...context, itemPrice: effectiveItemPrice });
-  const commissionPct = parseFloat(resolvedRule.commissionPct || 10.00);
+  const parsedComm = parseFloat(resolvedRule.commissionPct);
+  const commissionPct = Number.isFinite(parsedComm) ? parsedComm : 10.00;
   const includeGateway = resolvedRule.includeGateway !== false;
 
   // Gateway fee buffer: Razorpay 2% + 18% GST = 2.36%
@@ -569,7 +570,8 @@ async function simulatePricing({
   riderPayPerKm = 5
 } = {}) {
   const vPrice = parseFloat(vendorPrice) || 0;
-  const commPct = parseFloat(commissionPct) || 10;
+  const parsedCommPct = parseFloat(commissionPct);
+  const commPct = Number.isFinite(parsedCommPct) ? parsedCommPct : 10;
   const GATEWAY_FEE_PCT = 2.36;
 
   // 1. Commission amount
