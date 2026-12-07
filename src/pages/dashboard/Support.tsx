@@ -3,7 +3,7 @@ import { PageHeader, PrimaryButton, fieldCls, selectCls, Badge } from '../../com
 import { 
   MessageSquare, Mail, Phone, ChevronDown, LifeBuoy, 
   Send, Ticket, CheckCircle2, Bot, ArrowLeft, RefreshCw,
-  Sparkles, Package, FileText, Clock
+  Sparkles, Package, FileText, Clock, X
 } from 'lucide-react';
 import { api } from '../../lib/api';
 import { useApp } from '../../context/AppContext';
@@ -43,6 +43,7 @@ export const SupportCenterPage: React.FC = () => {
   });
   const [submittingTicket, setSubmittingTicket] = useState(false);
   const [ticketSuccessMessage, setTicketSuccessMessage] = useState<string | null>(null);
+  const [isChatOpen, setIsChatOpen] = useState(true);
 
   // Tickets List & Active Thread State
   const [tickets, setTickets] = useState<any[]>([]);
@@ -138,8 +139,14 @@ export const SupportCenterPage: React.FC = () => {
     try {
       const res = await api.get<{ faqs: any[] }>('/api/support/faqs');
       if (res?.faqs && Array.isArray(res.faqs) && res.faqs.length > 0) {
-        setFaqsList(res.faqs);
-        const categories = Array.from(new Set(res.faqs.map(f => f.category).filter(Boolean)));
+        const cleanedFaqs = res.faqs.map(f => ({
+          ...f,
+          category: f.category ? String(f.category).replace(/glacons\s*services/gi, 'Services').replace(/glacons/gi, 'Services') : f.category,
+          question: f.question ? String(f.question).replace(/glacons/gi, 'Services') : f.question,
+          answer: f.answer ? String(f.answer).replace(/glacons/gi, 'Services') : f.answer,
+        }));
+        setFaqsList(cleanedFaqs);
+        const categories = Array.from(new Set(cleanedFaqs.map(f => f.category).filter(Boolean)));
         if (categories.length > 0) {
           setFaqCategories(['All', ...categories]);
         }
@@ -375,7 +382,10 @@ export const SupportCenterPage: React.FC = () => {
             label: 'Support Chat', 
             sub: 'Instant Answers & FAQs',
             color: 'bg-brand-blue/10 text-brand-blue',
-            action: () => chatInputRef.current?.focus()
+            action: () => {
+              setIsChatOpen(true);
+              setTimeout(() => chatInputRef.current?.focus(), 100);
+            }
           },
           { 
             icon: <Mail className="w-5 h-5" />, 
@@ -416,12 +426,37 @@ export const SupportCenterPage: React.FC = () => {
         ))}
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      {!isChatOpen && (
+        <div className="bg-gradient-to-r from-[#0F2C59] to-[#1E3E62] text-white rounded-2xl px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 shadow-premium">
+          <div className="flex items-center gap-3">
+            <div className="w-9 h-9 rounded-full bg-white/15 flex items-center justify-center border border-white/20">
+              <Bot className="w-5 h-5 text-white" />
+            </div>
+            <div>
+              <p className="text-xs font-extrabold font-heading">Need Instant Help? Support Chat is Minimized</p>
+              <p className="text-[10.5px] text-white/75">Reopen chat anytime for instant answers or to connect with a specialist.</p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setIsChatOpen(true);
+              setTimeout(() => chatInputRef.current?.focus(), 100);
+            }}
+            className="px-4 py-2 bg-white text-[#0F2C59] hover:bg-blue-50 rounded-xl text-xs font-extrabold shadow-sm transition-colors cursor-pointer flex items-center gap-1.5"
+          >
+            <MessageSquare size={14} />
+            <span>Reopen Support Chat</span>
+          </button>
+        </div>
+      )}
+
+      <div className={`grid grid-cols-1 ${isChatOpen ? 'lg:grid-cols-2' : 'lg:grid-cols-1'} gap-6 items-start`}>
         {/* Left Column: Raise Ticket & My Tickets */}
         <div 
           ref={ticketSectionRef}
           id="raise-ticket-section" 
-          className={`bg-white border rounded-2xl shadow-premium p-5 flex flex-col transition-all duration-500 ${
+          className={`min-w-0 w-full bg-white border rounded-2xl shadow-premium p-5 flex flex-col transition-all duration-500 ${
             highlightForm ? 'ring-4 ring-indigo-500/40 border-indigo-600 shadow-xl' : 'border-brand-border'
           }`}
         >
@@ -746,15 +781,16 @@ export const SupportCenterPage: React.FC = () => {
         </div>
 
         {/* Right Column: Support Chat & FAQ Knowledge Base */}
-        <div className="bg-white border border-brand-border rounded-2xl shadow-premium flex flex-col overflow-hidden">
+        {isChatOpen && (
+        <div className="min-w-0 w-full bg-white border border-brand-border rounded-2xl shadow-premium flex flex-col overflow-hidden">
           {/* Chat Header */}
-          <div className="bg-gradient-to-r from-[#0F2C59] to-[#1E3E62] text-white px-5 py-4 flex items-center justify-between shadow-sm">
-            <div className="flex items-center gap-3">
-              <div className="w-9 h-9 rounded-full bg-white/15 backdrop-blur-md flex items-center justify-center border border-white/20">
+          <div className="bg-gradient-to-r from-[#0F2C59] to-[#1E3E62] text-white px-5 py-4 flex items-center justify-between gap-2 shadow-sm">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-9 h-9 rounded-full bg-white/15 backdrop-blur-md flex items-center justify-center border border-white/20 shrink-0">
                 <Bot className="w-5 h-5 text-white" />
               </div>
-              <div>
-                <div className="flex items-center gap-1.5">
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5 flex-wrap">
                   <p className="text-xs font-extrabold font-heading tracking-wide">Support Chat</p>
                   <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" title="Online" />
                   {liveSessionNumber && (
@@ -763,22 +799,33 @@ export const SupportCenterPage: React.FC = () => {
                     </span>
                   )}
                 </div>
-                <p className="text-[10.5px] text-white/70">
+                <p className="text-[10.5px] text-white/70 truncate">
                   {isAgentConnected ? `Connected with ${connectedAgentName || 'Specialist'}` : 'Instant answers for Shop India, Quick & Services'}
                 </p>
               </div>
             </div>
 
-            {isAgentConnected ? (
-              <span className="text-[10px] bg-blue-500/30 text-blue-200 font-bold px-2.5 py-0.5 rounded-full border border-blue-400/40 flex items-center gap-1">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                <span>Specialist Online</span>
-              </span>
-            ) : (
-              <span className="text-[10px] bg-emerald-400/20 text-emerald-300 font-bold px-2 py-0.5 rounded-full border border-emerald-400/30">
-                Online
-              </span>
-            )}
+            <div className="flex items-center gap-2 shrink-0">
+              {isAgentConnected ? (
+                <span className="text-[10px] bg-blue-500/30 text-blue-200 font-bold px-2.5 py-0.5 rounded-full border border-blue-400/40 flex items-center gap-1">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                  <span>Specialist Online</span>
+                </span>
+              ) : (
+                <span className="text-[10px] bg-emerald-400/20 text-emerald-300 font-bold px-2 py-0.5 rounded-full border border-emerald-400/30">
+                  Online
+                </span>
+              )}
+              <button
+                type="button"
+                onClick={() => setIsChatOpen(false)}
+                className="w-7 h-7 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition-colors cursor-pointer"
+                title="Close Support Chat"
+                aria-label="Close Support Chat"
+              >
+                <X size={15} />
+              </button>
+            </div>
           </div>
 
           {/* Chat Timeline (Container-scoped scroll only) */}
@@ -808,7 +855,7 @@ export const SupportCenterPage: React.FC = () => {
                         {m.senderLabel}
                       </span>
                     )}
-                    <p className="font-semibold whitespace-pre-wrap">{m.text}</p>
+                    <p className="font-semibold whitespace-pre-wrap break-words">{m.text}</p>
                     
                     {/* One-click Action to Focus & Pre-populate Ticket Form */}
                     {showTicketButton && (
@@ -849,7 +896,7 @@ export const SupportCenterPage: React.FC = () => {
           </div>
 
           {/* FAQ Category Pills */}
-          <div className="px-3 pt-2 pb-1 bg-slate-50 border-t border-brand-border flex items-center gap-1 overflow-x-auto no-scrollbar">
+          <div className="px-3 pt-2 pb-1.5 bg-slate-50 border-t border-brand-border flex items-center gap-1.5 flex-wrap">
             <span className="text-[10px] font-extrabold uppercase text-slate-400 mr-1 shrink-0">Topics:</span>
             {faqCategories.map(cat => (
               <button
@@ -893,7 +940,7 @@ export const SupportCenterPage: React.FC = () => {
           <form id="chat-form" onSubmit={(e) => sendChat(e)} className="p-3 border-t border-brand-border flex gap-2 bg-white">
             <input 
               ref={chatInputRef}
-              className="flex-1 px-4 py-2 border border-brand-border bg-slate-50 focus:bg-white rounded-full text-xs font-semibold focus:outline-none focus:border-brand-blue transition-all" 
+              className="min-w-0 flex-1 px-4 py-2 border border-brand-border bg-slate-50 focus:bg-white rounded-full text-xs font-semibold focus:outline-none focus:border-brand-blue transition-all" 
               value={chatInput} 
               onChange={(e) => setChatInput(e.target.value)} 
               placeholder="Ask anything about orders, services, or issues..." 
@@ -901,13 +948,14 @@ export const SupportCenterPage: React.FC = () => {
             <button 
               type="submit" 
               disabled={!chatInput.trim()}
-              className="px-4 py-2 bg-brand-blue hover:bg-blue-600 disabled:bg-slate-200 text-white rounded-full text-xs font-bold transition-all shadow-xs flex items-center gap-1.5 cursor-pointer"
+              className="px-4 py-2 bg-brand-blue hover:bg-blue-600 disabled:bg-slate-200 text-white rounded-full text-xs font-bold transition-all shadow-xs flex items-center gap-1.5 cursor-pointer shrink-0"
             >
               <Send size={13} />
               <span>Send</span>
             </button>
           </form>
         </div>
+        )}
       </div>
 
       {/* Frequently Asked Questions */}
