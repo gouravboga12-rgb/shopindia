@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
-import { Alert } from 'react-native';
+import { Alert, Linking } from 'react-native';
 import * as Location from 'expo-location';
 import * as Haptics from 'expo-haptics';
 import { io, type Socket } from 'socket.io-client';
@@ -85,12 +85,29 @@ export const RiderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const perms = await requestRiderLocationPermissions();
     setLocationGranted(perms.foregroundGranted);
     setBackgroundLocationGranted(perms.backgroundGranted);
+
+    if (!perms.servicesEnabled) {
+      Alert.alert(
+        'Turn On Phone GPS',
+        'Your device Location (GPS) is turned off. Turn it on so live tracking works during deliveries.',
+        [
+          { text: 'Later', style: 'cancel' },
+          { text: 'Open Settings', onPress: () => Linking.openSettings() },
+        ]
+      );
+      return false;
+    }
+
     if (perms.foregroundGranted) {
       await syncGpsLocation();
     } else {
       Alert.alert(
-        'Location Required for Riders',
-        'Please allow Location access (including "Allow all the time" for background navigation) so customers and stores can track deliveries accurately.'
+        'Location Permission Required',
+        'Please allow Location access (choose "Allow all the time" for background Google Maps tracking).',
+        [
+          { text: 'Cancel', style: 'cancel' },
+          { text: 'Open Settings', onPress: () => Linking.openSettings() },
+        ]
       );
     }
     return perms.foregroundGranted;
@@ -284,11 +301,13 @@ export const RiderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const ensureBackgroundTrackingForNavigation = useCallback(async () => {
     const orderId = activeDelivery?.orderId || activeDelivery?.order?.id;
     if (!orderId || !activeDelivery?.id) return;
-    await requestLocationPrompt();
+    if (!locationGranted) {
+      await requestLocationPrompt();
+    }
     await startBackgroundLocationTracking([
       { orderId, deliveryId: activeDelivery.id, stage: activeDelivery.status },
     ]);
-  }, [activeDelivery, requestLocationPrompt]);
+  }, [activeDelivery, locationGranted, requestLocationPrompt]);
 
   const toggleOnline = useCallback(async () => {
     const nextVal = !isOnline;

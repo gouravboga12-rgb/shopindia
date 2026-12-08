@@ -67,11 +67,18 @@ TaskManager.defineTask(BACKGROUND_LOCATION_TASK, async ({ data, error }) => {
 export async function requestRiderLocationPermissions(): Promise<{
   foregroundGranted: boolean;
   backgroundGranted: boolean;
+  servicesEnabled: boolean;
 }> {
   try {
+    let servicesEnabled = await Location.hasServicesEnabledAsync().catch(() => true);
+    if (!servicesEnabled) {
+      await Location.enableNetworkProviderAsync().catch(() => {});
+      servicesEnabled = await Location.hasServicesEnabledAsync().catch(() => true);
+    }
+
     const fg = await Location.requestForegroundPermissionsAsync();
     if (!fg.granted) {
-      return { foregroundGranted: false, backgroundGranted: false };
+      return { foregroundGranted: false, backgroundGranted: false, servicesEnabled };
     }
     const bg = await Location.requestBackgroundPermissionsAsync().catch(() => ({
       granted: false,
@@ -79,9 +86,10 @@ export async function requestRiderLocationPermissions(): Promise<{
     return {
       foregroundGranted: true,
       backgroundGranted: Boolean(bg?.granted),
+      servicesEnabled,
     };
   } catch {
-    return { foregroundGranted: false, backgroundGranted: false };
+    return { foregroundGranted: false, backgroundGranted: false, servicesEnabled: false };
   }
 }
 
@@ -98,11 +106,6 @@ export async function startBackgroundLocationTracking(
 
     const fg = await Location.getForegroundPermissionsAsync();
     if (!fg.granted) return false;
-
-    const bg = await Location.getBackgroundPermissionsAsync().catch(() => ({
-      granted: false,
-    }));
-    if (!bg?.granted) return false;
 
     const alreadyStarted = await Location.hasStartedLocationUpdatesAsync(
       BACKGROUND_LOCATION_TASK
