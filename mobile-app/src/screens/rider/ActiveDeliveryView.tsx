@@ -15,7 +15,13 @@ import { useNotifications } from '../../context/NotificationContext';
 import { LiveTrackingMap } from '../../components/LiveTrackingMap';
 import { COLORS } from '../../constants/theme';
 
-export const ActiveDeliveryView: React.FC = () => {
+interface ActiveDeliveryViewProps {
+  onMapInteractionChange?: (interacting: boolean) => void;
+}
+
+export const ActiveDeliveryView: React.FC<ActiveDeliveryViewProps> = ({
+  onMapInteractionChange,
+}) => {
   const {
     activeDelivery,
     currentCoords,
@@ -119,7 +125,8 @@ export const ActiveDeliveryView: React.FC = () => {
         }}
         currentStage={stage}
         viewerRole="rider"
-        height={220}
+        height={250}
+        onInteractionChange={onMapInteractionChange}
         onOpenNavigation={() => openGoogleMapsNav(navLat, navLng, navAddr)}
       />
 

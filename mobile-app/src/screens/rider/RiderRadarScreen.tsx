@@ -46,6 +46,7 @@ export const RiderRadarScreen: React.FC = () => {
 
   const [refreshing, setRefreshing] = useState(false);
   const [syncingGps, setSyncingGps] = useState(false);
+  const [mapTouching, setMapTouching] = useState(false);
 
   const handleSyncGps = async () => {
     setSyncingGps(true);
@@ -102,6 +103,7 @@ export const RiderRadarScreen: React.FC = () => {
 
       <ScrollView
         contentContainerStyle={styles.body}
+        scrollEnabled={!mapTouching || !activeDelivery}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
@@ -165,7 +167,7 @@ export const RiderRadarScreen: React.FC = () => {
 
         {/* Active Delivery View OR Live Broadcast Radar */}
         {activeDelivery ? (
-          <ActiveDeliveryView />
+          <ActiveDeliveryView onMapInteractionChange={setMapTouching} />
         ) : (
           <>
             <View style={styles.radarBanner}>

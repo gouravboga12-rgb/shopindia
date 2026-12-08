@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { WebView } from 'react-native-webview';
-import { Navigation, Layers } from 'lucide-react-native';
+import { Navigation, Layers, Crosshair } from 'lucide-react-native';
 import { COLORS } from '../constants/theme';
 
 interface PointCoord {
@@ -27,6 +27,7 @@ interface LiveTrackingMapProps {
   viewerRole?: 'customer' | 'rider' | 'vendor';
   height?: number;
   onOpenNavigation?: () => void;
+  onInteractionChange?: (interacting: boolean) => void;
 }
 
 export const LiveTrackingMap: React.FC<LiveTrackingMapProps> = ({
@@ -37,9 +38,12 @@ export const LiveTrackingMap: React.FC<LiveTrackingMapProps> = ({
   viewerRole = 'customer',
   height = 240,
   onOpenNavigation,
+  onInteractionChange,
 }) => {
   const webRef = useRef<WebView | null>(null);
   const [darkMode, setDarkMode] = useState(true);
+  const interactionRef = useRef(onInteractionChange);
+  interactionRef.current = onInteractionChange;
 
   const pLat = pickup.lat && !isNaN(pickup.lat) ? pickup.lat : 17.3732;
   const pLng = pickup.lng && !isNaN(pickup.lng) ? pickup.lng : 78.5385;
@@ -67,7 +71,7 @@ export const LiveTrackingMap: React.FC<LiveTrackingMapProps> = ({
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <style>
-    html, body, #map { margin: 0; padding: 0; width: 100%; height: 100%; background: #0f172a; overflow: hidden; }
+    html, body, #map { margin: 0; padding: 0; width: 100%; height: 100%; background: #0f172a; overflow: hidden; touch-action: none; -webkit-user-select: none; user-select: none; }
     .leaflet-control-attribution { display: none !important; }
     @keyframes ping { 75%, 100% { transform: scale(1.7); opacity: 0; } }
   </style>
@@ -78,13 +82,23 @@ export const LiveTrackingMap: React.FC<LiveTrackingMapProps> = ({
     var pLat = ${pLat}, pLng = ${pLng};
     var dLat = ${dLat}, dLng = ${dLng};
     var rLat = ${rLat}, rLng = ${rLng};
+    var curRLat = rLat, curRLng = rLng;
     var curStage = ${safeStage};
     var viewerRole = ${safeRole};
     var pickupName = ${safePickupName};
     var dropName = ${safeDropName};
     var riderName = ${safeRiderName};
 
-    var map = L.map('map', { zoomControl: false, attributionControl: false }).setView([rLat, rLng], 14);
+    var map = L.map('map', {
+      zoomControl: false,
+      attributionControl: false,
+      touchZoom: true,
+      doubleClickZoom: true,
+      dragging: true,
+      bounceAtZoomLimits: true,
+      zoomSnap: 0.25,
+      zoomDelta: 0.5,
+    }).setView([rLat, rLng], 14);
     var tileDark = 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png';
     var tileLight = 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png';
     var tileLayer = L.tileLayer(tileDark, { maxZoom: 19 }).addTo(map);
@@ -158,8 +172,31 @@ export const LiveTrackingMap: React.FC<LiveTrackingMapProps> = ({
       map.fitBounds(L.latLngBounds(fitPts), { padding: [40, 40], maxZoom: 16 });
     } catch (e) {}
 
+    window.recenterMap = function() {
+      try {
+        var fitPts = viewerRole === 'customer'
+          ? [[curRLat, curRLng], [dLat, dLng]]
+          : [[curRLat, curRLng], [pLat, pLng], [dLat, dLng]];
+        map.fitBounds(L.latLngBounds(fitPts), { padding: [40, 40], maxZoom: 16, animate: true });
+      } catch (e) {}
+    };
+
+    var mapEl = document.getElementById('map');
+    function notifyTouch(active) {
+      if (window.ReactNativeWebView && window.ReactNativeWebView.postMessage) {
+        window.ReactNativeWebView.postMessage(active ? 'map_touch_start' : 'map_touch_end');
+      }
+    }
+    mapEl.addEventListener('touchstart', function() { notifyTouch(true); }, { passive: true });
+    mapEl.addEventListener('touchend', function(e) {
+      if (!e.touches || e.touches.length === 0) notifyTouch(false);
+    }, { passive: true });
+    mapEl.addEventListener('touchcancel', function() { notifyTouch(false); }, { passive: true });
+
     window.updateRider = function(lat, lng, hd, st) {
       if (!lat || !lng) return;
+      curRLat = lat;
+      curRLng = lng;
       riderMarker.setLatLng([lat, lng]);
       var el = riderMarker.getElement();
       if (el) {
@@ -185,22 +222,42 @@ export const LiveTrackingMap: React.FC<LiveTrackingMapProps> = ({
     );
   }, [rLat, rLng, heading, currentStage]);
 
+  useEffect(() => {
+    return () => {
+      interactionRef.current?.(false);
+    };
+  }, []);
+
   const toggleTheme = () => {
     const next = !darkMode;
     setDarkMode(next);
     webRef.current?.injectJavaScript(`window.setMapTheme && window.setMapTheme(${next}); true;`);
   };
 
+  const recenterMap = () => {
+    webRef.current?.injectJavaScript('window.recenterMap && window.recenterMap(); true;');
+  };
+
   return (
-    <View style={[styles.container, { height }]}>
+    <View
+      style={[styles.container, { height }]}
+      onTouchEnd={() => onInteractionChange?.(false)}
+      onTouchCancel={() => onInteractionChange?.(false)}
+    >
       <WebView
         ref={webRef}
         originWhitelist={['*']}
         source={{ html: initialHtml }}
         style={StyleSheet.absoluteFillObject}
         scrollEnabled={false}
+        nestedScrollEnabled
         javaScriptEnabled
         domStorageEnabled
+        onMessage={(ev) => {
+          const msg = ev.nativeEvent.data;
+          if (msg === 'map_touch_start') onInteractionChange?.(true);
+          else if (msg === 'map_touch_end') onInteractionChange?.(false);
+        }}
       />
 
       {/* Top HUD Bar */}
@@ -224,6 +281,15 @@ export const LiveTrackingMap: React.FC<LiveTrackingMapProps> = ({
           )}
         </View>
       </View>
+
+      {/* Bottom-right Re-center button */}
+      <TouchableOpacity
+        onPress={recenterMap}
+        accessibilityLabel="Re-center map"
+        style={styles.recenterBtn}
+      >
+        <Crosshair size={16} color={COLORS.navy} />
+      </TouchableOpacity>
     </View>
   );
 };
@@ -279,4 +345,19 @@ const styles = StyleSheet.create({
     borderRadius: 10,
   },
   navPillText: { color: COLORS.white, fontSize: 11, fontWeight: '800' },
+  recenterBtn: {
+    position: 'absolute',
+    bottom: 10,
+    right: 10,
+    backgroundColor: 'rgba(255,255,255,0.92)',
+    padding: 8,
+    borderRadius: 99,
+    borderWidth: 1,
+    borderColor: 'rgba(15,23,42,0.12)',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.2,
+    shadowRadius: 4,
+    elevation: 4,
+  },
 });

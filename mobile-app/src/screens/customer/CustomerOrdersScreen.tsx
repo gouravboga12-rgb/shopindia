@@ -49,6 +49,7 @@ export const CustomerOrdersScreen: React.FC = () => {
   const [trackData, setTrackData] = useState<any | null>(null);
   const [trackLoading, setTrackLoading] = useState(false);
   const [liveStage, setLiveStage] = useState<string>('placed');
+  const [mapTouching, setMapTouching] = useState(false);
   const [riderCoords, setRiderCoords] = useState<{
     lat: number;
     lng: number;
@@ -100,6 +101,7 @@ export const CustomerOrdersScreen: React.FC = () => {
     if (!trackingOrder?.id) {
       setTrackData(null);
       setRiderCoords(null);
+      setMapTouching(false);
       return;
     }
 
@@ -320,18 +322,26 @@ export const CustomerOrdersScreen: React.FC = () => {
         visible={Boolean(trackingOrder)}
         transparent
         animationType="slide"
-        onRequestClose={() => setTrackingOrder(null)}
+        onRequestClose={() => {
+          setMapTouching(false);
+          setTrackingOrder(null);
+        }}
       >
         <View style={styles.modalBackdrop}>
           <View style={styles.modalCard}>
             <View style={styles.modalTop}>
               <Text style={styles.modalTitle}>Live Tracking #{trackingOrder?.orderNumber}</Text>
-              <TouchableOpacity onPress={() => setTrackingOrder(null)}>
+              <TouchableOpacity
+                onPress={() => {
+                  setMapTouching(false);
+                  setTrackingOrder(null);
+                }}
+              >
                 <X size={20} color={COLORS.graphite} />
               </TouchableOpacity>
             </View>
 
-            <ScrollView showsVerticalScrollIndicator={false}>
+            <ScrollView showsVerticalScrollIndicator={false} scrollEnabled={!mapTouching}>
               {trackLoading ? (
                 <ActivityIndicator size="large" color={COLORS.navy} style={{ marginVertical: 30 }} />
               ) : canShowLiveMap ? (
@@ -347,7 +357,8 @@ export const CustomerOrdersScreen: React.FC = () => {
                   }}
                   currentStage={normalizedStage}
                   viewerRole="customer"
-                  height={230}
+                  height={270}
+                  onInteractionChange={setMapTouching}
                 />
               ) : (
                 <View style={styles.awaitCard}>
