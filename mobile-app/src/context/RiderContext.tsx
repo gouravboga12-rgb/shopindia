@@ -16,6 +16,7 @@ interface RiderContextValue {
   isOnline: boolean;
   locationGranted: boolean;
   backgroundLocationGranted: boolean;
+  currentCoords: { lat: number; lng: number; heading: number; speed: number } | null;
   activeDelivery: any | null;
   scheduledDelivery: any | null;
   broadcasts: any[];
@@ -48,6 +49,7 @@ export const RiderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [incomingBroadcast, setIncomingBroadcast] = useState<any | null>(null);
   const [declinedIds, setDeclinedIds] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
+  const [currentCoords, setCurrentCoords] = useState<{ lat: number; lng: number; heading: number; speed: number } | null>(null);
   const socketRef = useRef<Socket | null>(null);
   const lastCoordsRef = useRef<{ lat: number; lng: number; heading: number; speed: number } | null>(null);
 
@@ -61,12 +63,14 @@ export const RiderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       setLocationGranted(true);
       const pos = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High });
       const { latitude, longitude } = pos.coords;
-      lastCoordsRef.current = {
+      const coordsObj = {
         lat: latitude,
         lng: longitude,
         heading: pos.coords.heading && pos.coords.heading >= 0 ? pos.coords.heading : 0,
         speed: pos.coords.speed && pos.coords.speed > 0 ? Math.round(pos.coords.speed * 3.6) : 0,
       };
+      lastCoordsRef.current = coordsObj;
+      setCurrentCoords(coordsObj);
       await api.patch('/api/rider/profile/status', {
         currentLat: latitude,
         currentLng: longitude,
@@ -194,7 +198,9 @@ export const RiderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     let cancelled = false;
 
     const pushCoord = (lat: number, lon: number, heading: number, speed: number) => {
-      lastCoordsRef.current = { lat, lng: lon, heading, speed };
+      const nextCoord = { lat, lng: lon, heading, speed };
+      lastCoordsRef.current = nextCoord;
+      setCurrentCoords(nextCoord);
       socketRef.current?.emit('rider:location_ping', {
         deliveryId,
         orderId,
@@ -369,6 +375,7 @@ export const RiderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         isOnline,
         locationGranted,
         backgroundLocationGranted,
+        currentCoords,
         activeDelivery,
         scheduledDelivery,
         broadcasts,

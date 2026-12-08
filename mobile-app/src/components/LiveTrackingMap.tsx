@@ -1,7 +1,6 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
-import MapView, { Marker, Polyline, PROVIDER_GOOGLE } from 'react-native-maps';
-import Svg, { Rect, Path, Circle, Ellipse } from 'react-native-svg';
+import { WebView } from 'react-native-webview';
 import { Navigation, Layers } from 'lucide-react-native';
 import { COLORS } from '../constants/theme';
 
@@ -30,37 +29,6 @@ interface LiveTrackingMapProps {
   onOpenNavigation?: () => void;
 }
 
-/**
- * Top-down bird's-eye motorcycle SVG avatar facing North (0 deg),
- * so Marker rotation={heading} turns cleanly like Rapido / Zomato live tracking.
- */
-const TopDownBikeMarker: React.FC<{ heading: number }> = ({ heading }) => (
-  <View style={styles.bikeMarkerWrap}>
-    <View
-      style={[
-        styles.bikeCircle,
-        { transform: [{ rotate: `${Math.round(heading || 0)}deg` }] },
-      ]}
-    >
-      <Svg width={26} height={30} viewBox="0 0 24 32">
-        {/* Front Wheel */}
-        <Rect x={10} y={1.5} width={4} height={6} rx={2} fill="#1E293B" stroke="#E2E8F0" strokeWidth={1} />
-        {/* Handlebars & Grips */}
-        <Path d="M4.5 9L19.5 9" stroke="#F8FAFC" strokeWidth={2.6} strokeLinecap="round" />
-        <Circle cx={4.5} cy={9} r={1.6} fill="#F97316" />
-        <Circle cx={19.5} cy={9} r={1.6} fill="#F97316" />
-        {/* Front Fairing & Headlight */}
-        <Path d="M9 6L15 6L16 14L8 14Z" fill="#F97316" />
-        <Ellipse cx={12} cy={10.5} rx={2.8} ry={1.8} fill="#FDE047" />
-        {/* Rider / Seat Body */}
-        <Rect x={8.5} y={14} width={7} height={9.5} rx={3} fill="#0F2C59" stroke="#FFFFFF" strokeWidth={1.2} />
-        {/* Rear Wheel */}
-        <Rect x={10} y={23.5} width={4} height={6} rx={2} fill="#1E293B" stroke="#E2E8F0" strokeWidth={1} />
-      </Svg>
-    </View>
-  </View>
-);
-
 export const LiveTrackingMap: React.FC<LiveTrackingMapProps> = ({
   pickup,
   dropoff,
@@ -70,11 +38,8 @@ export const LiveTrackingMap: React.FC<LiveTrackingMapProps> = ({
   height = 240,
   onOpenNavigation,
 }) => {
-  const mapRef = useRef<MapView | null>(null);
-  const [routeCoords, setRouteCoords] = useState<Array<{ latitude: number; longitude: number }>>([]);
-  const [mapType, setMapType] = useState<'standard' | 'satellite'>('standard');
-  const lastRouteOrigin = useRef<{ lat: number; lng: number; stage: string } | null>(null);
-  const hasFitted = useRef<string | null>(null);
+  const webRef = useRef<WebView | null>(null);
+  const [darkMode, setDarkMode] = useState(true);
 
   const pLat = pickup.lat && !isNaN(pickup.lat) ? pickup.lat : 17.3732;
   const pLng = pickup.lng && !isNaN(pickup.lng) ? pickup.lng : 78.5385;
@@ -86,129 +51,157 @@ export const LiveTrackingMap: React.FC<LiveTrackingMapProps> = ({
   const heading = rider?.bearing || 0;
   const speed = Math.max(0, Math.round(rider?.speed || 0));
 
-  useEffect(() => {
-    const prev = lastRouteOrigin.current;
-    const distMoved = prev
-      ? Math.hypot((rLat - prev.lat) * 111320, (rLng - prev.lng) * 111320 * Math.cos((rLat * Math.PI) / 180))
-      : Infinity;
+  // Initial static HTML for WebView (only rebuilt if pickup/dropoff IDs or viewerRole change;
+  // live 3s GPS pings move/rotate the bike smoothly via injectJavaScript without reloading)
+  const initialHtml = useMemo(() => {
+    const safePickupName = JSON.stringify(pickup.name || 'Store');
+    const safeDropName = JSON.stringify(dropoff.name || 'Customer');
+    const safeRiderName = JSON.stringify((rider?.name || 'Partner').split(' ')[0]);
+    const safeRole = JSON.stringify(viewerRole);
+    const safeStage = JSON.stringify(currentStage);
 
-    if (prev && prev.stage === currentStage && distMoved < 100) return;
-    lastRouteOrigin.current = { lat: rLat, lng: rLng, stage: currentStage };
+    return `<!DOCTYPE html>
+<html>
+<head>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <style>
+    html, body, #map { margin: 0; padding: 0; width: 100%; height: 100%; background: #0f172a; overflow: hidden; }
+    .leaflet-control-attribution { display: none !important; }
+    @keyframes ping { 75%, 100% { transform: scale(1.7); opacity: 0; } }
+  </style>
+</head>
+<body>
+  <div id="map"></div>
+  <script>
+    var pLat = ${pLat}, pLng = ${pLng};
+    var dLat = ${dLat}, dLng = ${dLng};
+    var rLat = ${rLat}, rLng = ${rLng};
+    var curStage = ${safeStage};
+    var viewerRole = ${safeRole};
+    var pickupName = ${safePickupName};
+    var dropName = ${safeDropName};
+    var riderName = ${safeRiderName};
 
-    const targetLat = viewerRole !== 'customer' && currentStage === 'assigned' ? pLat : dLat;
-    const targetLng = viewerRole !== 'customer' && currentStage === 'assigned' ? pLng : dLng;
+    var map = L.map('map', { zoomControl: false, attributionControl: false }).setView([rLat, rLng], 14);
+    var tileDark = 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png';
+    var tileLight = 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png';
+    var tileLayer = L.tileLayer(tileDark, { maxZoom: 19 }).addTo(map);
 
-    let cancelled = false;
-    fetch(
-      `https://router.project-osrm.org/route/v1/driving/${rLng},${rLat};${targetLng},${targetLat}?overview=full&geometries=geojson`
-    )
-      .then((res) => res.json())
-      .then((json) => {
-        if (cancelled) return;
-        const coords = json?.routes?.[0]?.geometry?.coordinates;
-        if (Array.isArray(coords) && coords.length > 1) {
-          setRouteCoords(
-            coords.map(([lng, lat]: [number, number]) => ({
-              latitude: lat,
-              longitude: lng,
-            }))
-          );
-        } else {
-          setRouteCoords([
-            { latitude: rLat, longitude: rLng },
-            { latitude: targetLat, longitude: targetLng },
-          ]);
-        }
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setRouteCoords([
-            { latitude: rLat, longitude: rLng },
-            { latitude: targetLat, longitude: targetLng },
-          ]);
-        }
-      });
-
-    return () => {
-      cancelled = true;
+    window.setMapTheme = function(isDark) {
+      map.removeLayer(tileLayer);
+      tileLayer = L.tileLayer(isDark ? tileDark : tileLight, { maxZoom: 19 }).addTo(map);
     };
-  }, [rLat, rLng, pLat, pLng, dLat, dLng, currentStage, viewerRole]);
+
+    var storeIcon = L.divIcon({
+      className: '',
+      html: '<div style="display:flex;flex-direction:column;align-items:center;transform:translate(-50%,-100%);">' +
+            '<div style="background:#ea580c;color:#fff;width:30px;height:30px;border-radius:50%;display:flex;align-items:center;justify-content:center;border:2px solid #fff;font-size:14px;box-shadow:0 3px 10px rgba(0,0,0,0.4);">🏪</div>' +
+            '<span style="background:rgba(15,23,42,0.9);color:#fdba74;font-size:9px;font-weight:800;padding:1px 6px;border-radius:5px;margin-top:2px;white-space:nowrap;">' + pickupName + '</span></div>',
+      iconSize: [30, 44], iconAnchor: [0, 0]
+    });
+
+    var custIcon = L.divIcon({
+      className: '',
+      html: '<div style="display:flex;flex-direction:column;align-items:center;transform:translate(-50%,-100%);">' +
+            '<div style="background:#10b981;color:#fff;width:30px;height:30px;border-radius:50%;display:flex;align-items:center;justify-content:center;border:2px solid #fff;font-size:14px;box-shadow:0 3px 10px rgba(0,0,0,0.4);">📍</div>' +
+            '<span style="background:rgba(15,23,42,0.9);color:#6ee7b7;font-size:9px;font-weight:800;padding:1px 6px;border-radius:5px;margin-top:2px;white-space:nowrap;">' + dropName + '</span></div>',
+      iconSize: [30, 44], iconAnchor: [0, 0]
+    });
+
+    var bikeHtml = function(hd) {
+      return '<div style="display:flex;flex-direction:column;align-items:center;transform:translate(-50%,-50%);">' +
+             '<div style="position:relative;width:44px;height:44px;display:flex;align-items:center;justify-content:center;">' +
+             '<div style="position:absolute;inset:0;border-radius:50%;background:rgba(249,115,22,0.25);animation:ping 1.8s cubic-bezier(0,0,0.2,1) infinite;"></div>' +
+             '<div class="bike-rot" style="position:relative;width:38px;height:38px;border-radius:50%;background:#0f172a;border:2px solid #f97316;display:flex;align-items:center;justify-content:center;box-shadow:0 4px 12px rgba(249,115,22,0.55);transform:rotate(' + hd + 'deg);transition:transform 0.35s ease;">' +
+             '<svg width="22" height="26" viewBox="0 0 24 32" fill="none">' +
+             '<rect x="10" y="2" width="4" height="6" rx="2" fill="#1e293b" stroke="#cbd5e1" stroke-width="1"/>' +
+             '<path d="M5 9L19 9" stroke="#f8fafc" stroke-width="2.6" stroke-linecap="round"/>' +
+             '<circle cx="5" cy="9" r="1.5" fill="#f97316"/><circle cx="19" cy="9" r="1.5" fill="#f97316"/>' +
+             '<path d="M9 6L15 6L16 14L8 14Z" fill="#f97316"/>' +
+             '<ellipse cx="12" cy="11" rx="2.8" ry="1.8" fill="#fde047"/>' +
+             '<rect x="8.5" y="14" width="7" height="9" rx="3" fill="#0f2c59" stroke="#fff" stroke-width="1.2"/>' +
+             '<rect x="10" y="23" width="4" height="6" rx="2" fill="#1e293b" stroke="#cbd5e1" stroke-width="1"/>' +
+             '</svg></div></div>' +
+             '<span style="background:#0f172a;color:#fdba74;font-size:9px;font-weight:900;padding:1px 7px;border-radius:99px;margin-top:2px;border:1px solid #f97316;white-space:nowrap;">' + riderName + ' • LIVE</span></div>';
+    };
+
+    if (viewerRole !== 'customer') {
+      L.marker([pLat, pLng], { icon: storeIcon }).addTo(map);
+    }
+    L.marker([dLat, dLng], { icon: custIcon }).addTo(map);
+    var riderMarker = L.marker([rLat, rLng], { icon: L.divIcon({ className: '', html: bikeHtml(${heading}), iconSize: [44, 60], iconAnchor: [0, 0] }), zIndexOffset: 1000 }).addTo(map);
+    var routeLine = null;
+    var lastRouted = null;
+
+    function drawRoute(lat, lng, st) {
+      var targetLat = (viewerRole !== 'customer' && st === 'assigned') ? pLat : dLat;
+      var targetLng = (viewerRole !== 'customer' && st === 'assigned') ? pLng : dLng;
+      fetch('https://router.project-osrm.org/route/v1/driving/' + lng + ',' + lat + ';' + targetLng + ',' + targetLat + '?overview=full&geometries=geojson')
+        .then(function(r) { return r.json(); })
+        .then(function(json) {
+          var coords = json && json.routes && json.routes[0] && json.routes[0].geometry && json.routes[0].geometry.coordinates;
+          var pts = (coords && coords.length > 1) ? coords.map(function(c) { return [c[1], c[0]]; }) : [[lat, lng], [targetLat, targetLng]];
+          if (routeLine) map.removeLayer(routeLine);
+          routeLine = L.polyline(pts, { color: '#3b82f6', weight: 4.5, opacity: 0.88 }).addTo(map);
+        })
+        .catch(function() {
+          if (routeLine) map.removeLayer(routeLine);
+          routeLine = L.polyline([[lat, lng], [targetLat, targetLng]], { color: '#3b82f6', weight: 4, dashArray: '6,6' }).addTo(map);
+        });
+    }
+
+    drawRoute(rLat, rLng, curStage);
+    try {
+      var fitPts = viewerRole === 'customer' ? [[rLat, rLng], [dLat, dLng]] : [[rLat, rLng], [pLat, pLng], [dLat, dLng]];
+      map.fitBounds(L.latLngBounds(fitPts), { padding: [40, 40], maxZoom: 16 });
+    } catch (e) {}
+
+    window.updateRider = function(lat, lng, hd, st) {
+      if (!lat || !lng) return;
+      riderMarker.setLatLng([lat, lng]);
+      var el = riderMarker.getElement();
+      if (el) {
+        var rot = el.querySelector('.bike-rot');
+        if (rot) rot.style.transform = 'rotate(' + (hd || 0) + 'deg)';
+      }
+      var movedFar = !lastRouted || Math.hypot((lat - lastRouted.lat) * 111320, (lng - lastRouted.lng) * 111320) > 100;
+      if (movedFar || st !== curStage) {
+        curStage = st || curStage;
+        lastRouted = { lat: lat, lng: lng };
+        drawRoute(lat, lng, curStage);
+      }
+    };
+  </script>
+</body>
+</html>`;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pLat, pLng, dLat, dLng, viewerRole, pickup.name, dropoff.name]);
 
   useEffect(() => {
-    const fitKey = `${viewerRole}-${currentStage}`;
-    if (!mapRef.current || hasFitted.current === fitKey) return;
-    hasFitted.current = fitKey;
+    webRef.current?.injectJavaScript(
+      `window.updateRider && window.updateRider(${rLat}, ${rLng}, ${Math.round(heading)}, ${JSON.stringify(currentStage)}); true;`
+    );
+  }, [rLat, rLng, heading, currentStage]);
 
-    const coords =
-      viewerRole === 'customer'
-        ? [
-            { latitude: rLat, longitude: rLng },
-            { latitude: dLat, longitude: dLng },
-          ]
-        : [
-            { latitude: rLat, longitude: rLng },
-            { latitude: pLat, longitude: pLng },
-            { latitude: dLat, longitude: dLng },
-          ];
-
-    setTimeout(() => {
-      mapRef.current?.fitToCoordinates(coords, {
-        edgePadding: { top: 48, right: 48, bottom: 48, left: 48 },
-        animated: true,
-      });
-    }, 250);
-  }, [viewerRole, currentStage, rLat, rLng, pLat, pLng, dLat, dLng]);
+  const toggleTheme = () => {
+    const next = !darkMode;
+    setDarkMode(next);
+    webRef.current?.injectJavaScript(`window.setMapTheme && window.setMapTheme(${next}); true;`);
+  };
 
   return (
     <View style={[styles.container, { height }]}>
-      <MapView
-        ref={mapRef}
-        provider={PROVIDER_GOOGLE}
+      <WebView
+        ref={webRef}
+        originWhitelist={['*']}
+        source={{ html: initialHtml }}
         style={StyleSheet.absoluteFillObject}
-        mapType={mapType}
-        initialRegion={{
-          latitude: rLat,
-          longitude: rLng,
-          latitudeDelta: 0.025,
-          longitudeDelta: 0.025,
-        }}
-        showsCompass={false}
-        toolbarEnabled={false}
-      >
-        {viewerRole !== 'customer' && (
-          <Marker
-            coordinate={{ latitude: pLat, longitude: pLng }}
-            title={pickup.name || 'Pickup Store'}
-            description={pickup.address}
-            pinColor="#EA580C"
-          />
-        )}
-
-        <Marker
-          coordinate={{ latitude: dLat, longitude: dLng }}
-          title={dropoff.name || 'Customer Doorstep'}
-          description={dropoff.address}
-          pinColor="#10B981"
-        />
-
-        <Marker
-          coordinate={{ latitude: rLat, longitude: rLng }}
-          title={rider?.name || 'Delivery Partner'}
-          flat
-          anchor={{ x: 0.5, y: 0.5 }}
-          zIndex={99}
-        >
-          <TopDownBikeMarker heading={heading} />
-        </Marker>
-
-        {routeCoords.length > 1 && (
-          <Polyline
-            coordinates={routeCoords}
-            strokeColor="#2563EB"
-            strokeWidth={4}
-          />
-        )}
-      </MapView>
+        scrollEnabled={false}
+        javaScriptEnabled
+        domStorageEnabled
+      />
 
       {/* Top HUD Bar */}
       <View style={styles.hudTop}>
@@ -220,10 +213,7 @@ export const LiveTrackingMap: React.FC<LiveTrackingMapProps> = ({
         </View>
 
         <View style={styles.hudActions}>
-          <TouchableOpacity
-            onPress={() => setMapType((prev) => (prev === 'standard' ? 'satellite' : 'standard'))}
-            style={styles.hudIconBtn}
-          >
+          <TouchableOpacity onPress={toggleTheme} style={styles.hudIconBtn}>
             <Layers size={14} color={COLORS.navy} />
           </TouchableOpacity>
           {onOpenNavigation && (
@@ -244,24 +234,7 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     borderWidth: 1,
     borderColor: COLORS.border,
-    backgroundColor: '#E2E8F0',
-  },
-  bikeMarkerWrap: {
-    width: 44,
-    height: 44,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  bikeCircle: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
     backgroundColor: '#0F172A',
-    borderWidth: 2,
-    borderColor: '#F97316',
-    alignItems: 'center',
-    justifyContent: 'center',
-    elevation: 4,
   },
   hudTop: {
     position: 'absolute',
@@ -276,10 +249,12 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: 'rgba(15, 23, 42, 0.9)',
+    backgroundColor: 'rgba(15, 23, 42, 0.92)',
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: 99,
+    borderWidth: 1,
+    borderColor: 'rgba(249,115,22,0.5)',
   },
   liveDot: {
     width: 7,

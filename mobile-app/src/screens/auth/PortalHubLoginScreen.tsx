@@ -27,6 +27,7 @@ import {
   Upload,
   CheckCircle2,
 } from 'lucide-react-native';
+import { api } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
 import { COLORS, PORTAL_META } from '../../constants/theme';
 import type { AppVariant, PortalRole } from '../../types';
@@ -101,6 +102,10 @@ export const PortalHubLoginScreen: React.FC = () => {
   } | null>(null);
   const [googleName, setGoogleName] = useState('');
   const [googlePhone, setGooglePhone] = useState('');
+  const [forgotMode, setForgotMode] = useState<'none' | 'request' | 'verify'>('none');
+  const [resetOtp, setResetOtp] = useState('');
+  const [newResetPassword, setNewResetPassword] = useState('');
+  const [successNotice, setSuccessNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const webClientId = extra.googleWebClientId || '';
@@ -161,6 +166,60 @@ export const PortalHubLoginScreen: React.FC = () => {
     } catch (err: any) {
       setError(err?.message || 'Could not open Google sign-in.');
       setGoogleLoading(false);
+    }
+  };
+
+  const handleRequestResetOtp = async () => {
+    if (!selectedPortal) return;
+    setError(null);
+    setSuccessNotice(null);
+    if (!email.trim()) {
+      setError('Enter your registered email address first.');
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const endpoint =
+        selectedPortal === 'rider'
+          ? '/api/rider/auth/forgot-password'
+          : '/api/customer/forgot-password';
+      const res = await api.post<any>(endpoint, { email: email.trim() });
+      setForgotMode('verify');
+      setSuccessNotice(res?.message || 'OTP sent to your email.');
+    } catch (err: any) {
+      setError(err?.message || 'Unable to send password reset OTP.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleConfirmResetPassword = async () => {
+    if (!selectedPortal) return;
+    setError(null);
+    setSuccessNotice(null);
+    if (!resetOtp.trim() || newResetPassword.length < 6) {
+      setError('Enter the 6-digit OTP and a new password (min 6 characters).');
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const endpoint =
+        selectedPortal === 'rider'
+          ? '/api/rider/auth/reset-password'
+          : '/api/customer/reset-password';
+      await api.post(endpoint, {
+        email: email.trim(),
+        otp: resetOtp.trim(),
+        newPassword: newResetPassword,
+      });
+      setForgotMode('none');
+      setResetOtp('');
+      setNewResetPassword('');
+      setSuccessNotice('Password updated! You can now sign in with your new password.');
+    } catch (err: any) {
+      setError(err?.message || 'Password reset failed.');
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -355,8 +414,10 @@ export const PortalHubLoginScreen: React.FC = () => {
                     setSelectedPortal(null);
                     setIsCustomerSignup(false);
                     setIsRiderSignup(false);
+                    setForgotMode('none');
                     setPendingGoogleSignup(null);
                     setError(null);
+                    setSuccessNotice(null);
                   }}
                   style={styles.backBtn}
                 >
@@ -372,7 +433,9 @@ export const PortalHubLoginScreen: React.FC = () => {
               </View>
 
               <Text style={styles.formTitle}>
-                {selectedPortal === 'customer' && isCustomerSignup
+                {forgotMode !== 'none'
+                  ? 'Reset Password'
+                  : selectedPortal === 'customer' && isCustomerSignup
                   ? 'Create Customer Account'
                   : selectedPortal === 'rider' && isRiderSignup
                   ? 'Register as Rider / Technician'
@@ -386,7 +449,77 @@ export const PortalHubLoginScreen: React.FC = () => {
                 </View>
               )}
 
-              {selectedPortal === 'customer' && pendingGoogleSignup ? (
+              {successNotice && (
+                <View style={styles.googleEmailBanner}>
+                  <Text style={styles.googleEmailValue}>{successNotice}</Text>
+                </View>
+              )}
+
+              {forgotMode !== 'none' ? (
+                <View>
+                  <Text style={styles.label}>Registered Email Address</Text>
+                  <TextInput
+                    value={email}
+                    onChangeText={setEmail}
+                    placeholder="name@example.com"
+                    keyboardType="email-address"
+                    autoCapitalize="none"
+                    style={styles.input}
+                  />
+
+                  {forgotMode === 'verify' && (
+                    <>
+                      <Text style={styles.label}>6-Digit Email OTP</Text>
+                      <TextInput
+                        value={resetOtp}
+                        onChangeText={setResetOtp}
+                        placeholder="Enter 6-digit OTP"
+                        keyboardType="number-pad"
+                        maxLength={6}
+                        style={styles.input}
+                      />
+                      <Text style={styles.label}>New Password</Text>
+                      <TextInput
+                        value={newResetPassword}
+                        onChangeText={setNewResetPassword}
+                        placeholder="Minimum 6 characters"
+                        secureTextEntry
+                        style={styles.input}
+                      />
+                    </>
+                  )}
+
+                  <TouchableOpacity
+                    activeOpacity={0.85}
+                    disabled={submitting}
+                    onPress={forgotMode === 'request' ? handleRequestResetOtp : handleConfirmResetPassword}
+                    style={[
+                      styles.submitBtn,
+                      { backgroundColor: activeMeta?.accent || COLORS.navy },
+                      submitting && styles.disabledBtn,
+                    ]}
+                  >
+                    {submitting ? (
+                      <ActivityIndicator color={COLORS.white} />
+                    ) : (
+                      <Text style={styles.submitBtnText}>
+                        {forgotMode === 'request' ? 'Send Reset OTP' : 'Reset Password'}
+                      </Text>
+                    )}
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    onPress={() => {
+                      setForgotMode('none');
+                      setError(null);
+                      setSuccessNotice(null);
+                    }}
+                    style={styles.switchModeBtn}
+                  >
+                    <Text style={styles.switchModeText}>Back to Sign In</Text>
+                  </TouchableOpacity>
+                </View>
+              ) : selectedPortal === 'customer' && pendingGoogleSignup ? (
                 <View>
                   <View style={styles.googleEmailBanner}>
                     <Text style={styles.googleEmailLabel}>Verified Google Account</Text>
@@ -620,6 +753,19 @@ export const PortalHubLoginScreen: React.FC = () => {
                       )}
                     </TouchableOpacity>
                   </View>
+
+                  {!isCustomerSignup && !isRiderSignup && (
+                    <TouchableOpacity
+                      onPress={() => {
+                        setForgotMode('request');
+                        setError(null);
+                        setSuccessNotice(null);
+                      }}
+                      style={{ alignSelf: 'flex-end', marginTop: 8 }}
+                    >
+                      <Text style={styles.switchModeText}>Forgot Password?</Text>
+                    </TouchableOpacity>
+                  )}
 
                   <TouchableOpacity
                     activeOpacity={0.85}

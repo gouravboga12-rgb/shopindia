@@ -18,6 +18,7 @@ import { COLORS } from '../../constants/theme';
 export const ActiveDeliveryView: React.FC = () => {
   const {
     activeDelivery,
+    currentCoords,
     advanceStage,
     completeDelivery,
     verifyServiceOtp,
@@ -108,6 +109,13 @@ export const ActiveDeliveryView: React.FC = () => {
           address: activeDelivery.dropoffAddress || ord.deliveryLine1,
           lat: activeDelivery.dropoffLat || 17.3912,
           lng: activeDelivery.dropoffLng || 78.5285,
+        }}
+        rider={{
+          lat: currentCoords?.lat ?? activeDelivery.pickupLat ?? ord.vendor?.lat,
+          lng: currentCoords?.lng ?? activeDelivery.pickupLng ?? ord.vendor?.lng,
+          bearing: currentCoords?.heading ?? 0,
+          speed: currentCoords?.speed ?? 0,
+          name: 'You',
         }}
         currentStage={stage}
         viewerRole="rider"

@@ -74,7 +74,7 @@ export const CustomerAccountScreen: React.FC = () => {
         api.get<any>('/api/customer/notifications').catch(() => ({ notifications: [] })),
         api.get<any>('/api/customer/addresses').catch(() => ({ addresses: [] })),
         api.get<any>('/api/customer/wishlist').catch(() => ({ wishlist: [] })),
-        api.get<any[]>(`/api/orders?email=${encodeURIComponent(user?.email || '')}`).catch(() => []),
+        api.get<any[]>('/api/orders').catch(() => []),
       ]);
       setServerNotifs(notifRes?.notifications || []);
       setAddresses(addrRes?.addresses || []);

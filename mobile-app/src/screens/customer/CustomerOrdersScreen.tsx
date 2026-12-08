@@ -63,9 +63,7 @@ export const CustomerOrdersScreen: React.FC = () => {
       return;
     }
     try {
-      const res = await api.get<any[]>(
-        `/api/orders?email=${encodeURIComponent(user.email)}`
-      );
+      const res = await api.get<any[]>('/api/orders');
       setOrders(Array.isArray(res) ? res : []);
     } catch {
       // keep existing
