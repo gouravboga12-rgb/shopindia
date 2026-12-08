@@ -12,6 +12,8 @@ function initSocket(server) {
         'http://localhost:5173',
         'http://localhost:3000',
         'https://shopindia-three.vercel.app',
+        'https://shopindia.co.in',
+        'https://www.shopindia.co.in',
         'https://api.codetechawsurl1.shop',
       ],
       methods: ['GET', 'POST'],

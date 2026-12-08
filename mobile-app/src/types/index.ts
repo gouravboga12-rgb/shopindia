@@ -9,6 +9,7 @@ export interface AuthUser {
   phone?: string;
   role: string;
   vendorId?: string;
+  riderProfileId?: string;
   branchId?: string;
   businessName?: string;
   regionName?: string;

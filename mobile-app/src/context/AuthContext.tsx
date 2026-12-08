@@ -100,6 +100,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       phone: rawUser.phone,
       role: rawUser.role || portal,
       vendorId: res.vendor?.id || rawUser.vendorId,
+      riderProfileId: res.profile?.id || rawUser.riderProfileId,
       branchId: res.branchId || rawUser.branchId || res.profile?.branchId,
       businessName: res.vendor?.businessName,
       regionName: res.profile?.regionName,
@@ -217,6 +218,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         email: res.user.email,
         phone: res.user.phone,
         role: 'rider',
+        riderProfileId: res.profile?.id || res.user.riderProfileId,
       });
     },
     []

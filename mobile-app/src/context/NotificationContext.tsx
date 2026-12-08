@@ -126,8 +126,11 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
     socketRef.current = socket;
 
     socket.on('connect', () => {
-      if (activePortal === 'customer') socket.emit('join:customer', user.id);
-      if (activePortal === 'rider') socket.emit('join:rider', user.id);
+      socket.emit('join_panel', {
+        role: activePortal,
+        userId: user.id,
+        riderProfileId: user.riderProfileId,
+      });
     });
 
     socket.on('order:status_changed', (payload: any) => {
