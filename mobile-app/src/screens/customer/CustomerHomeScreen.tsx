@@ -18,20 +18,20 @@ import {
   Search,
   Bell,
   ShoppingCart,
-  Star,
   Zap,
   Wrench,
   ShoppingBag,
   Navigation,
-  Sparkles,
-  Plus,
-  Minus,
 } from 'lucide-react-native';
 import { api } from '../../api/client';
+import { useAuth } from '../../context/AuthContext';
 import { useCart } from '../../context/CartContext';
 import { useNotifications } from '../../context/NotificationContext';
 import { COLORS } from '../../constants/theme';
-import { ProductDetailModal, resolveImageUrl } from '../../components/ProductDetailModal';
+import { ProductDetailModal } from '../../components/ProductDetailModal';
+import { VerticalShopView } from './VerticalShopView';
+import { VerticalQuickView } from './VerticalQuickView';
+import { VerticalServicesView } from './VerticalServicesView';
 import type { Product, VerticalType } from '../../types';
 
 const STORE_MODES: Array<{
@@ -39,37 +39,16 @@ const STORE_MODES: Array<{
   label: string;
   sub: string;
   accent: string;
-  bg: string;
   icon: React.ComponentType<any>;
 }> = [
-  {
-    id: 'shop',
-    label: 'ShopIndia',
-    sub: 'National',
-    accent: COLORS.navy,
-    bg: '#EFF6FF',
-    icon: ShoppingBag,
-  },
-  {
-    id: 'quick',
-    label: 'Quick',
-    sub: '10 mins',
-    accent: COLORS.quickOrange,
-    bg: '#FFF7ED',
-    icon: Zap,
-  },
-  {
-    id: 'services',
-    label: 'Services',
-    sub: 'Home & AC',
-    accent: COLORS.quickGreen,
-    bg: '#ECFDF5',
-    icon: Wrench,
-  },
+  { id: 'shop', label: 'ShopIndia', sub: 'National', accent: COLORS.navy, icon: ShoppingBag },
+  { id: 'quick', label: 'Quick', sub: '10 mins', accent: COLORS.quickOrange, icon: Zap },
+  { id: 'services', label: 'Services', sub: 'Home & Auto', accent: COLORS.quickGreen, icon: Wrench },
 ];
 
 export const CustomerHomeScreen: React.FC = () => {
   const navigation = useNavigation<any>();
+  const { isAuthenticated, isGuest } = useAuth();
   const {
     activeVertical,
     setActiveVertical,
@@ -86,13 +65,13 @@ export const CustomerHomeScreen: React.FC = () => {
   const [products, setProducts] = useState<Product[]>([]);
   const [categories, setCategories] = useState<any[]>([]);
   const [spotlight, setSpotlight] = useState<any>(null);
+  const [wishlistIds, setWishlistIds] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
   const [detailProduct, setDetailProduct] = useState<Product | null>(null);
 
-  // Location modal state
   const [locModalOpen, setLocModalOpen] = useState(false);
   const [pinInput, setPinInput] = useState(selectedLocation.pincode);
   const [cityInput, setCityInput] = useState(selectedLocation.city);
@@ -115,47 +94,50 @@ export const CustomerHomeScreen: React.FC = () => {
       setProducts(Array.isArray(prodsRes) ? prodsRes : []);
       setCategories(Array.isArray(catsRes) ? catsRes : []);
       if (spotRes?.spotlight) setSpotlight(spotRes.spotlight);
-    } catch {
-      // Retain existing list if offline
+
+      if (isAuthenticated && !isGuest) {
+        const wRes = await api.get<any>('/api/customer/wishlist').catch(() => null);
+        const list = Array.isArray(wRes?.wishlist) ? wRes.wishlist : Array.isArray(wRes) ? wRes : [];
+        setWishlistIds(list.map((it: any) => it.productId || it.product?.id || it.id).filter(Boolean));
+      }
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [selectedLocation]);
+  }, [selectedLocation, isAuthenticated, isGuest]);
 
   useEffect(() => {
     fetchStorefront();
   }, [fetchStorefront]);
 
-  const onRefresh = () => {
-    setRefreshing(true);
-    fetchStorefront();
+  const handleToggleWishlist = async (productId: string) => {
+    const exists = wishlistIds.includes(productId);
+    setWishlistIds((prev) =>
+      exists ? prev.filter((id) => id !== productId) : [...prev, productId]
+    );
+    if (!isAuthenticated || isGuest) return;
+    try {
+      if (exists) {
+        await api.delete(`/api/customer/wishlist/${productId}`);
+      } else {
+        await api.post('/api/customer/wishlist', { productId });
+      }
+    } catch {
+      // ignore offline toggle error
+    }
   };
 
-  const visibleCategories = useMemo(() => {
-    return categories.filter((c) => {
-      const v = String(c.vertical || 'shop').toLowerCase();
-      if (activeVertical === 'shop') return v === 'shop' || v === 'traditional' || !v;
-      if (activeVertical === 'quick') return v.includes('quick');
-      return v.includes('service');
-    });
-  }, [categories, activeVertical]);
-
-  const filteredProducts = useMemo(() => {
+  const searchedProducts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return products.filter((p) => {
-      if (p.vertical !== activeVertical) return false;
-      if (selectedCategory !== 'ALL' && p.category !== selectedCategory && p.categoryId !== selectedCategory) {
-        return false;
-      }
-      if (!q) return true;
-      return (
+    if (!q) return products;
+    return products.filter(
+      (p: any) =>
         String(p.title || '').toLowerCase().includes(q) ||
         String(p.category || '').toLowerCase().includes(q) ||
+        String(p.brand || '').toLowerCase().includes(q) ||
         String(p.description || '').toLowerCase().includes(q)
-      );
-    });
-  }, [products, activeVertical, selectedCategory, searchQuery]);
+    );
+  }, [products, searchQuery]);
 
   const handleSaveManualLocation = () => {
     const cleanPin = pinInput.replace(/\D/g, '').slice(0, 6);
@@ -188,7 +170,7 @@ export const CustomerHomeScreen: React.FC = () => {
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
-      {/* Top Navbar Clone */}
+      {/* Sticky Top Header */}
       <View style={styles.topHeader}>
         <View style={styles.brandRow}>
           <View style={styles.logoChip}>
@@ -229,7 +211,7 @@ export const CustomerHomeScreen: React.FC = () => {
         </View>
       </View>
 
-      {/* 3 Store Switcher Pills */}
+      {/* 3 Separate Storefront Mode Tabs */}
       <View style={styles.modeRow}>
         {STORE_MODES.map((m) => {
           const Icon = m.icon;
@@ -241,6 +223,7 @@ export const CustomerHomeScreen: React.FC = () => {
               onPress={() => {
                 setActiveVertical(m.id);
                 setSelectedCategory('ALL');
+                setSearchQuery('');
               }}
               style={[
                 styles.modePill,
@@ -267,7 +250,7 @@ export const CustomerHomeScreen: React.FC = () => {
         <TextInput
           value={searchQuery}
           onChangeText={setSearchQuery}
-          placeholder={`Search ${activeVertical === 'quick' ? '10-min groceries & food' : activeVertical === 'services' ? 'AC, electrician, plumbing' : 'products, brands, electronics'}...`}
+          placeholder={`Search inside ${activeVertical === 'quick' ? 'Quick 10-Min' : activeVertical === 'services' ? 'Glacons Services' : 'ShopIndia'}...`}
           placeholderTextColor={COLORS.slate}
           style={styles.searchInput}
         />
@@ -275,198 +258,56 @@ export const CustomerHomeScreen: React.FC = () => {
 
       <ScrollView
         showsVerticalScrollIndicator={false}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => {
+              setRefreshing(true);
+              fetchStorefront();
+            }}
+          />
+        }
         contentContainerStyle={styles.scrollBody}
       >
-        {/* Spotlight Promo Banner */}
-        {spotlight?.isActive !== false && activeVertical === 'shop' && (
-          <View style={styles.spotlightCard}>
-            <View style={styles.spotlightLeft}>
-              <View style={styles.spotlightBadge}>
-                <Sparkles size={11} color="#FDE047" />
-                <Text style={styles.spotlightBadgeText}>
-                  {spotlight?.badge || 'FEATURED DEAL'}
-                </Text>
-              </View>
-              <Text style={styles.spotlightTitle}>
-                {spotlight?.title || 'ShopIndia Mega Deals'}
-              </Text>
-              <Text style={styles.spotlightSub} numberOfLines={2}>
-                {spotlight?.subtitle || 'Fast delivery, verified brands & instant offers.'}
-              </Text>
-            </View>
-            {spotlight?.image ? (
-              <Image
-                source={{ uri: resolveImageUrl(spotlight.image) }}
-                style={styles.spotlightImg}
-                resizeMode="cover"
-              />
-            ) : null}
-          </View>
-        )}
-
-        {/* Horizontal Category Chips */}
-        {visibleCategories.length > 0 && (
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.catStrip}
-          >
-            <TouchableOpacity
-              onPress={() => setSelectedCategory('ALL')}
-              style={[styles.catChip, selectedCategory === 'ALL' && styles.catChipActive]}
-            >
-              <Text
-                style={[styles.catChipText, selectedCategory === 'ALL' && styles.catChipTextActive]}
-              >
-                All
-              </Text>
-            </TouchableOpacity>
-            {visibleCategories.map((cat) => {
-              const active = selectedCategory === cat.name || selectedCategory === cat.id;
-              return (
-                <TouchableOpacity
-                  key={cat.id}
-                  onPress={() => setSelectedCategory(active ? 'ALL' : cat.name)}
-                  style={[styles.catChip, active && styles.catChipActive]}
-                >
-                  <Text style={[styles.catChipText, active && styles.catChipTextActive]}>
-                    {cat.name}
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
-          </ScrollView>
-        )}
-
-        {/* Section Heading */}
-        <View style={styles.sectionHead}>
-          <Text style={styles.sectionTitle}>
-            {activeVertical === 'quick'
-              ? 'QUICK 10-MIN NEAR YOU'
-              : activeVertical === 'services'
-              ? 'BOOK DOORSTEP SERVICES'
-              : 'JUST FOR YOU'}
-          </Text>
-          <Text style={styles.sectionCount}>{filteredProducts.length} items</Text>
-        </View>
-
         {loading ? (
           <ActivityIndicator size="large" color={COLORS.navy} style={{ marginTop: 40 }} />
-        ) : filteredProducts.length === 0 ? (
-          <View style={styles.emptyCard}>
-            <Text style={styles.emptyTitle}>No items match this filter</Text>
-            <Text style={styles.emptySub}>
-              Try switching vertical tabs above or updating your delivery pincode.
-            </Text>
-          </View>
+        ) : activeVertical === 'quick' ? (
+          <VerticalQuickView
+            products={searchedProducts}
+            onOpenProduct={setDetailProduct}
+            onAddToCart={(p) => addToCart(p, 1)}
+            onUpdateQty={updateQty}
+            getItemQty={getItemQty}
+            wishlistIds={wishlistIds}
+            onToggleWishlist={handleToggleWishlist}
+          />
+        ) : activeVertical === 'services' ? (
+          <VerticalServicesView
+            products={searchedProducts}
+            city={selectedLocation.city}
+            pincode={selectedLocation.pincode}
+            onOpenService={setDetailProduct}
+          />
         ) : (
-          <View style={styles.grid}>
-            {filteredProducts.map((p) => {
-              const qty = getItemQty(p.id);
-              const discount =
-                p.originalPrice > p.price
-                  ? Math.round(((p.originalPrice - p.price) / p.originalPrice) * 100)
-                  : 0;
-              return (
-                <TouchableOpacity
-                  key={p.id}
-                  activeOpacity={0.9}
-                  onPress={() => setDetailProduct(p)}
-                  style={styles.card}
-                >
-                  <View style={styles.cardImgWrap}>
-                    <Image
-                      source={{ uri: resolveImageUrl(p.image) }}
-                      style={styles.cardImg}
-                      resizeMode="contain"
-                    />
-                    {discount > 0 && (
-                      <View style={styles.offPill}>
-                        <Text style={styles.offText}>{discount}% OFF</Text>
-                      </View>
-                    )}
-                  </View>
-
-                  <Text style={styles.cardTitle} numberOfLines={2}>
-                    {p.title}
-                  </Text>
-
-                  <View style={styles.ratingRow}>
-                    <View style={styles.ratingBadge}>
-                      <Star size={10} color={COLORS.white} fill={COLORS.white} />
-                      <Text style={styles.ratingBadgeText}>
-                        {Number(p.rating || 4.5).toFixed(1)}
-                      </Text>
-                    </View>
-                    <Text style={styles.ratingCount}>({p.ratingCount || 0})</Text>
-                  </View>
-
-                  <View style={styles.cardPriceRow}>
-                    <Text style={styles.cardPrice}>
-                      ₹{Number(p.price || 0).toLocaleString('en-IN')}
-                    </Text>
-                    {p.originalPrice > p.price && (
-                      <Text style={styles.cardMrp}>
-                        ₹{Number(p.originalPrice || 0).toLocaleString('en-IN')}
-                      </Text>
-                    )}
-                  </View>
-
-                  {p.isOutOfStock ? (
-                    <View style={styles.oosBtn}>
-                      <Text style={styles.oosBtnText}>Out of Stock</Text>
-                    </View>
-                  ) : qty > 0 ? (
-                    <View style={styles.cardActions}>
-                      <View style={styles.miniStepper}>
-                        <TouchableOpacity
-                          onPress={() => updateQty(p.id, qty - 1)}
-                          style={styles.miniStepBtn}
-                        >
-                          <Minus size={13} color={COLORS.navy} />
-                        </TouchableOpacity>
-                        <Text style={styles.miniQty}>{qty}</Text>
-                        <TouchableOpacity
-                          onPress={() => updateQty(p.id, qty + 1)}
-                          style={styles.miniStepBtn}
-                        >
-                          <Plus size={13} color={COLORS.navy} />
-                        </TouchableOpacity>
-                      </View>
-                      <TouchableOpacity
-                        onPress={() => handleBuyNow(p)}
-                        style={styles.buySmallBtn}
-                      >
-                        <Text style={styles.buySmallText}>Buy</Text>
-                      </TouchableOpacity>
-                    </View>
-                  ) : (
-                    <View style={styles.cardActions}>
-                      <TouchableOpacity
-                        onPress={() => addToCart(p, 1)}
-                        style={styles.addSmallBtn}
-                      >
-                        <Text style={styles.addSmallText}>+ Add</Text>
-                      </TouchableOpacity>
-                      <TouchableOpacity
-                        onPress={() => handleBuyNow(p)}
-                        style={styles.buySmallBtn}
-                      >
-                        <Text style={styles.buySmallText}>
-                          {p.vertical === 'services' ? 'Book' : 'Buy'}
-                        </Text>
-                      </TouchableOpacity>
-                    </View>
-                  )}
-                </TouchableOpacity>
-              );
-            })}
-          </View>
+          <VerticalShopView
+            products={searchedProducts}
+            categories={categories}
+            spotlight={spotlight}
+            selectedCategory={selectedCategory}
+            onSelectCategory={setSelectedCategory}
+            onBrowseAllCategories={() => navigation.navigate('Category')}
+            onSearchBrand={(b) => setSearchQuery(b)}
+            onOpenProduct={setDetailProduct}
+            onAddToCart={(p) => addToCart(p, 1)}
+            onUpdateQty={updateQty}
+            onBuyNow={handleBuyNow}
+            getItemQty={getItemQty}
+            wishlistIds={wishlistIds}
+            onToggleWishlist={handleToggleWishlist}
+          />
         )}
       </ScrollView>
 
-      {/* Product Detail Sheet */}
       <ProductDetailModal
         product={detailProduct}
         visible={Boolean(detailProduct)}
@@ -477,21 +318,11 @@ export const CustomerHomeScreen: React.FC = () => {
         onBuyNow={handleBuyNow}
       />
 
-      {/* Location / GPS Picker Modal */}
-      <Modal
-        visible={locModalOpen}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setLocModalOpen(false)}
-      >
+      <Modal visible={locModalOpen} transparent animationType="fade" onRequestClose={() => setLocModalOpen(false)}>
         <View style={styles.modalBackdrop}>
           <View style={styles.modalCard}>
             <Text style={styles.modalTitle}>Select Delivery Location</Text>
-            <TouchableOpacity
-              onPress={handleDetectGps}
-              disabled={detectingGps}
-              style={styles.gpsBtn}
-            >
+            <TouchableOpacity onPress={handleDetectGps} disabled={detectingGps} style={styles.gpsBtn}>
               {detectingGps ? (
                 <ActivityIndicator color={COLORS.white} size="small" />
               ) : (
@@ -501,15 +332,8 @@ export const CustomerHomeScreen: React.FC = () => {
                 </>
               )}
             </TouchableOpacity>
-
             <Text style={styles.modalLabel}>City / Locality</Text>
-            <TextInput
-              value={cityInput}
-              onChangeText={setCityInput}
-              placeholder="e.g. Hyderabad"
-              style={styles.modalInput}
-            />
-
+            <TextInput value={cityInput} onChangeText={setCityInput} placeholder="Hyderabad" style={styles.modalInput} />
             <Text style={styles.modalLabel}>6-Digit Pincode</Text>
             <TextInput
               value={pinInput}
@@ -519,12 +343,8 @@ export const CustomerHomeScreen: React.FC = () => {
               placeholder="500060"
               style={styles.modalInput}
             />
-
             <View style={styles.modalActions}>
-              <TouchableOpacity
-                onPress={() => setLocModalOpen(false)}
-                style={styles.modalCancel}
-              >
+              <TouchableOpacity onPress={() => setLocModalOpen(false)} style={styles.modalCancel}>
                 <Text style={styles.modalCancelText}>Cancel</Text>
               </TouchableOpacity>
               <TouchableOpacity onPress={handleSaveManualLocation} style={styles.modalSave}>
@@ -585,13 +405,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 3,
   },
   badgeText: { color: COLORS.white, fontSize: 9.5, fontWeight: '900' },
-  modeRow: {
-    flexDirection: 'row',
-    gap: 8,
-    paddingHorizontal: 14,
-    paddingTop: 10,
-    paddingBottom: 6,
-  },
+  modeRow: { flexDirection: 'row', gap: 8, paddingHorizontal: 14, paddingTop: 10, paddingBottom: 6 },
   modePill: {
     flex: 1,
     flexDirection: 'row',
@@ -620,152 +434,8 @@ const styles = StyleSheet.create({
     borderColor: COLORS.border,
   },
   searchInput: { flex: 1, fontSize: 13.5, color: COLORS.graphite, padding: 0 },
-  scrollBody: { paddingHorizontal: 14, paddingBottom: 24 },
-  spotlightCard: {
-    backgroundColor: COLORS.navy,
-    borderRadius: 18,
-    padding: 16,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    marginBottom: 12,
-  },
-  spotlightLeft: { flex: 1 },
-  spotlightBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    marginBottom: 6,
-  },
-  spotlightBadgeText: { color: '#FDE047', fontSize: 10, fontWeight: '900' },
-  spotlightTitle: { color: COLORS.white, fontSize: 16, fontWeight: '900' },
-  spotlightSub: { color: 'rgba(255,255,255,0.8)', fontSize: 11.5, marginTop: 4 },
-  spotlightImg: { width: 82, height: 82, borderRadius: 12, backgroundColor: '#1E293B' },
-  catStrip: { gap: 8, paddingVertical: 6 },
-  catChip: {
-    paddingHorizontal: 14,
-    paddingVertical: 7,
-    borderRadius: 99,
-    backgroundColor: COLORS.white,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-  },
-  catChipActive: { backgroundColor: COLORS.navy, borderColor: COLORS.navy },
-  catChipText: { fontSize: 12, fontWeight: '700', color: COLORS.graphite },
-  catChipTextActive: { color: COLORS.white },
-  sectionHead: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginTop: 10,
-    marginBottom: 10,
-  },
-  sectionTitle: { fontSize: 13, fontWeight: '900', color: COLORS.navy, letterSpacing: 0.5 },
-  sectionCount: { fontSize: 11.5, color: COLORS.slate, fontWeight: '600' },
-  emptyCard: {
-    backgroundColor: COLORS.white,
-    borderRadius: 16,
-    padding: 24,
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: COLORS.border,
-  },
-  emptyTitle: { fontSize: 15, fontWeight: '800', color: COLORS.graphite },
-  emptySub: { fontSize: 12, color: COLORS.slate, marginTop: 4, textAlign: 'center' },
-  grid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'space-between',
-    gap: 10,
-  },
-  card: {
-    width: '48.4%',
-    backgroundColor: COLORS.white,
-    borderRadius: 16,
-    padding: 10,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-  },
-  cardImgWrap: {
-    height: 120,
-    borderRadius: 12,
-    backgroundColor: '#F8FAFC',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 8,
-  },
-  cardImg: { width: '92%', height: '92%' },
-  offPill: {
-    position: 'absolute',
-    top: 6,
-    left: 6,
-    backgroundColor: COLORS.quickOrange,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 6,
-  },
-  offText: { color: COLORS.white, fontSize: 9.5, fontWeight: '900' },
-  cardTitle: { fontSize: 12.5, fontWeight: '700', color: COLORS.graphite, height: 34 },
-  ratingRow: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 4 },
-  ratingBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3,
-    backgroundColor: COLORS.quickGreen,
-    paddingHorizontal: 5,
-    paddingVertical: 2,
-    borderRadius: 5,
-  },
-  ratingBadgeText: { color: COLORS.white, fontSize: 10, fontWeight: '800' },
-  ratingCount: { fontSize: 10.5, color: COLORS.slate },
-  cardPriceRow: { flexDirection: 'row', alignItems: 'baseline', gap: 6, marginTop: 6 },
-  cardPrice: { fontSize: 14.5, fontWeight: '900', color: COLORS.graphite },
-  cardMrp: { fontSize: 11, color: COLORS.slate, textDecorationLine: 'line-through' },
-  cardActions: { flexDirection: 'row', gap: 6, marginTop: 8 },
-  addSmallBtn: {
-    flex: 1,
-    borderWidth: 1,
-    borderColor: COLORS.quickOrange,
-    backgroundColor: '#FFF7ED',
-    borderRadius: 9,
-    paddingVertical: 7,
-    alignItems: 'center',
-  },
-  addSmallText: { fontSize: 11.5, fontWeight: '800', color: COLORS.quickOrange },
-  buySmallBtn: {
-    flex: 1,
-    backgroundColor: COLORS.navy,
-    borderRadius: 9,
-    paddingVertical: 7,
-    alignItems: 'center',
-  },
-  buySmallText: { fontSize: 11.5, fontWeight: '800', color: COLORS.white },
-  miniStepper: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    borderWidth: 1,
-    borderColor: COLORS.navy,
-    borderRadius: 9,
-    paddingHorizontal: 6,
-  },
-  miniStepBtn: { paddingVertical: 6, paddingHorizontal: 2 },
-  miniQty: { fontSize: 12, fontWeight: '900', color: COLORS.navy },
-  oosBtn: {
-    marginTop: 8,
-    backgroundColor: '#F1F5F9',
-    borderRadius: 9,
-    paddingVertical: 7,
-    alignItems: 'center',
-  },
-  oosBtnText: { fontSize: 11, fontWeight: '700', color: COLORS.slate },
-  modalBackdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(15, 23, 42, 0.5)',
-    justifyContent: 'center',
-    padding: 20,
-  },
+  scrollBody: { paddingHorizontal: 14, paddingBottom: 26 },
+  modalBackdrop: { flex: 1, backgroundColor: 'rgba(15, 23, 42, 0.5)', justifyContent: 'center', padding: 20 },
   modalCard: { backgroundColor: COLORS.white, borderRadius: 20, padding: 20 },
   modalTitle: { fontSize: 17, fontWeight: '900', color: COLORS.graphite, marginBottom: 12 },
   gpsBtn: {
@@ -799,12 +469,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   modalCancelText: { fontWeight: '700', color: COLORS.slate },
-  modalSave: {
-    flex: 1,
-    paddingVertical: 12,
-    borderRadius: 12,
-    backgroundColor: COLORS.navy,
-    alignItems: 'center',
-  },
+  modalSave: { flex: 1, paddingVertical: 12, borderRadius: 12, backgroundColor: COLORS.navy, alignItems: 'center' },
   modalSaveText: { fontWeight: '800', color: COLORS.white },
 });

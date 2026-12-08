@@ -1,0 +1,448 @@
+import React, { useMemo, useState, useEffect } from 'react';
+import {
+  View,
+  Text,
+  TouchableOpacity,
+  ScrollView,
+  Image,
+  Alert,
+  StyleSheet,
+} from 'react-native';
+import * as ImagePicker from 'expo-image-picker';
+import { Clock, Zap, Plus, Minus, FileText, Heart, AlertTriangle } from 'lucide-react-native';
+import { API_BASE, api } from '../../api/client';
+import { COLORS } from '../../constants/theme';
+import { resolveImageUrl } from '../../components/ProductDetailModal';
+import type { Product } from '../../types';
+
+const QUICK_DEPARTMENTS = [
+  { id: 'grocery', label: 'Grocery', emoji: '🥦', badge: '10 MINS', accent: '#16A34A', bg: '#ECFDF5' },
+  { id: 'food', label: 'Food & Dining', emoji: '🍲', badge: 'LIVE KITCHENS', accent: '#EA580C', bg: '#FFF7ED' },
+  { id: 'pharmacy', label: 'Pharmacy', emoji: '💊', badge: 'RX VERIFIED', accent: '#2563EB', bg: '#EFF6FF' },
+] as const;
+
+interface Props {
+  products: Product[];
+  onOpenProduct: (p: Product) => void;
+  onAddToCart: (p: Product) => void;
+  onUpdateQty: (id: string, qty: number) => void;
+  getItemQty: (id: string) => number;
+  wishlistIds: string[];
+  onToggleWishlist: (productId: string) => void;
+}
+
+export const VerticalQuickView: React.FC<Props> = ({
+  products,
+  onOpenProduct,
+  onAddToCart,
+  onUpdateQty,
+  getItemQty,
+  wishlistIds,
+  onToggleWishlist,
+}) => {
+  const [subDept, setSubDept] = useState<'grocery' | 'food' | 'pharmacy'>('grocery');
+  const [activeCat, setActiveCat] = useState<string>('All');
+  const [dietFilter, setDietFilter] = useState<'all' | 'veg' | 'non_veg'>('all');
+  const [rxUploadedUrl, setRxUploadedUrl] = useState<string | null>(null);
+  const [shuttersClosedMsg, setShuttersClosedMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    api
+      .get<any>('/api/orders/pricing-config')
+      .then((res) => {
+        const op = res?.operatingStatus;
+        if (op?.midnightBlackout?.isActive && (op.midnightBlackout.verticals === 'quick' || op.midnightBlackout.verticals === 'both')) {
+          setShuttersClosedMsg('Quick Delivery stores are paused for Midnight Operating Hours.');
+        } else if (op?.fridayBreak?.isActive && (op.fridayBreak.verticals === 'quick' || op.fridayBreak.verticals === 'both')) {
+          setShuttersClosedMsg('Quick Delivery stores are temporarily paused for Friday Break.');
+        } else {
+          setShuttersClosedMsg(null);
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  // Strictly vertical === 'quick' and strictly separated by department (matching website VerticalQuickCommerceMobile)
+  const deptProducts = useMemo(() => {
+    return products.filter((p) => {
+      if (p.vertical !== 'quick') return false;
+      if (p.subVertical) return p.subVertical.toLowerCase() === subDept;
+
+      const text = `${p.category || ''} ${p.title || ''} ${p.description || ''}`.toLowerCase();
+      if (subDept === 'pharmacy') {
+        return (
+          text.includes('pharma') ||
+          text.includes('medicine') ||
+          text.includes('tablet') ||
+          text.includes('capsule') ||
+          text.includes('syrup') ||
+          text.includes('first aid')
+        );
+      }
+      if (subDept === 'food') {
+        return (
+          text.includes('food') ||
+          text.includes('biryani') ||
+          text.includes('pizza') ||
+          text.includes('burger') ||
+          text.includes('meal') ||
+          text.includes('paneer') ||
+          text.includes('kitchen') ||
+          text.includes('roll')
+        );
+      }
+      return (
+        !text.includes('pharma') &&
+        !text.includes('medicine') &&
+        !text.includes('biryani') &&
+        !text.includes('pizza') &&
+        !text.includes('burger')
+      );
+    });
+  }, [products, subDept]);
+
+  const categories = useMemo(() => {
+    const names = Array.from(new Set(deptProducts.map((p) => p.category).filter(Boolean))) as string[];
+    return ['All', ...names];
+  }, [deptProducts]);
+
+  const visibleProducts = useMemo(() => {
+    return deptProducts.filter((p: any) => {
+      if (activeCat !== 'All' && p.category !== activeCat) return false;
+      if (subDept === 'food' && dietFilter !== 'all') {
+        if (dietFilter === 'veg') return p.isVeg !== false;
+        if (dietFilter === 'non_veg') return p.isVeg === false;
+      }
+      return true;
+    });
+  }, [deptProducts, activeCat, subDept, dietFilter]);
+
+  const handleUploadPrescription = async () => {
+    const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!perm.granted) {
+      Alert.alert('Permission needed', 'Allow photo access to upload your prescription.');
+      return;
+    }
+    const res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.8 });
+    if (res.canceled || !res.assets?.[0]) return;
+    const asset = res.assets[0];
+    const form = new FormData();
+    form.append('prescription', {
+      uri: asset.uri,
+      name: asset.fileName || `rx_${Date.now()}.jpg`,
+      type: asset.mimeType || 'image/jpeg',
+    } as any);
+
+    try {
+      const upRes = await fetch(`${API_BASE}/api/orders/upload-prescription`, {
+        method: 'POST',
+        body: form,
+      });
+      const json = await upRes.json();
+      if (json?.url) {
+        setRxUploadedUrl(json.url);
+        Alert.alert('Prescription Uploaded', 'Verified Rx attached for pharmacy orders.');
+      } else {
+        throw new Error(json?.error || 'Upload failed');
+      }
+    } catch (err: any) {
+      Alert.alert('Upload Failed', err?.message || 'Unable to upload prescription.');
+    }
+  };
+
+  const activeDeptMeta = QUICK_DEPARTMENTS.find((d) => d.id === subDept)!;
+
+  return (
+    <View style={styles.wrap}>
+      {shuttersClosedMsg && (
+        <View style={styles.closedBanner}>
+          <AlertTriangle size={15} color="#B45309" />
+          <Text style={styles.closedText}>{shuttersClosedMsg}</Text>
+        </View>
+      )}
+
+      {/* Department Banner */}
+      <View style={[styles.deptBanner, { backgroundColor: activeDeptMeta.accent }]}>
+        <View style={styles.deptBadge}>
+          <Zap size={11} color="#FDE047" />
+          <Text style={styles.deptBadgeText}>{activeDeptMeta.badge}</Text>
+        </View>
+        <Text style={styles.deptBannerTitle}>
+          {activeDeptMeta.emoji} {activeDeptMeta.label} in Minutes
+        </Text>
+        <Text style={styles.deptBannerSub}>
+          Hyper-local dark stores & kitchens around your pincode
+        </Text>
+      </View>
+
+      {/* 3 Separate Quick Sub-Department Switchers */}
+      <View style={styles.deptRow}>
+        {QUICK_DEPARTMENTS.map((d) => {
+          const active = subDept === d.id;
+          return (
+            <TouchableOpacity
+              key={d.id}
+              onPress={() => {
+                setSubDept(d.id);
+                setActiveCat('All');
+                setDietFilter('all');
+              }}
+              style={[
+                styles.deptBtn,
+                active && { backgroundColor: d.bg, borderColor: d.accent },
+              ]}
+            >
+              <Text style={styles.deptEmoji}>{d.emoji}</Text>
+              <Text style={[styles.deptLabel, active && { color: d.accent }]} numberOfLines={1}>
+                {d.label}
+              </Text>
+            </TouchableOpacity>
+          );
+        })}
+      </View>
+
+      {/* Sub-filters for Food (Veg/Non-Veg) or Pharmacy (Rx Upload) */}
+      {subDept === 'food' && (
+        <View style={styles.dietRow}>
+          {(['all', 'veg', 'non_veg'] as const).map((df) => (
+            <TouchableOpacity
+              key={df}
+              onPress={() => setDietFilter(df)}
+              style={[styles.dietChip, dietFilter === df && styles.dietChipActive]}
+            >
+              <Text style={[styles.dietText, dietFilter === df && { color: COLORS.white }]}>
+                {df === 'all' ? 'All Dishes' : df === 'veg' ? '🟢 Pure Veg' : '🔴 Non-Veg'}
+              </Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+      )}
+
+      {subDept === 'pharmacy' && (
+        <TouchableOpacity onPress={handleUploadPrescription} style={styles.rxBanner}>
+          <FileText size={16} color={COLORS.shopBlue} />
+          <Text style={styles.rxText}>
+            {rxUploadedUrl ? 'Prescription Attached ✓ (Tap to replace)' : 'Upload Doctor Prescription (Rx)'}
+          </Text>
+        </TouchableOpacity>
+      )}
+
+      {/* Category Filter Strip */}
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.catStrip}>
+        {categories.map((cat) => (
+          <TouchableOpacity
+            key={cat}
+            onPress={() => setActiveCat(cat)}
+            style={[styles.catChip, activeCat === cat && { backgroundColor: activeDeptMeta.accent, borderColor: activeDeptMeta.accent }]}
+          >
+            <Text style={[styles.catText, activeCat === cat && { color: COLORS.white }]}>{cat}</Text>
+          </TouchableOpacity>
+        ))}
+      </ScrollView>
+
+      {/* Quick Items Grid */}
+      {visibleProducts.length === 0 ? (
+        <View style={styles.emptyBox}>
+          <Text style={styles.emptyTitle}>No {activeDeptMeta.label} items nearby</Text>
+          <Text style={styles.emptySub}>Try another department tab or change pincode above.</Text>
+        </View>
+      ) : (
+        <View style={styles.grid}>
+          {visibleProducts.map((p: any) => {
+            const qty = getItemQty(p.id);
+            const liked = wishlistIds.includes(p.id);
+            return (
+              <TouchableOpacity key={p.id} activeOpacity={0.9} onPress={() => onOpenProduct(p)} style={styles.card}>
+                <View style={styles.cardImgWrap}>
+                  <Image source={{ uri: resolveImageUrl(p.image) }} style={styles.cardImg} resizeMode="contain" />
+                  <TouchableOpacity onPress={() => onToggleWishlist(p.id)} style={styles.heartBtn}>
+                    <Heart size={13} color={liked ? COLORS.danger : COLORS.slate} fill={liked ? COLORS.danger : 'transparent'} />
+                  </TouchableOpacity>
+                  <View style={styles.etaBadge}>
+                    <Clock size={9} color={activeDeptMeta.accent} />
+                    <Text style={[styles.etaText, { color: activeDeptMeta.accent }]}>
+                      {p.prepTime || '10 MINS'}
+                    </Text>
+                  </View>
+                </View>
+
+                <Text style={styles.cardTitle} numberOfLines={2}>
+                  {p.title}
+                </Text>
+                {p.requiresPrescription && (
+                  <Text style={styles.rxReqText}>Rx Required</Text>
+                )}
+
+                <View style={styles.bottomRow}>
+                  <Text style={styles.price}>₹{Number(p.price || 0).toLocaleString('en-IN')}</Text>
+                  {qty > 0 ? (
+                    <View style={[styles.stepper, { backgroundColor: activeDeptMeta.accent }]}>
+                      <TouchableOpacity onPress={() => onUpdateQty(p.id, qty - 1)}>
+                        <Minus size={13} color={COLORS.white} />
+                      </TouchableOpacity>
+                      <Text style={styles.qtyVal}>{qty}</Text>
+                      <TouchableOpacity onPress={() => onUpdateQty(p.id, qty + 1)}>
+                        <Plus size={13} color={COLORS.white} />
+                      </TouchableOpacity>
+                    </View>
+                  ) : (
+                    <TouchableOpacity
+                      disabled={p.isOutOfStock}
+                      onPress={() => onAddToCart(p)}
+                      style={[styles.addBtn, { borderColor: activeDeptMeta.accent }]}
+                    >
+                      <Text style={[styles.addText, { color: activeDeptMeta.accent }]}>
+                        {p.isOutOfStock ? 'OOS' : 'ADD'}
+                      </Text>
+                    </TouchableOpacity>
+                  )}
+                </View>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+      )}
+    </View>
+  );
+};
+
+const styles = StyleSheet.create({
+  wrap: { gap: 10 },
+  closedBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: '#FEF3C7',
+    borderRadius: 12,
+    padding: 10,
+  },
+  closedText: { fontSize: 12, fontWeight: '700', color: '#92400E', flex: 1 },
+  deptBanner: { borderRadius: 18, padding: 15 },
+  deptBadge: { flexDirection: 'row', alignItems: 'center', gap: 4, marginBottom: 4 },
+  deptBadgeText: { color: '#FDE047', fontSize: 10, fontWeight: '900' },
+  deptBannerTitle: { color: COLORS.white, fontSize: 17, fontWeight: '900' },
+  deptBannerSub: { color: 'rgba(255,255,255,0.88)', fontSize: 11.5, marginTop: 2 },
+  deptRow: { flexDirection: 'row', gap: 8 },
+  deptBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    paddingVertical: 9,
+    paddingHorizontal: 6,
+    borderRadius: 12,
+    backgroundColor: COLORS.white,
+    borderWidth: 1.5,
+    borderColor: COLORS.border,
+  },
+  deptEmoji: { fontSize: 15 },
+  deptLabel: { fontSize: 11.5, fontWeight: '800', color: COLORS.graphite },
+  dietRow: { flexDirection: 'row', gap: 8 },
+  dietChip: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 99,
+    backgroundColor: COLORS.white,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+  dietChipActive: { backgroundColor: '#EA580C', borderColor: '#EA580C' },
+  dietText: { fontSize: 11.5, fontWeight: '700', color: COLORS.graphite },
+  rxBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: '#EFF6FF',
+    borderWidth: 1,
+    borderColor: '#BFDBFE',
+    borderRadius: 12,
+    padding: 11,
+  },
+  rxText: { fontSize: 12.5, fontWeight: '800', color: COLORS.shopBlue },
+  catStrip: { gap: 8, paddingVertical: 2 },
+  catChip: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 99,
+    backgroundColor: COLORS.white,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+  catText: { fontSize: 11.5, fontWeight: '700', color: COLORS.graphite },
+  emptyBox: {
+    backgroundColor: COLORS.white,
+    borderRadius: 14,
+    padding: 24,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+  emptyTitle: { fontSize: 14, fontWeight: '800', color: COLORS.graphite },
+  emptySub: { fontSize: 12, color: COLORS.slate, marginTop: 4 },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', gap: 10 },
+  card: {
+    width: '48.4%',
+    backgroundColor: COLORS.white,
+    borderRadius: 16,
+    padding: 10,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+  cardImgWrap: {
+    height: 110,
+    borderRadius: 12,
+    backgroundColor: '#F8FAFC',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 8,
+  },
+  cardImg: { width: '90%', height: '90%' },
+  heartBtn: {
+    position: 'absolute',
+    top: 5,
+    right: 5,
+    backgroundColor: 'rgba(255,255,255,0.9)',
+    padding: 4,
+    borderRadius: 99,
+  },
+  etaBadge: {
+    position: 'absolute',
+    bottom: 5,
+    left: 5,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    backgroundColor: COLORS.white,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 6,
+  },
+  etaText: { fontSize: 9, fontWeight: '900' },
+  cardTitle: { fontSize: 12.5, fontWeight: '700', color: COLORS.graphite, height: 34 },
+  rxReqText: { fontSize: 10, fontWeight: '800', color: COLORS.shopBlue, marginTop: 2 },
+  bottomRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 8,
+  },
+  price: { fontSize: 14.5, fontWeight: '900', color: COLORS.graphite },
+  addBtn: {
+    borderWidth: 1.5,
+    borderRadius: 8,
+    paddingHorizontal: 14,
+    paddingVertical: 5,
+    backgroundColor: COLORS.white,
+  },
+  addText: { fontSize: 11.5, fontWeight: '900' },
+  stepper: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 9,
+    borderRadius: 8,
+    paddingHorizontal: 8,
+    paddingVertical: 5,
+  },
+  qtyVal: { color: COLORS.white, fontSize: 12, fontWeight: '900' },
+});

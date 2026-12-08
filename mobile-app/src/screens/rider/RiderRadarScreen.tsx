@@ -1,135 +1,95 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState } from 'react';
 import {
   View,
   Text,
   TouchableOpacity,
   ScrollView,
   Switch,
-  ActivityIndicator,
   RefreshControl,
   Alert,
   StyleSheet,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useNavigation } from '@react-navigation/native';
-import * as Location from 'expo-location';
-import { Radio, MapPin, Store, LogOut, CheckCircle2, Clock } from 'lucide-react-native';
-import { api } from '../../api/client';
+import {
+  Radar,
+  Navigation,
+  LogOut,
+  CheckCircle2,
+  Clock,
+  Store,
+  MapPin,
+  AlertTriangle,
+  Calendar,
+} from 'lucide-react-native';
 import { useAuth } from '../../context/AuthContext';
-import { useNotifications } from '../../context/NotificationContext';
+import { useRider } from '../../context/RiderContext';
+import { ActiveDeliveryView } from './ActiveDeliveryView';
 import { COLORS } from '../../constants/theme';
 
 export const RiderRadarScreen: React.FC = () => {
-  const navigation = useNavigation<any>();
   const { user, logout } = useAuth();
-  const { notifications, showInAppBanner } = useNotifications();
+  const {
+    profile,
+    isOnline,
+    locationGranted,
+    activeDelivery,
+    scheduledDelivery,
+    broadcasts,
+    requestLocationPrompt,
+    toggleOnline,
+    syncGpsLocation,
+    refreshData,
+    acceptOrder,
+    declineOrder,
+    startServiceJob,
+  } = useRider();
 
-  const [isOnline, setIsOnline] = useState(true);
-  const [isApproved, setIsApproved] = useState<boolean>(true);
-  const [deliveries, setDeliveries] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [actingId, setActingId] = useState<string | null>(null);
+  const [syncingGps, setSyncingGps] = useState(false);
 
-  const loadRadar = useCallback(async () => {
-    try {
-      const [profRes, feedRes] = await Promise.all([
-        api.get<any>('/api/rider/profile').catch(() => null),
-        api.get<any>('/api/rider/broadcast-feed').catch(() => ({ deliveries: [] })),
-      ]);
-      if (profRes?.profile) {
-        setIsOnline(profRes.profile.isOnline !== false);
-        setIsApproved(profRes.profile.isApproved !== false);
-      }
-      setDeliveries(Array.isArray(feedRes?.deliveries) ? feedRes.deliveries : []);
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    loadRadar();
-  }, [loadRadar, notifications.length]);
-
-  const handleToggleOnline = async (nextVal: boolean) => {
-    setIsOnline(nextVal);
-    try {
-      let coords: { currentLat?: number; currentLng?: number } = {};
-      if (nextVal) {
-        const perm = await Location.requestForegroundPermissionsAsync();
-        if (perm.granted) {
-          const pos = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }).catch(() => null);
-          if (pos?.coords) {
-            coords = { currentLat: pos.coords.latitude, currentLng: pos.coords.longitude };
-          }
-        }
-      }
-      await api.patch('/api/rider/profile/status', { isOnline: nextVal, ...coords });
-      loadRadar();
-    } catch (err: any) {
-      Alert.alert('Status Error', err?.message || 'Could not update online status.');
-    }
-  };
-
-  const handleAccept = async (deliveryId: string) => {
-    setActingId(deliveryId);
-    try {
-      await api.post(`/api/rider/orders/${deliveryId}/accept`, {});
-      showInAppBanner({
-        title: 'Job Accepted!',
-        body: 'Head to the Active tab to navigate and complete delivery.',
-        type: 'radar',
-      });
-      navigation.navigate('Active');
-    } catch (err: any) {
-      Alert.alert('Could Not Accept', err?.message || 'Job may already be claimed.');
-      loadRadar();
-    } finally {
-      setActingId(null);
-    }
-  };
-
-  const handleDecline = async (deliveryId: string) => {
-    setActingId(deliveryId);
-    try {
-      await api.post(`/api/rider/orders/${deliveryId}/decline`, {});
-      setDeliveries((prev) => prev.filter((d) => d.id !== deliveryId));
-    } catch {
-      // ignore
-    } finally {
-      setActingId(null);
+  const handleSyncGps = async () => {
+    setSyncingGps(true);
+    const res = await syncGpsLocation();
+    setSyncingGps(false);
+    if (res.success) {
+      Alert.alert('GPS Synchronized', 'Your live rider coordinates are synced.');
+    } else {
+      Alert.alert('GPS Error', res.error || 'Enable location services on your phone.');
     }
   };
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
-      <View style={styles.topBar}>
-        <View>
+      {/* Sticky RiderHeader Clone */}
+      <View style={styles.header}>
+        <View style={{ flex: 1 }}>
           <Text style={styles.riderName}>{user?.name || 'Rider Partner'}</Text>
-          <View style={styles.statusMeta}>
-            {isApproved ? (
-              <View style={styles.approvedPill}>
+          <View style={styles.metaRow}>
+            {profile?.isApproved !== false ? (
+              <View style={styles.badgeOk}>
                 <CheckCircle2 size={11} color={COLORS.success} />
-                <Text style={styles.approvedText}>KYC Verified</Text>
+                <Text style={styles.badgeOkText}>Verified Partner</Text>
               </View>
             ) : (
-              <View style={styles.pendingPill}>
+              <View style={styles.badgePending}>
                 <Clock size={11} color={COLORS.warning} />
-                <Text style={styles.pendingText}>Pending Approval</Text>
+                <Text style={styles.badgePendingText}>KYC Pending</Text>
               </View>
             )}
           </View>
         </View>
 
-        <View style={styles.topRight}>
-          <View style={styles.onlineSwitch}>
-            <Text style={[styles.onlineLabel, { color: isOnline ? COLORS.quickGreen : COLORS.slate }]}>
-              {isOnline ? 'ONLINE' : 'OFFLINE'}
+        <View style={styles.headerActions}>
+          <TouchableOpacity onPress={handleSyncGps} style={styles.gpsIconBtn}>
+            <Navigation size={15} color={syncingGps ? COLORS.quickOrange : COLORS.navy} />
+          </TouchableOpacity>
+          <View style={styles.switchWrap}>
+            <Text style={[styles.onlineTxt, { color: isOnline ? COLORS.quickGreen : COLORS.slate }]}>
+              {isOnline ? 'ON' : 'OFF'}
             </Text>
             <Switch
               value={isOnline}
-              onValueChange={handleToggleOnline}
+              onValueChange={toggleOnline}
               trackColor={{ false: '#CBD5E1', true: '#BBF7D0' }}
               thumbColor={isOnline ? COLORS.quickGreen : '#64748B'}
             />
@@ -145,87 +105,128 @@ export const RiderRadarScreen: React.FC = () => {
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
-            onRefresh={() => {
+            onRefresh={async () => {
               setRefreshing(true);
-              loadRadar();
+              await refreshData();
+              setRefreshing(false);
             }}
           />
         }
       >
-        <View style={styles.radarBanner}>
-          <Radio size={20} color={COLORS.white} />
-          <View style={{ flex: 1 }}>
-            <Text style={styles.radarTitle}>Live Dispatch Radar</Text>
-            <Text style={styles.radarSub}>
-              {isOnline
-                ? 'Listening for Quick 10-Min & Doorstep Service orders nearby'
-                : 'Go ONLINE above to start receiving nearby jobs'}
-            </Text>
+        {/* Mandatory Location Prompt Banner if Denied */}
+        {!locationGranted && (
+          <TouchableOpacity onPress={requestLocationPrompt} style={styles.locAlertBanner}>
+            <AlertTriangle size={18} color="#B45309" />
+            <View style={{ flex: 1 }}>
+              <Text style={styles.locAlertTitle}>Turn On Location Required</Text>
+              <Text style={styles.locAlertSub}>
+                Tap here to enable GPS so stores & customers receive live tracking.
+              </Text>
+            </View>
+          </TouchableOpacity>
+        )}
+
+        {/* Quick KPI Row */}
+        <View style={styles.kpiRow}>
+          <View style={styles.kpiCard}>
+            <Text style={styles.kpiLabel}>WALLET</Text>
+            <Text style={styles.kpiVal}>₹{Number(profile?.walletBalance || 0).toLocaleString('en-IN')}</Text>
+          </View>
+          <View style={styles.kpiCard}>
+            <Text style={styles.kpiLabel}>TRIPS</Text>
+            <Text style={styles.kpiVal}>{profile?.totalDeliveries || 0}</Text>
+          </View>
+          <View style={styles.kpiCard}>
+            <Text style={styles.kpiLabel}>RADIUS</Text>
+            <Text style={styles.kpiVal}>{profile?.serviceRadiusKm || 25} km</Text>
           </View>
         </View>
 
-        {loading ? (
-          <ActivityIndicator size="large" color={COLORS.quickOrange} style={{ marginTop: 40 }} />
-        ) : !isOnline ? (
-          <View style={styles.emptyCard}>
-            <Text style={styles.emptyTitle}>You are Currently Offline</Text>
-            <Text style={styles.emptySub}>Toggle the switch above to ONLINE to see dispatches.</Text>
+        {/* Imminent Scheduled Service Card */}
+        {!activeDelivery && scheduledDelivery && (
+          <View style={styles.schedCard}>
+            <View style={styles.rowGap}>
+              <Calendar size={16} color={COLORS.quickGreen} />
+              <Text style={styles.schedTitle}>
+                Scheduled Service #{scheduledDelivery.order?.orderNumber}
+              </Text>
+            </View>
+            <Text style={styles.schedAddr}>
+              {scheduledDelivery.dropoffAddress || scheduledDelivery.order?.deliveryLine1}
+            </Text>
+            <TouchableOpacity
+              onPress={() => startServiceJob(scheduledDelivery.id)}
+              style={styles.startSvcBtn}
+            >
+              <Text style={styles.startSvcText}>Start Travel Now</Text>
+            </TouchableOpacity>
           </View>
-        ) : deliveries.length === 0 ? (
-          <View style={styles.emptyCard}>
-            <Text style={styles.emptyTitle}>No Active Broadcasts Right Now</Text>
-            <Text style={styles.emptySub}>Pull down to refresh or keep the app open for live radar alerts.</Text>
-          </View>
+        )}
+
+        {/* Active Delivery View OR Live Broadcast Radar */}
+        {activeDelivery ? (
+          <ActiveDeliveryView />
         ) : (
-          deliveries.map((d) => {
-            const ord = d.order || {};
-            const vendor = ord.vendor || {};
-            return (
-              <View key={d.id} style={styles.jobCard}>
-                <View style={styles.jobTop}>
-                  <Text style={styles.orderNum}>Order #{ord.orderNumber || d.id.slice(-6)}</Text>
-                  <View style={styles.feeBadge}>
-                    <Text style={styles.feeText}>
-                      Payout ₹{Number(d.deliveryFee || 50)} • Order ₹{Number(ord.total || 0)}
-                    </Text>
-                  </View>
-                </View>
-
-                <View style={styles.locRow}>
-                  <Store size={14} color={COLORS.quickOrange} />
-                  <Text style={styles.locText} numberOfLines={2}>
-                    Pickup: {vendor.businessName || d.pickupName || 'Store'} ({vendor.city || ''})
-                  </Text>
-                </View>
-
-                <View style={styles.locRow}>
-                  <MapPin size={14} color={COLORS.shopBlue} />
-                  <Text style={styles.locText} numberOfLines={2}>
-                    Drop: {d.dropoffAddress || ord.deliveryLine1 || 'Customer Doorstep'}
-                  </Text>
-                </View>
-
-                <View style={styles.btnRow}>
-                  <TouchableOpacity
-                    disabled={actingId === d.id}
-                    onPress={() => handleDecline(d.id)}
-                    style={styles.declineBtn}
-                  >
-                    <Text style={styles.declineText}>Decline</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    disabled={actingId === d.id}
-                    onPress={() => handleAccept(d.id)}
-                    style={styles.acceptBtn}
-                  >
-                    <Text style={styles.acceptText}>
-                      {actingId === d.id ? 'Accepting...' : 'Accept Job'}
-                    </Text>
-                  </TouchableOpacity>
-                </View>
+          <>
+            <View style={styles.radarBanner}>
+              <Radar size={20} color={COLORS.white} />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.radarTitle}>Live Radar Dispatch Feed</Text>
+                <Text style={styles.radarSub}>
+                  {isOnline
+                    ? 'Listening for Quick 10-Min & Doorstep Service jobs nearby'
+                    : 'Toggle ON above to receive dispatches'}
+                </Text>
               </View>
-            );
-          })
+            </View>
+
+            {!isOnline ? (
+              <View style={styles.emptyCard}>
+                <Text style={styles.emptyTitle}>You are Offline</Text>
+                <Text style={styles.emptySub}>Turn the switch ON in the header to go online.</Text>
+              </View>
+            ) : broadcasts.length === 0 ? (
+              <View style={styles.emptyCard}>
+                <Text style={styles.emptyTitle}>Scanning Nearby Stores...</Text>
+                <Text style={styles.emptySub}>
+                  Incoming orders automatically pop up with a 66s ring & accept button.
+                </Text>
+              </View>
+            ) : (
+              broadcasts.map((d) => {
+                const ord = d.order || {};
+                const vendor = ord.vendor || {};
+                return (
+                  <View key={d.id} style={styles.jobCard}>
+                    <View style={styles.jobTop}>
+                      <Text style={styles.orderNum}>Order #{ord.orderNumber || d.id.slice(-6)}</Text>
+                      <Text style={styles.feeText}>Payout ₹{Number(d.deliveryFee || 50)}</Text>
+                    </View>
+                    <View style={styles.rowGap}>
+                      <Store size={14} color={COLORS.quickOrange} />
+                      <Text style={styles.locLine} numberOfLines={2}>
+                        {vendor.businessName || d.pickupName || 'Store'} ({vendor.city || ''})
+                      </Text>
+                    </View>
+                    <View style={styles.rowGap}>
+                      <MapPin size={14} color={COLORS.shopBlue} />
+                      <Text style={styles.locLine} numberOfLines={2}>
+                        {d.dropoffAddress || ord.deliveryLine1 || 'Customer Doorstep'}
+                      </Text>
+                    </View>
+                    <View style={styles.btnRow}>
+                      <TouchableOpacity onPress={() => declineOrder(d.id)} style={styles.declineBtn}>
+                        <Text style={styles.declineText}>Decline</Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity onPress={() => acceptOrder(d.id)} style={styles.acceptBtn}>
+                        <Text style={styles.acceptText}>Accept Job</Text>
+                      </TouchableOpacity>
+                    </View>
+                  </View>
+                );
+              })
+            )}
+          </>
         )}
       </ScrollView>
     </SafeAreaView>
@@ -234,31 +235,68 @@ export const RiderRadarScreen: React.FC = () => {
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: COLORS.bg },
-  topBar: {
+  header: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
     backgroundColor: COLORS.white,
     paddingHorizontal: 14,
-    paddingVertical: 12,
+    paddingVertical: 10,
     borderBottomWidth: 1,
     borderBottomColor: COLORS.border,
   },
-  riderName: { fontSize: 15.5, fontWeight: '900', color: COLORS.graphite },
-  statusMeta: { flexDirection: 'row', marginTop: 3 },
-  approvedPill: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  approvedText: { fontSize: 11, fontWeight: '700', color: COLORS.success },
-  pendingPill: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  pendingText: { fontSize: 11, fontWeight: '700', color: COLORS.warning },
-  topRight: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  onlineSwitch: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  onlineLabel: { fontSize: 10.5, fontWeight: '900' },
-  logoutBtn: {
-    padding: 8,
-    backgroundColor: '#FEF2F2',
-    borderRadius: 10,
+  riderName: { fontSize: 15, fontWeight: '900', color: COLORS.graphite },
+  metaRow: { flexDirection: 'row', marginTop: 2 },
+  badgeOk: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  badgeOkText: { fontSize: 11, fontWeight: '700', color: COLORS.success },
+  badgePending: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  badgePendingText: { fontSize: 11, fontWeight: '700', color: COLORS.warning },
+  headerActions: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  gpsIconBtn: { padding: 8, borderRadius: 10, backgroundColor: '#F1F5F9' },
+  switchWrap: { flexDirection: 'row', alignItems: 'center', gap: 2 },
+  onlineTxt: { fontSize: 10, fontWeight: '900' },
+  logoutBtn: { padding: 8, borderRadius: 10, backgroundColor: '#FEF2F2' },
+  body: { padding: 14, gap: 10, paddingBottom: 28 },
+  locAlertBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: '#FEF3C7',
+    borderWidth: 1,
+    borderColor: '#F59E0B',
+    borderRadius: 14,
+    padding: 12,
   },
-  body: { padding: 14, gap: 12, paddingBottom: 28 },
+  locAlertTitle: { fontSize: 13, fontWeight: '900', color: '#92400E' },
+  locAlertSub: { fontSize: 11.5, color: '#92400E', marginTop: 1 },
+  kpiRow: { flexDirection: 'row', gap: 8 },
+  kpiCard: {
+    flex: 1,
+    backgroundColor: COLORS.white,
+    borderRadius: 14,
+    padding: 10,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+  kpiLabel: { fontSize: 9.5, fontWeight: '900', color: COLORS.slate },
+  kpiVal: { fontSize: 16, fontWeight: '900', color: COLORS.graphite, marginTop: 2 },
+  schedCard: {
+    backgroundColor: '#ECFDF5',
+    borderWidth: 1,
+    borderColor: '#A7F3D0',
+    borderRadius: 16,
+    padding: 14,
+    gap: 6,
+  },
+  schedTitle: { fontSize: 14, fontWeight: '900', color: '#065F46' },
+  schedAddr: { fontSize: 12, color: '#047857' },
+  startSvcBtn: {
+    marginTop: 4,
+    backgroundColor: COLORS.quickGreen,
+    borderRadius: 10,
+    paddingVertical: 10,
+    alignItems: 'center',
+  },
+  startSvcText: { color: COLORS.white, fontWeight: '900', fontSize: 13 },
   radarBanner: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -278,7 +316,7 @@ const styles = StyleSheet.create({
     borderColor: COLORS.border,
   },
   emptyTitle: { fontSize: 15, fontWeight: '800', color: COLORS.graphite },
-  emptySub: { fontSize: 12, color: COLORS.slate, textAlign: 'center', marginTop: 5 },
+  emptySub: { fontSize: 12, color: COLORS.slate, textAlign: 'center', marginTop: 4 },
   jobCard: {
     backgroundColor: COLORS.white,
     borderRadius: 16,
@@ -289,30 +327,24 @@ const styles = StyleSheet.create({
   },
   jobTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   orderNum: { fontSize: 14.5, fontWeight: '900', color: COLORS.graphite },
-  feeBadge: {
-    backgroundColor: '#ECFDF5',
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 8,
-  },
-  feeText: { fontSize: 11, fontWeight: '800', color: COLORS.quickGreen },
-  locRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 7 },
-  locText: { fontSize: 12.5, color: COLORS.slate, flex: 1 },
+  feeText: { fontSize: 12.5, fontWeight: '900', color: COLORS.quickGreen },
+  rowGap: { flexDirection: 'row', alignItems: 'center', gap: 7 },
+  locLine: { fontSize: 12.5, color: COLORS.slate, flex: 1 },
   btnRow: { flexDirection: 'row', gap: 10, marginTop: 4 },
   declineBtn: {
     flex: 1,
     borderWidth: 1,
     borderColor: COLORS.border,
-    borderRadius: 12,
-    paddingVertical: 11,
+    borderRadius: 11,
+    paddingVertical: 10,
     alignItems: 'center',
   },
   declineText: { fontSize: 13, fontWeight: '800', color: COLORS.slate },
   acceptBtn: {
     flex: 2,
     backgroundColor: COLORS.quickOrange,
-    borderRadius: 12,
-    paddingVertical: 11,
+    borderRadius: 11,
+    paddingVertical: 10,
     alignItems: 'center',
   },
   acceptText: { fontSize: 13.5, fontWeight: '900', color: COLORS.white },

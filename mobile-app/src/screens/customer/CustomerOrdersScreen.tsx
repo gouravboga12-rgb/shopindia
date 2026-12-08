@@ -9,13 +9,25 @@ import {
   Modal,
   Alert,
   Share,
+  Linking,
   StyleSheet,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Package, MapPin, Share2, XCircle, CheckCircle2, X } from 'lucide-react-native';
-import { api } from '../../api/client';
+import { io } from 'socket.io-client';
+import {
+  Package,
+  MapPin,
+  Share2,
+  XCircle,
+  CheckCircle2,
+  X,
+  Phone,
+  Bike,
+} from 'lucide-react-native';
+import { API_BASE, api } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
 import { useNotifications } from '../../context/NotificationContext';
+import { LiveTrackingMap } from '../../components/LiveTrackingMap';
 import { COLORS } from '../../constants/theme';
 
 const TRACK_STAGES = [
@@ -27,21 +39,33 @@ const TRACK_STAGES = [
 ];
 
 export const CustomerOrdersScreen: React.FC = () => {
-  const { isAuthenticated, isGuest, logout } = useAuth();
+  const { user, isAuthenticated, isGuest, logout } = useAuth();
   const { notifications } = useNotifications();
   const [orders, setOrders] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+
   const [trackingOrder, setTrackingOrder] = useState<any | null>(null);
+  const [trackData, setTrackData] = useState<any | null>(null);
+  const [trackLoading, setTrackLoading] = useState(false);
+  const [liveStage, setLiveStage] = useState<string>('placed');
+  const [riderCoords, setRiderCoords] = useState<{
+    lat: number;
+    lng: number;
+    bearing: number;
+    speed: number;
+  } | null>(null);
 
   const fetchOrders = useCallback(async () => {
-    if (!isAuthenticated || isGuest) {
+    if (!isAuthenticated || isGuest || !user?.email) {
       setLoading(false);
       setRefreshing(false);
       return;
     }
     try {
-      const res = await api.get<any[]>('/api/orders');
+      const res = await api.get<any[]>(
+        `/api/orders?email=${encodeURIComponent(user.email)}`
+      );
       setOrders(Array.isArray(res) ? res : []);
     } catch {
       // keep existing
@@ -49,11 +73,85 @@ export const CustomerOrdersScreen: React.FC = () => {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [isAuthenticated, isGuest]);
+  }, [isAuthenticated, isGuest, user?.email]);
 
   useEffect(() => {
     fetchOrders();
   }, [fetchOrders, notifications.length]);
+
+  const loadTrackingSnapshot = useCallback(async (orderId: string) => {
+    try {
+      const json = await api.get<any>(`/api/tracking/order/${orderId}`);
+      setTrackData(json);
+      if (json?.status) setLiveStage(json.status);
+      if (json?.currentLocation?.lat && json?.currentLocation?.lng) {
+        setRiderCoords({
+          lat: json.currentLocation.lat,
+          lng: json.currentLocation.lng,
+          bearing: json.currentLocation.bearing || 0,
+          speed: json.currentLocation.speed || 0,
+        });
+      }
+    } catch {
+      // Traditional / non-quick order fallback
+    }
+  }, []);
+
+  // Connect to Socket.IO room order_<orderId> + delivery:<deliveryId> + 5s REST fallback
+  useEffect(() => {
+    if (!trackingOrder?.id) {
+      setTrackData(null);
+      setRiderCoords(null);
+      return;
+    }
+
+    setTrackLoading(true);
+    setLiveStage(trackingOrder.delivery?.status || trackingOrder.status || 'placed');
+    loadTrackingSnapshot(trackingOrder.id).finally(() => setTrackLoading(false));
+
+    const socket = io(API_BASE, { transports: ['websocket'] });
+    socket.on('connect', () => {
+      socket.emit('join_order', { orderId: trackingOrder.id });
+      if (trackingOrder.delivery?.id) {
+        socket.emit('join_delivery', { deliveryId: trackingOrder.delivery.id });
+      }
+    });
+
+    const handleCoords = (p: any) => {
+      if (!p || p.lat === undefined) return;
+      setRiderCoords({
+        lat: Number(p.lat),
+        lng: Number(p.lng ?? p.lon ?? 0),
+        bearing: Number(p.bearing ?? p.heading ?? 0),
+        speed: Number(p.speed || 0),
+      });
+      if (p.stage) setLiveStage(p.stage);
+    };
+
+    const handleStage = (p: any) => {
+      if (p?.stage) setLiveStage(p.stage);
+    };
+
+    socket.on('captain_location_changed', handleCoords);
+    socket.on('delivery:location_update', handleCoords);
+    socket.on('delivery:stage_changed', handleStage);
+
+    const pollTimer = setInterval(() => {
+      loadTrackingSnapshot(trackingOrder.id);
+    }, 5000);
+
+    return () => {
+      clearInterval(pollTimer);
+      socket.off('captain_location_changed', handleCoords);
+      socket.off('delivery:location_update', handleCoords);
+      socket.off('delivery:stage_changed', handleStage);
+      socket.emit('leave_order', { orderId: trackingOrder.id });
+      if (trackingOrder.delivery?.id) {
+        socket.emit('leave_delivery', { deliveryId: trackingOrder.delivery.id });
+      }
+      socket.disconnect();
+    };
+  }, [trackingOrder?.id, trackingOrder?.delivery?.id, loadTrackingSnapshot]);
 
   const handleCancelOrder = (orderId: string) => {
     Alert.alert('Cancel Order?', 'Are you sure you want to cancel this order?', [
@@ -91,7 +189,7 @@ export const CustomerOrdersScreen: React.FC = () => {
         <View style={styles.emptyBox}>
           <Package size={44} color={COLORS.slate} />
           <Text style={styles.emptyTitle}>Sign In to View Orders</Text>
-          <Text style={styles.emptySub}>Track deliveries, OTPs, and order receipts.</Text>
+          <Text style={styles.emptySub}>Track live deliveries, OTPs, and order receipts.</Text>
           <TouchableOpacity onPress={logout} style={styles.loginBtn}>
             <Text style={styles.loginBtnText}>Go to Sign In</Text>
           </TouchableOpacity>
@@ -99,6 +197,13 @@ export const CustomerOrdersScreen: React.FC = () => {
       </SafeAreaView>
     );
   }
+
+  const normalizedStage = String(liveStage || 'placed').toLowerCase();
+  const canShowLiveMap =
+    Boolean(trackData) &&
+    ['picked_up', 'out_for_delivery', 'arrived_customer', 'arrived', 'delivered'].includes(
+      normalizedStage
+    );
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
@@ -161,12 +266,14 @@ export const CustomerOrdersScreen: React.FC = () => {
                 </View>
 
                 <Text style={styles.dateText}>
-                  {new Date(order.createdAt).toLocaleString()} • {String(order.type || 'shop').replace(/_/g, ' ')}
+                  {new Date(order.createdAt).toLocaleString()} •{' '}
+                  {String(order.type || 'shop').replace(/_/g, ' ')}
                 </Text>
 
                 {(order.items || []).map((it: any) => (
                   <Text key={it.id} style={styles.itemLine} numberOfLines={1}>
-                    • {it.name} × {it.quantity} — ₹{Number(it.price * it.quantity).toLocaleString('en-IN')}
+                    • {it.name} × {it.quantity} — ₹
+                    {Number(it.price * it.quantity).toLocaleString('en-IN')}
                   </Text>
                 ))}
 
@@ -186,7 +293,7 @@ export const CustomerOrdersScreen: React.FC = () => {
                       style={styles.trackBtn}
                     >
                       <MapPin size={13} color={COLORS.navy} />
-                      <Text style={styles.trackText}>Track</Text>
+                      <Text style={styles.trackText}>Track Live</Text>
                     </TouchableOpacity>
                     <TouchableOpacity
                       onPress={() => handleShareReceipt(order)}
@@ -220,38 +327,103 @@ export const CustomerOrdersScreen: React.FC = () => {
         <View style={styles.modalBackdrop}>
           <View style={styles.modalCard}>
             <View style={styles.modalTop}>
-              <Text style={styles.modalTitle}>Tracking #{trackingOrder?.orderNumber}</Text>
+              <Text style={styles.modalTitle}>Live Tracking #{trackingOrder?.orderNumber}</Text>
               <TouchableOpacity onPress={() => setTrackingOrder(null)}>
                 <X size={20} color={COLORS.graphite} />
               </TouchableOpacity>
             </View>
 
-            <View style={styles.stageList}>
-              {TRACK_STAGES.map((st, idx) => {
-                const curStatus = String(trackingOrder?.status || 'placed').toLowerCase();
-                const curIdx = TRACK_STAGES.indexOf(curStatus);
-                const done = curIdx >= idx || curStatus === 'delivered';
-                return (
-                  <View key={st} style={styles.stageRow}>
-                    <CheckCircle2
-                      size={18}
-                      color={done ? COLORS.quickGreen : '#CBD5E1'}
-                    />
-                    <Text style={[styles.stageLabel, done && { color: COLORS.graphite, fontWeight: '800' }]}>
-                      {st.replace(/_/g, ' ').toUpperCase()}
-                    </Text>
+            <ScrollView showsVerticalScrollIndicator={false}>
+              {trackLoading ? (
+                <ActivityIndicator size="large" color={COLORS.navy} style={{ marginVertical: 30 }} />
+              ) : canShowLiveMap ? (
+                <LiveTrackingMap
+                  pickup={trackData.pickup}
+                  dropoff={trackData.dropoff}
+                  rider={{
+                    lat: riderCoords?.lat,
+                    lng: riderCoords?.lng,
+                    bearing: riderCoords?.bearing,
+                    speed: riderCoords?.speed,
+                    name: trackData.rider?.name,
+                  }}
+                  currentStage={normalizedStage}
+                  viewerRole="customer"
+                  height={230}
+                />
+              ) : (
+                <View style={styles.awaitCard}>
+                  <View style={styles.awaitIcon}>
+                    <Bike size={24} color={COLORS.quickOrange} />
                   </View>
-                );
-              })}
-            </View>
+                  <Text style={styles.awaitTitle}>
+                    {normalizedStage === 'assigned' || normalizedStage === 'arrived_pickup'
+                      ? 'Partner Assigned — Heading to Store'
+                      : 'Awaiting Captain Dispatch'}
+                  </Text>
+                  <Text style={styles.awaitSub}>
+                    Live rotating bike tracking opens automatically once your partner picks up your order.
+                  </Text>
+                </View>
+              )}
 
-            {trackingOrder?.delivery?.deliveryOtp ? (
-              <View style={styles.otpBanner}>
-                <Text style={styles.otpText}>
-                  Share OTP {trackingOrder.delivery.deliveryOtp} with Rider / Technician
-                </Text>
+              {trackData?.rider && (
+                <View style={styles.riderStrip}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.riderLabel}>Assigned Captain</Text>
+                    <Text style={styles.riderName}>{trackData.rider.name}</Text>
+                    {trackData.rider.vehicleNumber ? (
+                      <Text style={styles.riderVehicle}>{trackData.rider.vehicleNumber}</Text>
+                    ) : null}
+                  </View>
+                  {trackData.rider.phone ? (
+                    <TouchableOpacity
+                      onPress={() => Linking.openURL(`tel:${trackData.rider.phone}`)}
+                      style={styles.callRiderBtn}
+                    >
+                      <Phone size={15} color={COLORS.white} />
+                      <Text style={styles.callRiderText}>Call</Text>
+                    </TouchableOpacity>
+                  ) : null}
+                </View>
+              )}
+
+              <View style={styles.stageList}>
+                {TRACK_STAGES.map((st, idx) => {
+                  const orderSt = String(trackingOrder?.status || normalizedStage).toLowerCase();
+                  const curIdx = TRACK_STAGES.indexOf(orderSt);
+                  const done =
+                    curIdx >= idx ||
+                    orderSt === 'delivered' ||
+                    (st === 'out_for_delivery' &&
+                      ['picked_up', 'out_for_delivery', 'arrived_customer', 'delivered'].includes(
+                        normalizedStage
+                      ));
+                  return (
+                    <View key={st} style={styles.stageRow}>
+                      <CheckCircle2 size={17} color={done ? COLORS.quickGreen : '#CBD5E1'} />
+                      <Text
+                        style={[
+                          styles.stageLabel,
+                          done && { color: COLORS.graphite, fontWeight: '800' },
+                        ]}
+                      >
+                        {st.replace(/_/g, ' ').toUpperCase()}
+                      </Text>
+                    </View>
+                  );
+                })}
               </View>
-            ) : null}
+
+              {(trackData?.deliveryOtp || trackingOrder?.delivery?.deliveryOtp) && (
+                <View style={[styles.otpBanner, { marginTop: 14 }]}>
+                  <Text style={styles.otpText}>
+                    Share OTP {trackData?.deliveryOtp || trackingOrder.delivery.deliveryOtp} with
+                    Captain on arrival
+                  </Text>
+                </View>
+              )}
+            </ScrollView>
           </View>
         </View>
       </Modal>
@@ -299,7 +471,7 @@ const styles = StyleSheet.create({
     borderColor: '#FED7AA',
     borderWidth: 1,
     borderRadius: 10,
-    padding: 8,
+    padding: 9,
     marginTop: 8,
   },
   otpText: { fontSize: 12, fontWeight: '800', color: COLORS.quickOrange },
@@ -328,7 +500,7 @@ const styles = StyleSheet.create({
   cancelBtn: { padding: 7, backgroundColor: '#FEF2F2', borderRadius: 8 },
   modalBackdrop: {
     flex: 1,
-    backgroundColor: 'rgba(15, 23, 42, 0.5)',
+    backgroundColor: 'rgba(15, 23, 42, 0.55)',
     justifyContent: 'flex-end',
   },
   modalCard: {
@@ -336,16 +508,59 @@ const styles = StyleSheet.create({
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
     padding: 20,
-    paddingBottom: 32,
+    paddingBottom: 28,
+    maxHeight: '88%',
   },
   modalTop: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 16,
+    marginBottom: 14,
   },
   modalTitle: { fontSize: 16, fontWeight: '900', color: COLORS.graphite },
-  stageList: { gap: 14 },
-  stageRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  stageLabel: { fontSize: 13, fontWeight: '600', color: COLORS.slate },
+  awaitCard: {
+    backgroundColor: '#FFF7ED',
+    borderColor: '#FED7AA',
+    borderWidth: 1,
+    borderRadius: 16,
+    padding: 18,
+    alignItems: 'center',
+    gap: 6,
+  },
+  awaitIcon: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: '#FFEDD5',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  awaitTitle: { fontSize: 14.5, fontWeight: '900', color: COLORS.graphite },
+  awaitSub: { fontSize: 12, color: COLORS.slate, textAlign: 'center' },
+  riderStrip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: 14,
+    padding: 12,
+    marginTop: 12,
+  },
+  riderLabel: { fontSize: 10, fontWeight: '800', color: COLORS.slate, textTransform: 'uppercase' },
+  riderName: { fontSize: 14.5, fontWeight: '900', color: COLORS.graphite },
+  riderVehicle: { fontSize: 11.5, color: COLORS.slate, marginTop: 1 },
+  callRiderBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: COLORS.navy,
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    borderRadius: 10,
+  },
+  callRiderText: { color: COLORS.white, fontWeight: '800', fontSize: 12.5 },
+  stageList: { gap: 11, marginTop: 14 },
+  stageRow: { flexDirection: 'row', alignItems: 'center', gap: 11 },
+  stageLabel: { fontSize: 12.5, fontWeight: '600', color: COLORS.slate },
 });

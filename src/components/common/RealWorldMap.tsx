@@ -26,7 +26,7 @@ interface RealWorldMapProps {
   currentStage?: string;
   height?: string;
   darkMode?: boolean;
-  viewerRole?: 'customer' | 'rider';
+  viewerRole?: 'customer' | 'rider' | 'vendor';
   onOpenNavigation?: () => void;
 }
 
@@ -166,18 +166,27 @@ export const RealWorldMap: React.FC<RealWorldMapProps> = ({
       className: 'custom-map-marker',
       html: `
         <div style="display:flex; flex-direction:column; align-items:center; transform: translate(-50%, -50%);">
-          <div style="position:relative; width:44px; height:44px; display:flex; align-items:center; justify-content:center;">
-            <div style="position:absolute; inset:0; border-radius:50%; background:rgba(245,158,11,0.25); animation: ping 1.8s cubic-bezier(0, 0, 0.2, 1) infinite;"></div>
-            <div class="rider-bearing-circle" style="position:relative; background: linear-gradient(135deg, #f59e0b, #d97706); color:#0f172a; width:38px; height:38px; border-radius:50%; display:flex; align-items:center; justify-content:center; box-shadow: 0 4px 16px rgba(245,158,11,0.6); border: 3px solid #ffffff; transform: rotate(${bearing}deg); transition: transform 0.4s ease;">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="18.5" cy="17.5" r="3.5"/><circle cx="5.5" cy="17.5" r="3.5"/><circle cx="15" cy="5" r="1"/><path d="M12 17.5V14l-3-3 4-3 2 3h2"/></svg>
+          <div style="position:relative; width:48px; height:48px; display:flex; align-items:center; justify-content:center;">
+            <div style="position:absolute; inset:0; border-radius:50%; background:rgba(249,115,22,0.22); animation: ping 1.8s cubic-bezier(0, 0, 0.2, 1) infinite;"></div>
+            <div class="rider-bearing-circle" style="position:relative; width:40px; height:40px; border-radius:50%; background: rgba(15,23,42,0.92); display:flex; align-items:center; justify-content:center; box-shadow: 0 4px 16px rgba(249,115,22,0.55); border: 2px solid #f97316; transform: rotate(${bearing}deg); transition: transform 0.35s ease;">
+              <svg width="24" height="28" viewBox="0 0 24 32" fill="none">
+                <rect x="10" y="2" width="4" height="6" rx="2" fill="#1e293b" stroke="#cbd5e1" stroke-width="1"/>
+                <path d="M5 9L19 9" stroke="#e2e8f0" stroke-width="2.6" stroke-linecap="round"/>
+                <circle cx="5" cy="9" r="1.5" fill="#f97316"/>
+                <circle cx="19" cy="9" r="1.5" fill="#f97316"/>
+                <path d="M9 6L15 6L16 14L8 14Z" fill="#f97316"/>
+                <ellipse cx="12" cy="11" rx="3" ry="2" fill="#fde047" opacity="0.9"/>
+                <rect x="8.5" y="14" width="7" height="9" rx="3" fill="#0f2c59" stroke="#ffffff" stroke-width="1.2"/>
+                <rect x="10" y="23" width="4" height="6" rx="2" fill="#1e293b" stroke="#cbd5e1" stroke-width="1"/>
+              </svg>
             </div>
           </div>
-          <span style="background: #0f172a; color:#fde68a; font-size:9.5px; font-weight:900; font-family: monospace; padding:2px 8px; border-radius:9999px; margin-top:2px; border: 1.5px solid rgba(245,158,11,0.7); box-shadow:0 2px 10px rgba(0,0,0,0.4); white-space:nowrap;">
+          <span style="background: #0f172a; color:#fdba74; font-size:9.5px; font-weight:900; font-family: monospace; padding:2px 8px; border-radius:9999px; margin-top:2px; border: 1.5px solid rgba(249,115,22,0.7); box-shadow:0 2px 10px rgba(0,0,0,0.4); white-space:nowrap;">
             ${rider?.name ? rider.name.split(' ')[0] : 'Partner'} • LIVE
           </span>
         </div>
       `,
-      iconSize: [44, 60],
+      iconSize: [48, 64],
       iconAnchor: [0, 0],
     });
 

@@ -10,11 +10,14 @@ import {
   User,
   Wallet,
   Radio,
-  Truck,
+  PackageCheck,
+  UserCheck,
 } from 'lucide-react-native';
 import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
 import { useNotifications } from '../context/NotificationContext';
+import { RiderProvider, useRider } from '../context/RiderContext';
+import { IncomingRadarModal } from '../components/IncomingRadarModal';
 import { PortalHubLoginScreen } from '../screens/auth/PortalHubLoginScreen';
 import { CustomerHomeScreen } from '../screens/customer/CustomerHomeScreen';
 import { CustomerCategoriesScreen } from '../screens/customer/CustomerCategoriesScreen';
@@ -22,8 +25,9 @@ import { CustomerOrdersScreen } from '../screens/customer/CustomerOrdersScreen';
 import { CustomerCartScreen } from '../screens/customer/CustomerCartScreen';
 import { CustomerAccountScreen } from '../screens/customer/CustomerAccountScreen';
 import { RiderRadarScreen } from '../screens/rider/RiderRadarScreen';
-import { RiderActiveJobScreen } from '../screens/rider/RiderActiveJobScreen';
-import { RiderEarningsScreen } from '../screens/rider/RiderEarningsScreen';
+import { RiderOrdersScreen } from '../screens/rider/RiderOrdersScreen';
+import { RiderWalletScreen } from '../screens/rider/RiderWalletScreen';
+import { RiderProfileScreen } from '../screens/rider/RiderProfileScreen';
 import { COLORS } from '../constants/theme';
 
 const Tab = createBottomTabNavigator();
@@ -75,30 +79,51 @@ const CustomerTabs = () => {
   );
 };
 
-const RiderTabs = () => (
-  <Tab.Navigator
-    screenOptions={{
-      headerShown: false,
-      tabBarActiveTintColor: COLORS.quickOrange,
-      tabBarInactiveTintColor: COLORS.slate,
-    }}
-  >
-    <Tab.Screen
-      name="Radar"
-      component={RiderRadarScreen}
-      options={{ tabBarIcon: ({ color, size }) => <Radio size={size} color={color} /> }}
-    />
-    <Tab.Screen
-      name="Active"
-      component={RiderActiveJobScreen}
-      options={{ tabBarIcon: ({ color, size }) => <Truck size={size} color={color} /> }}
-    />
-    <Tab.Screen
-      name="Earnings"
-      component={RiderEarningsScreen}
-      options={{ tabBarIcon: ({ color, size }) => <Wallet size={size} color={color} /> }}
-    />
-  </Tab.Navigator>
+const RiderTabsInner = () => {
+  const { activeDelivery } = useRider();
+
+  return (
+    <>
+      <Tab.Navigator
+        screenOptions={{
+          headerShown: false,
+          tabBarActiveTintColor: COLORS.quickOrange,
+          tabBarInactiveTintColor: COLORS.slate,
+        }}
+      >
+        <Tab.Screen
+          name="Radar"
+          component={RiderRadarScreen}
+          options={{ tabBarIcon: ({ color, size }) => <Radio size={size} color={color} /> }}
+        />
+        <Tab.Screen
+          name="Deliveries"
+          component={RiderOrdersScreen}
+          options={{
+            tabBarBadge: activeDelivery ? 1 : undefined,
+            tabBarIcon: ({ color, size }) => <PackageCheck size={size} color={color} />,
+          }}
+        />
+        <Tab.Screen
+          name="Wallet"
+          component={RiderWalletScreen}
+          options={{ tabBarIcon: ({ color, size }) => <Wallet size={size} color={color} /> }}
+        />
+        <Tab.Screen
+          name="Profile"
+          component={RiderProfileScreen}
+          options={{ tabBarIcon: ({ color, size }) => <UserCheck size={size} color={color} /> }}
+        />
+      </Tab.Navigator>
+      <IncomingRadarModal />
+    </>
+  );
+};
+
+const RiderPortalShell = () => (
+  <RiderProvider>
+    <RiderTabsInner />
+  </RiderProvider>
 );
 
 export const RootNavigator: React.FC = () => {
@@ -117,7 +142,7 @@ export const RootNavigator: React.FC = () => {
       {!isAuthenticated && !isGuest ? (
         <PortalHubLoginScreen />
       ) : activePortal === 'rider' ? (
-        <RiderTabs />
+        <RiderPortalShell />
       ) : (
         <CustomerTabs />
       )}

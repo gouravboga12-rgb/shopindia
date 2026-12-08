@@ -1,5 +1,6 @@
 const express = require('express');
 const https = require('https');
+const jwt = require('jsonwebtoken');
 const prisma = require('../lib/prisma');
 const { getDeliveryLocation } = require('../lib/socket');
 
@@ -264,6 +265,7 @@ router.get('/order/:orderId', async (req, res) => {
           select: {
             id: true,
             orderNumber: true,
+            customerId: true,
             status: true,
             type: true,
             total: true,
@@ -306,6 +308,19 @@ router.get('/order/:orderId', async (req, res) => {
       return res.status(404).json({ error: 'No quick delivery record found for this order.' });
     }
 
+    // Scope customer access strictly to the logged-in customer
+    const authHeader = req.headers.authorization || '';
+    if (authHeader.startsWith('Bearer ')) {
+      try {
+        const decoded = jwt.verify(authHeader.slice(7), process.env.JWT_SECRET || 'shopindia_dev_secret');
+        if (decoded?.role === 'customer' && delivery.order?.customerId && decoded.userId !== delivery.order.customerId) {
+          return res.status(403).json({ error: 'You are not authorized to view tracking for this order.' });
+        }
+      } catch {
+        // Ignore invalid token for public fallback
+      }
+    }
+
     const vendorLat = delivery.order?.vendor?.lat || 17.3732;
     const vendorLng = delivery.order?.vendor?.lng || 78.5385;
 
@@ -321,7 +336,7 @@ router.get('/order/:orderId', async (req, res) => {
     }
 
     // Get live in-memory location ping if actively streaming, or fallback to rider profile coords
-    const livePing = getDeliveryLocation(delivery.id);
+    const livePing = getDeliveryLocation(delivery.id) || getDeliveryLocation(delivery.orderId);
     const lastLat = livePing?.lat ?? delivery.riderProfile?.currentLat ?? pickupLat;
     const lastLng = livePing?.lng ?? delivery.riderProfile?.currentLng ?? pickupLng;
 

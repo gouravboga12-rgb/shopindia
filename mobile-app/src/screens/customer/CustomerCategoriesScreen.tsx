@@ -326,3 +326,4 @@ const styles = StyleSheet.create({
   },
   qty: { fontSize: 12, fontWeight: '900', color: COLORS.navy },
 });
+

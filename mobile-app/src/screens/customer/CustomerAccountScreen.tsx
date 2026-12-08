@@ -8,23 +8,48 @@ import {
   RefreshControl,
   Modal,
   Alert,
+  Image,
   StyleSheet,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Bell, LogOut, MapPin, Plus, Headphones, Check } from 'lucide-react-native';
+import {
+  Bell,
+  LogOut,
+  MapPin,
+  Plus,
+  Headphones,
+  Check,
+  Heart,
+  UserCheck,
+  Trash2,
+  LayoutDashboard,
+} from 'lucide-react-native';
 import { api } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
 import { useNotifications } from '../../context/NotificationContext';
+import { useCart } from '../../context/CartContext';
+import { resolveImageUrl } from '../../components/ProductDetailModal';
 import { COLORS } from '../../constants/theme';
+
+type AccountSection = 'overview' | 'wishlist' | 'addresses' | 'notifications' | 'profile' | 'support';
 
 export const CustomerAccountScreen: React.FC = () => {
   const { user, isAuthenticated, isGuest, logout } = useAuth();
   const { expoPushToken, notifications, unreadCount, markAllRead, sendTestPush, showInAppBanner } =
     useNotifications();
+  const { addToCart } = useCart();
 
+  const [section, setSection] = useState<AccountSection>('overview');
   const [serverNotifs, setServerNotifs] = useState<any[]>([]);
   const [addresses, setAddresses] = useState<any[]>([]);
+  const [wishlist, setWishlist] = useState<any[]>([]);
+  const [ordersCount, setOrdersCount] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
+
+  // Profile form
+  const [profName, setProfName] = useState(user?.name || '');
+  const [profPhone, setProfPhone] = useState(user?.phone || '');
+  const [savingProfile, setSavingProfile] = useState(false);
 
   // Add address modal
   const [addrModal, setAddrModal] = useState(false);
@@ -34,7 +59,7 @@ export const CustomerAccountScreen: React.FC = () => {
   const [stateName, setStateName] = useState('Telangana');
   const [pincode, setPincode] = useState('500060');
 
-  // Support ticket form
+  // Support ticket
   const [subject, setSubject] = useState('');
   const [message, setMessage] = useState('');
   const [sendingTicket, setSendingTicket] = useState(false);
@@ -45,16 +70,21 @@ export const CustomerAccountScreen: React.FC = () => {
       return;
     }
     try {
-      const [notifRes, addrRes] = await Promise.all([
+      const [notifRes, addrRes, wishRes, ordersRes] = await Promise.all([
         api.get<any>('/api/customer/notifications').catch(() => ({ notifications: [] })),
         api.get<any>('/api/customer/addresses').catch(() => ({ addresses: [] })),
+        api.get<any>('/api/customer/wishlist').catch(() => ({ wishlist: [] })),
+        api.get<any[]>(`/api/orders?email=${encodeURIComponent(user?.email || '')}`).catch(() => []),
       ]);
       setServerNotifs(notifRes?.notifications || []);
       setAddresses(addrRes?.addresses || []);
+      const wList = Array.isArray(wishRes?.wishlist) ? wishRes.wishlist : Array.isArray(wishRes) ? wishRes : [];
+      setWishlist(wList);
+      setOrdersCount(Array.isArray(ordersRes) ? ordersRes.length : 0);
     } finally {
       setRefreshing(false);
     }
-  }, [isAuthenticated, isGuest]);
+  }, [isAuthenticated, isGuest, user?.email]);
 
   useEffect(() => {
     loadAccount();
@@ -91,6 +121,27 @@ export const CustomerAccountScreen: React.FC = () => {
     }
   };
 
+  const handleRemoveWishlist = async (productId: string) => {
+    setWishlist((prev) => prev.filter((it) => (it.productId || it.product?.id || it.id) !== productId));
+    await api.delete(`/api/customer/wishlist/${productId}`).catch(() => {});
+  };
+
+  const handleSaveProfile = async () => {
+    if (!profName.trim()) return;
+    setSavingProfile(true);
+    try {
+      await api.put('/api/customer/profile', {
+        name: profName.trim(),
+        phone: profPhone.trim(),
+      });
+      showInAppBanner({ title: 'Profile Updated', body: 'Your account details are saved.' });
+    } catch (err: any) {
+      Alert.alert('Profile Error', err?.message || 'Could not save profile.');
+    } finally {
+      setSavingProfile(false);
+    }
+  };
+
   const handleSendTicket = async () => {
     if (!subject.trim() || !message.trim()) {
       Alert.alert('Required', 'Please enter both issue subject and details.');
@@ -109,7 +160,7 @@ export const CustomerAccountScreen: React.FC = () => {
       setMessage('');
       showInAppBanner({
         title: 'Support Ticket Created',
-        body: 'Our support specialist has received your message.',
+        body: 'Our support team received your inquiry.',
       });
     } catch (err: any) {
       Alert.alert('Support Error', err?.message || 'Could not submit ticket.');
@@ -118,20 +169,47 @@ export const CustomerAccountScreen: React.FC = () => {
     }
   };
 
+  const MENU_TABS: Array<{ id: AccountSection; label: string; icon: React.ComponentType<any> }> = [
+    { id: 'overview', label: 'Dashboard', icon: LayoutDashboard },
+    { id: 'wishlist', label: `Wishlist (${wishlist.length})`, icon: Heart },
+    { id: 'addresses', label: `Addresses (${addresses.length})`, icon: MapPin },
+    { id: 'notifications', label: `Alerts (${unreadCount})`, icon: Bell },
+    { id: 'profile', label: 'Profile', icon: UserCheck },
+    { id: 'support', label: 'Support', icon: Headphones },
+  ];
+
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
       <View style={styles.topBar}>
-        <View>
+        <View style={{ flex: 1 }}>
           <Text style={styles.name}>{isGuest ? 'Guest Shopper' : user?.name || 'Customer'}</Text>
-          <Text style={styles.sub}>
+          <Text style={styles.sub} numberOfLines={1}>
             {isGuest ? 'Sign in for full orders & notifications' : `${user?.email || ''} ${user?.phone ? `• ${user.phone}` : ''}`}
           </Text>
         </View>
         <TouchableOpacity onPress={logout} style={styles.logoutBtn}>
           <LogOut size={15} color={COLORS.danger} />
-          <Text style={styles.logoutText}>{isGuest ? 'Sign In' : 'Switch / Logout'}</Text>
+          <Text style={styles.logoutText}>{isGuest ? 'Sign In' : 'Switch'}</Text>
         </TouchableOpacity>
       </View>
+
+      {/* Website Dashboard Sidebar Cloned as Clean Horizontal Strip */}
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.menuBar} contentContainerStyle={styles.menuRow}>
+        {MENU_TABS.map((t) => {
+          const Icon = t.icon;
+          const active = section === t.id;
+          return (
+            <TouchableOpacity
+              key={t.id}
+              onPress={() => setSection(t.id)}
+              style={[styles.menuPill, active && styles.menuPillActive]}
+            >
+              <Icon size={14} color={active ? COLORS.white : COLORS.navy} />
+              <Text style={[styles.menuText, active && { color: COLORS.white }]}>{t.label}</Text>
+            </TouchableOpacity>
+          );
+        })}
+      </ScrollView>
 
       <ScrollView
         contentContainerStyle={styles.body}
@@ -145,56 +223,125 @@ export const CustomerAccountScreen: React.FC = () => {
           />
         }
       >
-        {/* Notifications & Push Diagnostics */}
-        <View style={styles.card}>
-          <View style={styles.cardHead}>
-            <View style={styles.rowTitle}>
-              <Bell size={16} color={COLORS.navy} />
-              <Text style={styles.cardTitle}>Notifications & Push Alerts ({unreadCount})</Text>
+        {section === 'overview' && (
+          <View style={styles.statsRow}>
+            <View style={styles.statCard}>
+              <Text style={styles.statNum}>{ordersCount}</Text>
+              <Text style={styles.statLbl}>Orders</Text>
             </View>
-            <TouchableOpacity onPress={handleMarkAllRead}>
-              <Text style={styles.linkText}>Mark read</Text>
-            </TouchableOpacity>
+            <View style={styles.statCard}>
+              <Text style={styles.statNum}>{wishlist.length}</Text>
+              <Text style={styles.statLbl}>Wishlist</Text>
+            </View>
+            <View style={styles.statCard}>
+              <Text style={styles.statNum}>{addresses.length}</Text>
+              <Text style={styles.statLbl}>Addresses</Text>
+            </View>
           </View>
+        )}
 
-          <Text style={styles.pushStatus}>
-            External Push: {expoPushToken ? 'Registered ✓' : isGuest ? 'Sign in required' : 'Emulator / Pending'}
-          </Text>
-
-          {!isGuest && (
-            <View style={styles.btnRow}>
-              <TouchableOpacity
-                onPress={() =>
-                  showInAppBanner({
-                    title: 'ShopIndia Live Alert',
-                    body: 'In-app notification banner verified!',
-                  })
-                }
-                style={styles.secondaryBtn}
-              >
-                <Text style={styles.secondaryBtnText}>Test In-App Alert</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                onPress={() =>
-                  sendTestPush().catch((e) => Alert.alert('Push Notice', e?.message || 'Register on a physical device to receive external push.'))
-                }
-                style={styles.primaryBtn}
-              >
-                <Text style={styles.primaryBtnText}>Send External Push</Text>
+        {(section === 'overview' || section === 'notifications') && (
+          <View style={styles.card}>
+            <View style={styles.cardHead}>
+              <View style={styles.rowTitle}>
+                <Bell size={16} color={COLORS.navy} />
+                <Text style={styles.cardTitle}>Notifications & External Push ({unreadCount})</Text>
+              </View>
+              <TouchableOpacity onPress={handleMarkAllRead}>
+                <Text style={styles.linkText}>Mark read</Text>
               </TouchableOpacity>
             </View>
-          )}
+            <Text style={styles.pushStatus}>
+              Push Token: {expoPushToken ? 'Registered ✓' : isGuest ? 'Sign in required' : 'Emulator / Pending'}
+            </Text>
+            {!isGuest && (
+              <View style={styles.btnRow}>
+                <TouchableOpacity
+                  onPress={() =>
+                    showInAppBanner({
+                      title: 'ShopIndia Live Alert',
+                      body: 'In-app notification banner is active.',
+                    })
+                  }
+                  style={styles.secondaryBtn}
+                >
+                  <Text style={styles.secondaryBtnText}>Test In-App Alert</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  onPress={() =>
+                    sendTestPush().catch((e) =>
+                      Alert.alert('Push Info', e?.message || 'Test external push on a physical phone.')
+                    )
+                  }
+                  style={styles.primaryBtn}
+                >
+                  <Text style={styles.primaryBtnText}>Send External Push</Text>
+                </TouchableOpacity>
+              </View>
+            )}
+            {[...notifications, ...serverNotifs].slice(0, 8).map((n, idx) => (
+              <View key={n.id || `n-${idx}`} style={styles.notifRow}>
+                <Text style={styles.notifTitle}>{n.title || 'Update'}</Text>
+                <Text style={styles.notifBody}>{n.body || n.message || ''}</Text>
+              </View>
+            ))}
+          </View>
+        )}
 
-          {[...notifications, ...serverNotifs].slice(0, 6).map((n, idx) => (
-            <View key={n.id || `n-${idx}`} style={styles.notifRow}>
-              <Text style={styles.notifTitle}>{n.title || 'Update'}</Text>
-              <Text style={styles.notifBody}>{n.body || n.message || ''}</Text>
+        {(section === 'overview' || section === 'wishlist') && !isGuest && (
+          <View style={styles.card}>
+            <View style={styles.rowTitle}>
+              <Heart size={16} color={COLORS.danger} />
+              <Text style={styles.cardTitle}>Saved Wishlist ({wishlist.length})</Text>
             </View>
-          ))}
-        </View>
+            {wishlist.length === 0 ? (
+              <Text style={styles.emptyMini}>Tap the heart icon on products to save them here.</Text>
+            ) : (
+              wishlist.map((w: any) => {
+                const prod = w.product || w;
+                const pid = w.productId || prod.id;
+                return (
+                  <View key={pid} style={styles.wishRow}>
+                    <Image
+                      source={{ uri: resolveImageUrl(prod.images?.[0]?.url || prod.image) }}
+                      style={styles.wishImg}
+                    />
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.wishTitle} numberOfLines={1}>
+                        {prod.name || prod.title}
+                      </Text>
+                      <Text style={styles.wishPrice}>
+                        ₹{Number(prod.price || 0).toLocaleString('en-IN')}
+                      </Text>
+                    </View>
+                    <TouchableOpacity
+                      onPress={() =>
+                        addToCart({
+                          id: pid,
+                          title: prod.name || prod.title,
+                          price: prod.price,
+                          originalPrice: prod.mrp || prod.price,
+                          image: prod.images?.[0]?.url || prod.image || '',
+                          vertical: 'shop',
+                          rating: 4.5,
+                          ratingCount: 0,
+                        })
+                      }
+                      style={styles.moveCartBtn}
+                    >
+                      <Text style={styles.moveCartText}>+ Cart</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity onPress={() => handleRemoveWishlist(pid)}>
+                      <Trash2 size={15} color={COLORS.danger} />
+                    </TouchableOpacity>
+                  </View>
+                );
+              })
+            )}
+          </View>
+        )}
 
-        {/* Saved Addresses */}
-        {!isGuest && (
+        {(section === 'overview' || section === 'addresses') && !isGuest && (
           <View style={styles.card}>
             <View style={styles.cardHead}>
               <View style={styles.rowTitle}>
@@ -220,39 +367,57 @@ export const CustomerAccountScreen: React.FC = () => {
           </View>
         )}
 
-        {/* Support Center */}
-        <View style={styles.card}>
-          <View style={styles.rowTitle}>
-            <Headphones size={16} color={COLORS.quickGreen} />
-            <Text style={styles.cardTitle}>Customer Support</Text>
+        {section === 'profile' && !isGuest && (
+          <View style={styles.card}>
+            <Text style={styles.cardTitle}>Profile Settings</Text>
+            <TextInput value={profName} onChangeText={setProfName} placeholder="Full Name" style={styles.input} />
+            <TextInput
+              value={profPhone}
+              onChangeText={setProfPhone}
+              placeholder="Phone Number"
+              keyboardType="phone-pad"
+              style={styles.input}
+            />
+            <TouchableOpacity
+              disabled={savingProfile}
+              onPress={handleSaveProfile}
+              style={[styles.primaryBtn, { marginTop: 12 }]}
+            >
+              <Text style={styles.primaryBtnText}>
+                {savingProfile ? 'Saving...' : 'Update Profile'}
+              </Text>
+            </TouchableOpacity>
           </View>
-          <TextInput
-            value={subject}
-            onChangeText={setSubject}
-            placeholder="Issue Subject (e.g. Order status, refund)"
-            style={styles.input}
-          />
-          <TextInput
-            value={message}
-            onChangeText={setMessage}
-            placeholder="Describe your issue..."
-            multiline
-            numberOfLines={3}
-            style={[styles.input, { height: 78, textAlignVertical: 'top' }]}
-          />
-          <TouchableOpacity
-            disabled={sendingTicket}
-            onPress={handleSendTicket}
-            style={[styles.primaryBtn, { marginTop: 10 }, sendingTicket && { opacity: 0.6 }]}
-          >
-            <Text style={styles.primaryBtnText}>
-              {sendingTicket ? 'Submitting...' : 'Submit Support Ticket'}
-            </Text>
-          </TouchableOpacity>
-        </View>
+        )}
+
+        {(section === 'overview' || section === 'support') && (
+          <View style={styles.card}>
+            <View style={styles.rowTitle}>
+              <Headphones size={16} color={COLORS.quickGreen} />
+              <Text style={styles.cardTitle}>Support Center</Text>
+            </View>
+            <TextInput value={subject} onChangeText={setSubject} placeholder="Issue Subject" style={styles.input} />
+            <TextInput
+              value={message}
+              onChangeText={setMessage}
+              placeholder="Describe your issue..."
+              multiline
+              numberOfLines={3}
+              style={[styles.input, { height: 78, textAlignVertical: 'top' }]}
+            />
+            <TouchableOpacity
+              disabled={sendingTicket}
+              onPress={handleSendTicket}
+              style={[styles.primaryBtn, { marginTop: 10 }, sendingTicket && { opacity: 0.6 }]}
+            >
+              <Text style={styles.primaryBtnText}>
+                {sendingTicket ? 'Submitting...' : 'Submit Support Ticket'}
+              </Text>
+            </TouchableOpacity>
+          </View>
+        )}
       </ScrollView>
 
-      {/* Add Address Modal */}
       <Modal visible={addrModal} transparent animationType="fade" onRequestClose={() => setAddrModal(false)}>
         <View style={styles.modalBackdrop}>
           <View style={styles.modalCard}>
@@ -292,7 +457,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     backgroundColor: COLORS.white,
     paddingHorizontal: 16,
-    paddingVertical: 14,
+    paddingVertical: 12,
     borderBottomWidth: 1,
     borderBottomColor: COLORS.border,
   },
@@ -308,7 +473,32 @@ const styles = StyleSheet.create({
     borderRadius: 10,
   },
   logoutText: { fontSize: 11.5, fontWeight: '800', color: COLORS.danger },
+  menuBar: { maxHeight: 50, backgroundColor: COLORS.white, borderBottomWidth: 1, borderBottomColor: COLORS.border },
+  menuRow: { paddingHorizontal: 12, paddingVertical: 8, gap: 8, alignItems: 'center' },
+  menuPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 99,
+    backgroundColor: '#F1F5F9',
+  },
+  menuPillActive: { backgroundColor: COLORS.navy },
+  menuText: { fontSize: 12, fontWeight: '800', color: COLORS.navy },
   body: { padding: 14, gap: 12, paddingBottom: 30 },
+  statsRow: { flexDirection: 'row', gap: 10 },
+  statCard: {
+    flex: 1,
+    backgroundColor: COLORS.white,
+    borderRadius: 14,
+    padding: 12,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+  statNum: { fontSize: 20, fontWeight: '900', color: COLORS.navy },
+  statLbl: { fontSize: 11, fontWeight: '700', color: COLORS.slate, marginTop: 2 },
   card: {
     backgroundColor: COLORS.white,
     borderRadius: 16,
@@ -316,49 +506,36 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: COLORS.border,
   },
-  cardHead: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 8,
-  },
+  cardHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 },
   rowTitle: { flexDirection: 'row', alignItems: 'center', gap: 7 },
   cardTitle: { fontSize: 14.5, fontWeight: '800', color: COLORS.graphite },
   linkText: { fontSize: 12, fontWeight: '800', color: COLORS.shopBlue },
   addSmall: { flexDirection: 'row', alignItems: 'center', gap: 3 },
   pushStatus: { fontSize: 12, color: COLORS.slate, marginBottom: 10 },
   btnRow: { flexDirection: 'row', gap: 8, marginBottom: 8 },
-  primaryBtn: {
-    flex: 1,
-    backgroundColor: COLORS.navy,
-    borderRadius: 10,
-    paddingVertical: 10,
-    alignItems: 'center',
-  },
+  primaryBtn: { flex: 1, backgroundColor: COLORS.navy, borderRadius: 10, paddingVertical: 10, alignItems: 'center' },
   primaryBtnText: { color: COLORS.white, fontSize: 12.5, fontWeight: '800' },
-  secondaryBtn: {
-    flex: 1,
-    borderWidth: 1,
-    borderColor: COLORS.navy,
-    borderRadius: 10,
-    paddingVertical: 10,
-    alignItems: 'center',
-  },
+  secondaryBtn: { flex: 1, borderWidth: 1, borderColor: COLORS.navy, borderRadius: 10, paddingVertical: 10, alignItems: 'center' },
   secondaryBtnText: { color: COLORS.navy, fontSize: 12.5, fontWeight: '800' },
-  notifRow: {
-    borderTopWidth: 1,
-    borderTopColor: COLORS.border,
-    paddingTop: 8,
-    marginTop: 8,
-  },
+  notifRow: { borderTopWidth: 1, borderTopColor: COLORS.border, paddingTop: 8, marginTop: 8 },
   notifTitle: { fontSize: 12.5, fontWeight: '800', color: COLORS.graphite },
   notifBody: { fontSize: 11.5, color: COLORS.slate, marginTop: 2 },
-  addrItem: {
+  emptyMini: { fontSize: 12, color: COLORS.slate, marginTop: 8 },
+  wishRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
     borderTopWidth: 1,
     borderTopColor: COLORS.border,
-    paddingTop: 8,
-    marginTop: 8,
+    paddingTop: 10,
+    marginTop: 10,
   },
+  wishImg: { width: 44, height: 44, borderRadius: 8, backgroundColor: '#F8FAFC' },
+  wishTitle: { fontSize: 13, fontWeight: '700', color: COLORS.graphite },
+  wishPrice: { fontSize: 12.5, fontWeight: '900', color: COLORS.navy },
+  moveCartBtn: { backgroundColor: '#EFF6FF', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8 },
+  moveCartText: { fontSize: 11.5, fontWeight: '800', color: COLORS.shopBlue },
+  addrItem: { borderTopWidth: 1, borderTopColor: COLORS.border, paddingTop: 8, marginTop: 8 },
   addrLabel: { fontSize: 12.5, fontWeight: '800', color: COLORS.navy },
   addrText: { fontSize: 12, color: COLORS.slate, marginTop: 2 },
   input: {
@@ -371,12 +548,7 @@ const styles = StyleSheet.create({
     fontSize: 13,
     marginTop: 8,
   },
-  modalBackdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(15, 23, 42, 0.5)',
-    justifyContent: 'center',
-    padding: 20,
-  },
+  modalBackdrop: { flex: 1, backgroundColor: 'rgba(15, 23, 42, 0.5)', justifyContent: 'center', padding: 20 },
   modalCard: { backgroundColor: COLORS.white, borderRadius: 20, padding: 18 },
   modalTitle: { fontSize: 16, fontWeight: '900', color: COLORS.graphite, marginBottom: 6 },
 });

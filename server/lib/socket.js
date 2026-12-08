@@ -44,7 +44,7 @@ function initSocket(server) {
       }
     });
 
-    // 2. Delivery live tracking room
+    // 2. Delivery & Order live tracking rooms
     socket.on('join_delivery', ({ deliveryId }) => {
       if (!deliveryId) return;
       socket.join(`delivery:${deliveryId}`);
@@ -59,37 +59,65 @@ function initSocket(server) {
       socket.leave(`delivery:${deliveryId}`);
     });
 
+    socket.on('join_order', (arg) => {
+      const orderId = typeof arg === 'string' ? arg : arg?.orderId;
+      if (!orderId) return;
+      socket.join(`order_${orderId}`);
+      if (activeLocations.has(`order_${orderId}`)) {
+        socket.emit('captain_location_changed', activeLocations.get(`order_${orderId}`));
+      }
+    });
+
+    socket.on('leave_order', (arg) => {
+      const orderId = typeof arg === 'string' ? arg : arg?.orderId;
+      if (!orderId) return;
+      socket.leave(`order_${orderId}`);
+    });
+
     // 3. High-frequency GPS ping from Rider (zero DB write overhead)
-    socket.on('rider:location_ping', ({ deliveryId, lat, lng, bearing = 0, speed = 0, stage }) => {
-      if (!deliveryId || !lat || !lng) return;
+    socket.on('rider:location_ping', ({ deliveryId, orderId, lat, lng, lon, bearing = 0, heading, speed = 0, stage }) => {
+      const resolvedLon = lon ?? lng;
+      const resolvedHeading = heading ?? bearing ?? 0;
+      if ((!deliveryId && !orderId) || lat === undefined || resolvedLon === undefined) return;
 
       const payload = {
-        deliveryId,
+        orderId: orderId || undefined,
+        deliveryId: deliveryId || undefined,
         lat: Number(lat),
-        lng: Number(lng),
-        bearing: Number(bearing),
+        lng: Number(resolvedLon),
+        lon: Number(resolvedLon),
+        bearing: Number(resolvedHeading),
+        heading: Number(resolvedHeading),
         speed: Number(speed),
         stage,
         updatedAt: new Date().toISOString(),
       };
 
-      activeLocations.set(deliveryId, payload);
-      socket.to(`delivery:${deliveryId}`).emit('delivery:location_update', payload);
+      if (deliveryId) {
+        activeLocations.set(deliveryId, payload);
+        io.to(`delivery:${deliveryId}`).emit('delivery:location_update', payload);
+      }
+      if (orderId) {
+        activeLocations.set(`order_${orderId}`, payload);
+        io.to(`order_${orderId}`).emit('captain_location_changed', payload);
+      }
 
+      const syncKey = deliveryId || `order_${orderId}`;
       const now = Date.now();
-      const lastSync = lastDbSync.get(deliveryId) || 0;
+      const lastSync = lastDbSync.get(syncKey) || 0;
       if (now - lastSync > 30000) {
-        lastDbSync.set(deliveryId, now);
+        lastDbSync.set(syncKey, now);
         try {
           const prisma = require('./prisma');
-          prisma.delivery.findUnique({
-            where: { id: deliveryId },
+          const whereClause = deliveryId ? { id: deliveryId } : { orderId };
+          prisma.delivery.findFirst({
+            where: whereClause,
             select: { riderProfileId: true },
           }).then((del) => {
             if (del?.riderProfileId) {
               prisma.riderProfile.update({
                 where: { id: del.riderProfileId },
-                data: { currentLat: Number(lat), currentLng: Number(lng) },
+                data: { currentLat: Number(lat), currentLng: Number(resolvedLon) },
               }).catch(() => {});
             }
           }).catch(() => {});
@@ -109,8 +137,36 @@ function getIo() {
   return io;
 }
 
-function getDeliveryLocation(deliveryId) {
-  return activeLocations.get(deliveryId) || null;
+function getDeliveryLocation(deliveryIdOrOrderId) {
+  return (
+    activeLocations.get(deliveryIdOrOrderId) ||
+    activeLocations.get(`order_${deliveryIdOrOrderId}`) ||
+    null
+  );
+}
+
+function broadcastCaptainLocation({ orderId, deliveryId, lat, lon, heading = 0, speed = 0, stage }) {
+  const payload = {
+    orderId,
+    deliveryId,
+    lat: Number(lat),
+    lng: Number(lon),
+    lon: Number(lon),
+    bearing: Number(heading),
+    heading: Number(heading),
+    speed: Number(speed),
+    stage,
+    updatedAt: new Date().toISOString(),
+  };
+
+  if (deliveryId) activeLocations.set(deliveryId, payload);
+  if (orderId) activeLocations.set(`order_${orderId}`, payload);
+
+  if (io) {
+    if (orderId) io.to(`order_${orderId}`).emit('captain_location_changed', payload);
+    if (deliveryId) io.to(`delivery:${deliveryId}`).emit('delivery:location_update', payload);
+  }
+  return payload;
 }
 
 function emitDeliveryStageChange(deliveryId, data) {
@@ -281,6 +337,7 @@ module.exports = {
   initSocket,
   getIo,
   getDeliveryLocation,
+  broadcastCaptainLocation,
   emitDeliveryStageChange,
   cleanDeliveryTracking,
   notifyNewOrder,

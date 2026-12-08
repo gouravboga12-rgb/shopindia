@@ -501,3 +501,4 @@ const styles = StyleSheet.create({
   },
   placeBtnText: { color: COLORS.white, fontSize: 15, fontWeight: '900' },
 });
+

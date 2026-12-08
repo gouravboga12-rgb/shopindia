@@ -135,13 +135,14 @@ export const LiveOrderTrackingModal: React.FC<LiveOrderTrackingModalProps> = ({
 
     const socket = getSocket();
     socket.emit('join_delivery', { deliveryId: data.deliveryId });
+    socket.emit('join_order', { orderId });
 
-    // Rider coordinate update (every ~3s from rider phone)
-    const handleLocationUpdate = (payload: { lat: number; lng: number; bearing?: number; speed?: number; stage?: string }) => {
+    // Rider coordinate update (every ~3s from rider phone or background REST push)
+    const handleLocationUpdate = (payload: { lat: number; lng?: number; lon?: number; bearing?: number; heading?: number; speed?: number; stage?: string }) => {
       setRiderCoords({
         lat: payload.lat,
-        lng: payload.lng,
-        bearing: payload.bearing || 0,
+        lng: payload.lng ?? payload.lon ?? 0,
+        bearing: payload.bearing ?? payload.heading ?? 0,
         speed: payload.speed || 0,
       });
       if (payload.stage) {
@@ -157,14 +158,17 @@ export const LiveOrderTrackingModal: React.FC<LiveOrderTrackingModalProps> = ({
     };
 
     socket.on('delivery:location_update', handleLocationUpdate);
+    socket.on('captain_location_changed', handleLocationUpdate);
     socket.on('delivery:stage_changed', handleStageChange);
 
     return () => {
       socket.off('delivery:location_update', handleLocationUpdate);
+      socket.off('captain_location_changed', handleLocationUpdate);
       socket.off('delivery:stage_changed', handleStageChange);
       socket.emit('leave_delivery', { deliveryId: data.deliveryId });
+      socket.emit('leave_order', { orderId });
     };
-  }, [data?.deliveryId]);
+  }, [data?.deliveryId, orderId]);
 
   const getStageTitle = (stage: string) => {
     switch (stage) {
@@ -275,19 +279,32 @@ export const LiveOrderTrackingModal: React.FC<LiveOrderTrackingModalProps> = ({
                 </div>
               </div>
 
-              {/* Real World Interactive Street Map (Swiggy / Zomato / Uber Style) */}
-              <RealWorldMap
-                pickup={{
-                  name: data.pickup.name,
-                  address: data.pickup.address,
-                  lat: data.pickup.lat,
-                  lng: data.pickup.lng,
-                }}
-                dropoff={{
-                  name: data.dropoff.name,
-                  address: data.dropoff.address && data.dropoff.address.replace(/[,\s]/g, '').length > 0 ? data.dropoff.address : 'Customer Doorstep',
-                  lat: data.dropoff.lat,
-                  lng: data.dropoff.lng,
+              {/* Real World Interactive Street Map (Customer sees map once partner picks up; Vendor sees immediately on accept) */}
+              {viewerRole === 'customer' && ['broadcasted', 'assigned', 'arrived_pickup', 'placed', 'confirmed', 'packed'].includes(liveStage) ? (
+                <div className="bg-slate-800/80 border border-slate-700 rounded-2xl p-6 text-center space-y-2">
+                  <div className="w-12 h-12 rounded-2xl bg-orange-500/15 border border-orange-500/30 flex items-center justify-center mx-auto text-orange-400">
+                    <Bike className="w-6 h-6 animate-pulse" />
+                  </div>
+                  <h4 className="text-sm font-black text-white">
+                    {liveStage === 'broadcasted' ? 'Awaiting Captain Dispatch' : 'Partner Heading to Store for Pickup'}
+                  </h4>
+                  <p className="text-xs text-slate-400 max-w-sm mx-auto">
+                    Live turn-by-turn bike tracking will appear automatically as soon as your partner picks up the order and heads toward your doorstep.
+                  </p>
+                </div>
+              ) : (
+                <RealWorldMap
+                  pickup={{
+                    name: data.pickup.name,
+                    address: data.pickup.address,
+                    lat: data.pickup.lat,
+                    lng: data.pickup.lng,
+                  }}
+                  dropoff={{
+                    name: data.dropoff.name,
+                    address: data.dropoff.address && data.dropoff.address.replace(/[,\s]/g, '').length > 0 ? data.dropoff.address : 'Customer Doorstep',
+                    lat: data.dropoff.lat,
+                    lng: data.dropoff.lng,
                 }}
                 rider={{
                   lat: riderCoords?.lat,
@@ -300,8 +317,9 @@ export const LiveOrderTrackingModal: React.FC<LiveOrderTrackingModalProps> = ({
                 currentStage={liveStage}
                 height="260px"
                 darkMode={true}
-                viewerRole="customer"
+                viewerRole={viewerRole}
               />
+              )}
 
               {/* Customer 4-Digit Verification OTP (Displayed for Customer) */}
               {viewerRole === 'customer' && data.deliveryOtp && (

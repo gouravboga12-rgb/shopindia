@@ -9,7 +9,7 @@ const customerAuth = require('../middleware/customerAuth');
 const { getCachedRules } = require('../lib/pricing');
 const { verifyPaymentSignature } = require('../lib/razorpay');
 const { getPlatformOperatingStatus } = require('../lib/operatingHours');
-const { notifyNewOrder, notifyOrderStatus } = require('../lib/socket');
+const { notifyNewOrder, notifyOrderStatus, broadcastCaptainLocation } = require('../lib/socket');
 const { uploadToS3 } = require('../lib/s3');
 const { buildAuthoritativeQuote } = require('../lib/quoteEngine');
 const { cancelShiprocketOrder } = require('../lib/shiprocket');
@@ -970,6 +970,71 @@ router.put('/:id/status', customerAuth, async (req, res) => {
     await prisma.order.update({ where: { id: order.id }, data: { status } });
     res.json({ ok: true, status });
   } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+/**
+ * POST /api/orders/:id/location
+ * Receives foreground/background GPS coordinates from Rider/Technician and broadcasts live.
+ */
+router.post('/:id/location', async (req, res) => {
+  try {
+    const authHeader = req.headers.authorization || '';
+    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : null;
+    if (!token) return res.status(401).json({ error: 'Authentication required.' });
+
+    let decoded;
+    try {
+      decoded = jwt.verify(token, process.env.JWT_SECRET || 'shopindia_dev_secret');
+    } catch {
+      return res.status(401).json({ error: 'Invalid or expired token.' });
+    }
+
+    if (!['rider', 'vendor', 'super_admin', 'regional_admin'].includes(decoded.role)) {
+      return res.status(403).json({ error: 'Only authorized delivery partners can push location.' });
+    }
+
+    const { lat, lon, lng, heading = 0, bearing, speed = 0, stage } = req.body || {};
+    const numLat = parseFloat(lat);
+    const numLon = parseFloat(lon ?? lng);
+    if (isNaN(numLat) || isNaN(numLon)) {
+      return res.status(400).json({ error: 'Valid lat and lon coordinates are required.' });
+    }
+
+    const numHeading = parseFloat(heading ?? bearing ?? 0) || 0;
+    const numSpeed = parseFloat(speed ?? 0) || 0;
+    const paramId = req.params.id;
+
+    const delivery = await prisma.delivery.findFirst({
+      where: { OR: [{ orderId: paramId }, { id: paramId }] },
+      select: { id: true, orderId: true, riderProfileId: true, status: true },
+    });
+
+    const targetOrderId = delivery?.orderId || paramId;
+
+    if (delivery?.riderProfileId) {
+      prisma.riderProfile
+        .update({
+          where: { id: delivery.riderProfileId },
+          data: { currentLat: numLat, currentLng: numLon },
+        })
+        .catch(() => {});
+    }
+
+    const payload = broadcastCaptainLocation({
+      orderId: targetOrderId,
+      deliveryId: delivery?.id,
+      lat: numLat,
+      lon: numLon,
+      heading: numHeading,
+      speed: numSpeed,
+      stage: stage || delivery?.status,
+    });
+
+    res.json({ success: true, ...payload });
+  } catch (err) {
+    console.error('[OrdersLocation] POST error:', err);
     res.status(500).json({ error: err.message });
   }
 });

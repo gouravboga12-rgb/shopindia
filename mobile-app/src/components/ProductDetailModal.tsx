@@ -355,3 +355,4 @@ const styles = StyleSheet.create({
   },
   oosText: { fontSize: 13.5, fontWeight: '800', color: COLORS.danger },
 });
+
