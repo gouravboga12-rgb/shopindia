@@ -1,4 +1,5 @@
-export type PortalRole = 'customer' | 'vendor' | 'rider' | 'regional_admin';
+export type PortalRole = 'customer' | 'rider';
+export type AppVariant = 'combined' | 'customer' | 'rider';
 export type VerticalType = 'shop' | 'quick' | 'services';
 
 export interface AuthUser {

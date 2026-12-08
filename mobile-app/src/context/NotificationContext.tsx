@@ -127,9 +127,7 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
 
     socket.on('connect', () => {
       if (activePortal === 'customer') socket.emit('join:customer', user.id);
-      if (activePortal === 'vendor' && user.vendorId) socket.emit('join:vendor', user.vendorId);
       if (activePortal === 'rider') socket.emit('join:rider', user.id);
-      if (activePortal === 'regional_admin') socket.emit('join:regional', user.branchId || '');
     });
 
     socket.on('order:status_changed', (payload: any) => {

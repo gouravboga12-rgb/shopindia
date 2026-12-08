@@ -18,6 +18,25 @@ interface AuthContextValue {
   user: AuthUser | null;
   login: (portal: PortalRole, email: string, password: string) => Promise<void>;
   registerCustomer: (payload: { name: string; email: string; phone: string; password: string }) => Promise<void>;
+  uploadRiderDoc: (
+    file: { uri: string; name: string; type: string },
+    docType: 'rc' | 'aadhaar' | 'dl' | 'pan' | 'photo'
+  ) => Promise<string>;
+  registerRider: (payload: {
+    name: string;
+    email: string;
+    phone: string;
+    password: string;
+    partnerType?: 'delivery' | 'technician' | 'both';
+    vehicleType?: 'bike' | 'scooter' | 'cycle' | 'van';
+    vehicleNumber?: string;
+    licenseNumber?: string;
+    aadhaarNumber?: string;
+    rcUrl: string;
+    aadhaarUrl: string;
+    licenseUrl?: string;
+    address?: string;
+  }) => Promise<void>;
   loginWithGoogle: (credential: string) => Promise<GoogleLoginResult>;
   signupWithGoogle: (payload: { credential: string; phone: string; name?: string }) => Promise<void>;
   continueAsGuest: () => void;
@@ -41,7 +60,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         ]);
         if (token && rawSession) {
           const parsed = JSON.parse(rawSession);
-          if (parsed?.portal && parsed?.user) {
+          if ((parsed?.portal === 'customer' || parsed?.portal === 'rider') && parsed?.user) {
             setActivePortal(parsed.portal);
             setUser(parsed.user);
           }
@@ -146,6 +165,63 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     });
   }, []);
 
+  const uploadRiderDoc = useCallback(
+    async (
+      file: { uri: string; name: string; type: string },
+      docType: 'rc' | 'aadhaar' | 'dl' | 'pan' | 'photo'
+    ): Promise<string> => {
+      const form = new FormData();
+      form.append('docType', docType);
+      form.append('file', {
+        uri: file.uri,
+        name: file.name,
+        type: file.type,
+      } as any);
+
+      const res = await fetch(`${API_BASE}/api/rider/auth/upload-doc`, {
+        method: 'POST',
+        body: form,
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.url) {
+        throw new Error(data?.error || 'Document upload failed');
+      }
+      return data.url;
+    },
+    []
+  );
+
+  const registerRider = useCallback(
+    async (payload: {
+      name: string;
+      email: string;
+      phone: string;
+      password: string;
+      partnerType?: 'delivery' | 'technician' | 'both';
+      vehicleType?: 'bike' | 'scooter' | 'cycle' | 'van';
+      vehicleNumber?: string;
+      licenseNumber?: string;
+      aadhaarNumber?: string;
+      rcUrl: string;
+      aadhaarUrl: string;
+      licenseUrl?: string;
+      address?: string;
+    }) => {
+      const res = await api.post<any>('/api/rider/auth/register', payload);
+      if (!res?.token || !res?.user) {
+        throw new Error('Rider registration failed: missing session token');
+      }
+      await persistSession('rider', res.token, {
+        id: res.user.id,
+        name: res.user.name,
+        email: res.user.email,
+        phone: res.user.phone,
+        role: 'rider',
+      });
+    },
+    []
+  );
+
   const continueAsGuest = useCallback(() => {
     setActivePortal('customer');
     setUser(null);
@@ -170,6 +246,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         user,
         login,
         registerCustomer,
+        uploadRiderDoc,
+        registerRider,
         loginWithGoogle,
         signupWithGoogle,
         continueAsGuest,

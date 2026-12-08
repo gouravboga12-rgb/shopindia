@@ -9,25 +9,27 @@ import {
   StyleSheet,
   KeyboardAvoidingView,
   Platform,
+  Image,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as WebBrowser from 'expo-web-browser';
 import * as Google from 'expo-auth-session/providers/google';
+import * as ImagePicker from 'expo-image-picker';
 import Constants from 'expo-constants';
 import {
   ShoppingBag,
-  Store,
   Bike,
-  Globe2,
   Eye,
   EyeOff,
   ArrowRight,
   ChevronLeft,
   ShieldCheck,
+  Upload,
+  CheckCircle2,
 } from 'lucide-react-native';
 import { useAuth } from '../../context/AuthContext';
 import { COLORS, PORTAL_META } from '../../constants/theme';
-import type { PortalRole } from '../../types';
+import type { AppVariant, PortalRole } from '../../types';
 
 WebBrowser.maybeCompleteAuthSession();
 
@@ -36,21 +38,59 @@ const PORTAL_CARDS: Array<{
   icon: React.ComponentType<any>;
 }> = [
   { role: 'customer', icon: ShoppingBag },
-  { role: 'vendor', icon: Store },
   { role: 'rider', icon: Bike },
-  { role: 'regional_admin', icon: Globe2 },
+];
+
+const PARTNER_TYPES: Array<{ id: 'delivery' | 'technician' | 'both'; label: string }> = [
+  { id: 'delivery', label: 'Delivery' },
+  { id: 'technician', label: 'Technician' },
+  { id: 'both', label: 'Both' },
+];
+
+const VEHICLE_TYPES: Array<{ id: 'bike' | 'scooter' | 'cycle' | 'van'; label: string }> = [
+  { id: 'bike', label: 'Bike' },
+  { id: 'scooter', label: 'Scooter' },
+  { id: 'cycle', label: 'Cycle' },
+  { id: 'van', label: 'Van' },
 ];
 
 export const PortalHubLoginScreen: React.FC = () => {
-  const { login, registerCustomer, loginWithGoogle, signupWithGoogle, continueAsGuest } = useAuth();
-  const [selectedPortal, setSelectedPortal] = useState<PortalRole | null>(null);
+  const {
+    login,
+    registerCustomer,
+    uploadRiderDoc,
+    registerRider,
+    loginWithGoogle,
+    signupWithGoogle,
+    continueAsGuest,
+  } = useAuth();
+
+  const extra = (Constants.expoConfig?.extra || {}) as Record<string, string | undefined>;
+  const appVariant = (extra.appVariant as AppVariant) || 'combined';
+  const isLockedVariant = appVariant === 'customer' || appVariant === 'rider';
+
+  const [selectedPortal, setSelectedPortal] = useState<PortalRole | null>(
+    isLockedVariant ? appVariant : null
+  );
   const [isCustomerSignup, setIsCustomerSignup] = useState(false);
+  const [isRiderSignup, setIsRiderSignup] = useState(false);
 
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+
+  // Rider registration state
+  const [partnerType, setPartnerType] = useState<'delivery' | 'technician' | 'both'>('delivery');
+  const [vehicleType, setVehicleType] = useState<'bike' | 'scooter' | 'cycle' | 'van'>('bike');
+  const [vehicleNumber, setVehicleNumber] = useState('');
+  const [aadhaarNumber, setAadhaarNumber] = useState('');
+  const [address, setAddress] = useState('');
+  const [aadhaarUrl, setAadhaarUrl] = useState('');
+  const [rcUrl, setRcUrl] = useState('');
+  const [licenseUrl, setLicenseUrl] = useState('');
+  const [uploadingDoc, setUploadingDoc] = useState<'aadhaar' | 'rc' | 'dl' | null>(null);
 
   const [submitting, setSubmitting] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
@@ -63,7 +103,6 @@ export const PortalHubLoginScreen: React.FC = () => {
   const [googlePhone, setGooglePhone] = useState('');
   const [error, setError] = useState<string | null>(null);
 
-  const extra = (Constants.expoConfig?.extra || {}) as Record<string, string | undefined>;
   const webClientId = extra.googleWebClientId || '';
   const androidClientId = extra.googleAndroidClientId || '';
   const expoClientId = extra.googleExpoClientId || webClientId;
@@ -147,6 +186,41 @@ export const PortalHubLoginScreen: React.FC = () => {
     }
   };
 
+  const handlePickRiderDoc = async (docType: 'aadhaar' | 'rc' | 'dl') => {
+    setError(null);
+    const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!perm.granted) {
+      setError('Gallery permission is required to upload KYC documents.');
+      return;
+    }
+
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['images'],
+      quality: 0.8,
+    });
+    if (result.canceled || !result.assets?.[0]) return;
+
+    const asset = result.assets[0];
+    setUploadingDoc(docType);
+    try {
+      const url = await uploadRiderDoc(
+        {
+          uri: asset.uri,
+          name: asset.fileName || `${docType}_${Date.now()}.jpg`,
+          type: asset.mimeType || 'image/jpeg',
+        },
+        docType
+      );
+      if (docType === 'aadhaar') setAadhaarUrl(url);
+      if (docType === 'rc') setRcUrl(url);
+      if (docType === 'dl') setLicenseUrl(url);
+    } catch (err: any) {
+      setError(err?.message || `Failed to upload ${docType.toUpperCase()} document.`);
+    } finally {
+      setUploadingDoc(null);
+    }
+  };
+
   const handleSubmit = async () => {
     if (!selectedPortal) return;
     setError(null);
@@ -169,6 +243,31 @@ export const PortalHubLoginScreen: React.FC = () => {
           phone: phone.trim(),
           password,
         });
+      } else if (selectedPortal === 'rider' && isRiderSignup) {
+        if (!name.trim() || !phone.trim()) {
+          setError('Please enter your full name and phone number.');
+          setSubmitting(false);
+          return;
+        }
+        if (!aadhaarUrl || !rcUrl) {
+          setError('Aadhaar Card and Vehicle RC document uploads are mandatory.');
+          setSubmitting(false);
+          return;
+        }
+        await registerRider({
+          name: name.trim(),
+          email: email.trim(),
+          phone: phone.trim(),
+          password,
+          partnerType,
+          vehicleType,
+          vehicleNumber: vehicleNumber.trim() || undefined,
+          aadhaarNumber: aadhaarNumber.trim() || undefined,
+          address: address.trim() || undefined,
+          aadhaarUrl,
+          rcUrl,
+          licenseUrl: licenseUrl || undefined,
+        });
       } else {
         await login(selectedPortal, email.trim(), password);
       }
@@ -190,21 +289,24 @@ export const PortalHubLoginScreen: React.FC = () => {
         <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
           {/* Brand Header */}
           <View style={styles.header}>
-            <View style={styles.logoBadge}>
-              <Text style={styles.logoText}>SI</Text>
+            <View style={styles.logoFrame}>
+              <Image
+                source={require('../../../assets/icon.png')}
+                style={styles.logoImage}
+                resizeMode="contain"
+              />
             </View>
-            <Text style={styles.brandTitle}>ShopIndia</Text>
             <Text style={styles.brandSubtitle}>
               E-Commerce • 10-Min Quick • Doorstep Services
             </Text>
           </View>
 
           {!selectedPortal ? (
-            /* 4-Portal Role Selector Hub */
+            /* 2-Portal Role Selector Hub */
             <View style={styles.hubSection}>
               <Text style={styles.sectionTitle}>Choose Your Portal to Sign In</Text>
               <Text style={styles.sectionSub}>
-                Select Customer, Vendor, Rider/Technician, or Regional Admin
+                Select Customer Storefront or Rider / Technician Partner
               </Text>
 
               <View style={styles.cardsGrid}>
@@ -217,6 +319,7 @@ export const PortalHubLoginScreen: React.FC = () => {
                       onPress={() => {
                         setSelectedPortal(role);
                         setIsCustomerSignup(false);
+                        setIsRiderSignup(false);
                         setPendingGoogleSignup(null);
                         setError(null);
                       }}
@@ -246,17 +349,21 @@ export const PortalHubLoginScreen: React.FC = () => {
           ) : (
             /* Selected Portal Login / Signup Form */
             <View style={styles.formCard}>
-              <TouchableOpacity
-                onPress={() => {
-                  setSelectedPortal(null);
-                  setPendingGoogleSignup(null);
-                  setError(null);
-                }}
-                style={styles.backBtn}
-              >
-                <ChevronLeft size={16} color={COLORS.navy} />
-                <Text style={styles.backBtnText}>Switch Portal</Text>
-              </TouchableOpacity>
+              {!isLockedVariant && (
+                <TouchableOpacity
+                  onPress={() => {
+                    setSelectedPortal(null);
+                    setIsCustomerSignup(false);
+                    setIsRiderSignup(false);
+                    setPendingGoogleSignup(null);
+                    setError(null);
+                  }}
+                  style={styles.backBtn}
+                >
+                  <ChevronLeft size={16} color={COLORS.navy} />
+                  <Text style={styles.backBtnText}>Switch Portal</Text>
+                </TouchableOpacity>
+              )}
 
               <View style={[styles.badgePill, { backgroundColor: activeMeta?.bgTint }]}>
                 <Text style={[styles.badgePillText, { color: activeMeta?.accent }]}>
@@ -267,6 +374,8 @@ export const PortalHubLoginScreen: React.FC = () => {
               <Text style={styles.formTitle}>
                 {selectedPortal === 'customer' && isCustomerSignup
                   ? 'Create Customer Account'
+                  : selectedPortal === 'rider' && isRiderSignup
+                  ? 'Register as Rider / Technician'
                   : `Sign In to ${activeMeta?.title}`}
               </Text>
               <Text style={styles.formSub}>{activeMeta?.subtitle}</Text>
@@ -330,7 +439,8 @@ export const PortalHubLoginScreen: React.FC = () => {
                 </View>
               ) : (
                 <>
-                  {selectedPortal === 'customer' && isCustomerSignup && (
+                  {((selectedPortal === 'customer' && isCustomerSignup) ||
+                    (selectedPortal === 'rider' && isRiderSignup)) && (
                     <>
                       <Text style={styles.label}>Full Name</Text>
                       <TextInput
@@ -347,6 +457,136 @@ export const PortalHubLoginScreen: React.FC = () => {
                         keyboardType="phone-pad"
                         style={styles.input}
                       />
+                    </>
+                  )}
+
+                  {selectedPortal === 'rider' && isRiderSignup && (
+                    <>
+                      <Text style={styles.label}>Partner Role</Text>
+                      <View style={styles.pillRow}>
+                        {PARTNER_TYPES.map((item) => (
+                          <TouchableOpacity
+                            key={item.id}
+                            onPress={() => setPartnerType(item.id)}
+                            style={[
+                              styles.choicePill,
+                              partnerType === item.id && styles.choicePillActive,
+                            ]}
+                          >
+                            <Text
+                              style={[
+                                styles.choicePillText,
+                                partnerType === item.id && styles.choicePillTextActive,
+                              ]}
+                            >
+                              {item.label}
+                            </Text>
+                          </TouchableOpacity>
+                        ))}
+                      </View>
+
+                      <Text style={styles.label}>Vehicle Type</Text>
+                      <View style={styles.pillRow}>
+                        {VEHICLE_TYPES.map((item) => (
+                          <TouchableOpacity
+                            key={item.id}
+                            onPress={() => setVehicleType(item.id)}
+                            style={[
+                              styles.choicePill,
+                              vehicleType === item.id && styles.choicePillActive,
+                            ]}
+                          >
+                            <Text
+                              style={[
+                                styles.choicePillText,
+                                vehicleType === item.id && styles.choicePillTextActive,
+                              ]}
+                            >
+                              {item.label}
+                            </Text>
+                          </TouchableOpacity>
+                        ))}
+                      </View>
+
+                      <Text style={styles.label}>Vehicle Registration Number</Text>
+                      <TextInput
+                        value={vehicleNumber}
+                        onChangeText={setVehicleNumber}
+                        placeholder="e.g. TS09AB1234"
+                        autoCapitalize="characters"
+                        style={styles.input}
+                      />
+
+                      <Text style={styles.label}>Aadhaar Number</Text>
+                      <TextInput
+                        value={aadhaarNumber}
+                        onChangeText={setAadhaarNumber}
+                        placeholder="12-digit Aadhaar number"
+                        keyboardType="number-pad"
+                        style={styles.input}
+                      />
+
+                      <Text style={styles.label}>City / Current Address</Text>
+                      <TextInput
+                        value={address}
+                        onChangeText={setAddress}
+                        placeholder="Area, city, pincode"
+                        style={styles.input}
+                      />
+
+                      <Text style={styles.label}>KYC Documents</Text>
+                      <View style={styles.docList}>
+                        <TouchableOpacity
+                          onPress={() => handlePickRiderDoc('aadhaar')}
+                          disabled={uploadingDoc !== null}
+                          style={[styles.docBtn, aadhaarUrl ? styles.docBtnDone : null]}
+                        >
+                          {uploadingDoc === 'aadhaar' ? (
+                            <ActivityIndicator size="small" color={COLORS.quickOrange} />
+                          ) : aadhaarUrl ? (
+                            <CheckCircle2 size={16} color={COLORS.success} />
+                          ) : (
+                            <Upload size={16} color={COLORS.quickOrange} />
+                          )}
+                          <Text style={styles.docBtnText}>
+                            {aadhaarUrl ? 'Aadhaar Uploaded ✓' : 'Upload Aadhaar Card *'}
+                          </Text>
+                        </TouchableOpacity>
+
+                        <TouchableOpacity
+                          onPress={() => handlePickRiderDoc('rc')}
+                          disabled={uploadingDoc !== null}
+                          style={[styles.docBtn, rcUrl ? styles.docBtnDone : null]}
+                        >
+                          {uploadingDoc === 'rc' ? (
+                            <ActivityIndicator size="small" color={COLORS.quickOrange} />
+                          ) : rcUrl ? (
+                            <CheckCircle2 size={16} color={COLORS.success} />
+                          ) : (
+                            <Upload size={16} color={COLORS.quickOrange} />
+                          )}
+                          <Text style={styles.docBtnText}>
+                            {rcUrl ? 'Vehicle RC Uploaded ✓' : 'Upload Vehicle RC *'}
+                          </Text>
+                        </TouchableOpacity>
+
+                        <TouchableOpacity
+                          onPress={() => handlePickRiderDoc('dl')}
+                          disabled={uploadingDoc !== null}
+                          style={[styles.docBtn, licenseUrl ? styles.docBtnDone : null]}
+                        >
+                          {uploadingDoc === 'dl' ? (
+                            <ActivityIndicator size="small" color={COLORS.quickOrange} />
+                          ) : licenseUrl ? (
+                            <CheckCircle2 size={16} color={COLORS.success} />
+                          ) : (
+                            <Upload size={16} color={COLORS.slate} />
+                          )}
+                          <Text style={styles.docBtnText}>
+                            {licenseUrl ? 'Driving License Uploaded ✓' : 'Upload Driving License (Optional)'}
+                          </Text>
+                        </TouchableOpacity>
+                      </View>
                     </>
                   )}
 
@@ -395,10 +635,29 @@ export const PortalHubLoginScreen: React.FC = () => {
                       <ActivityIndicator color={COLORS.white} />
                     ) : (
                       <Text style={styles.submitBtnText}>
-                        {selectedPortal === 'customer' && isCustomerSignup ? 'Create Account' : 'Sign In'}
+                        {(selectedPortal === 'customer' && isCustomerSignup) ||
+                        (selectedPortal === 'rider' && isRiderSignup)
+                          ? 'Create Account'
+                          : 'Sign In'}
                       </Text>
                     )}
                   </TouchableOpacity>
+
+                  {selectedPortal === 'rider' && (
+                    <TouchableOpacity
+                      onPress={() => {
+                        setIsRiderSignup((prev) => !prev);
+                        setError(null);
+                      }}
+                      style={styles.switchModeBtn}
+                    >
+                      <Text style={[styles.switchModeText, { color: COLORS.quickOrange }]}>
+                        {isRiderSignup
+                          ? 'Already registered? Rider Sign In'
+                          : 'New Rider or Technician? Register Here'}
+                      </Text>
+                    </TouchableOpacity>
+                  )}
 
                   {selectedPortal === 'customer' && (
                     <>
@@ -466,25 +725,23 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   container: { padding: 20, paddingBottom: 40 },
   header: {
-    backgroundColor: COLORS.navy,
+    backgroundColor: '#000000',
     borderRadius: 24,
-    padding: 24,
+    padding: 20,
     alignItems: 'center',
     marginBottom: 22,
   },
-  logoBadge: {
-    width: 52,
-    height: 52,
-    borderRadius: 16,
-    backgroundColor: 'rgba(255,255,255,0.16)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.25)',
+  logoFrame: {
+    width: 150,
+    height: 68,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 10,
+    marginBottom: 4,
   },
-  logoText: { color: COLORS.white, fontSize: 20, fontWeight: '900' },
-  brandTitle: { color: COLORS.white, fontSize: 22, fontWeight: '900' },
+  logoImage: {
+    width: 148,
+    height: 64,
+  },
   brandSubtitle: { color: 'rgba(255,255,255,0.78)', fontSize: 12, marginTop: 4, textAlign: 'center' },
   hubSection: { gap: 12 },
   sectionTitle: { fontSize: 18, fontWeight: '800', color: COLORS.graphite },
@@ -628,6 +885,54 @@ const styles = StyleSheet.create({
   googleEmailValue: { fontSize: 13.5, fontWeight: '700', color: COLORS.navy, marginTop: 2 },
   switchModeBtn: { marginTop: 14, alignItems: 'center' },
   switchModeText: { fontSize: 12.5, fontWeight: '700', color: COLORS.shopBlue },
+  pillRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  choicePill: {
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 99,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    backgroundColor: '#F8FAFC',
+  },
+  choicePillActive: {
+    backgroundColor: '#FFF7ED',
+    borderColor: COLORS.quickOrange,
+  },
+  choicePillText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: COLORS.slate,
+  },
+  choicePillTextActive: {
+    color: COLORS.quickOrange,
+  },
+  docList: { gap: 8 },
+  docBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderStyle: 'dashed',
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    backgroundColor: '#F8FAFC',
+  },
+  docBtnDone: {
+    borderStyle: 'solid',
+    borderColor: '#BBF7D0',
+    backgroundColor: '#F0FDF4',
+  },
+  docBtnText: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: COLORS.graphite,
+  },
   securityNote: {
     marginTop: 16,
     flexDirection: 'row',

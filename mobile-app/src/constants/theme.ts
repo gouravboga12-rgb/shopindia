@@ -25,14 +25,6 @@ export const PORTAL_META = {
     bgTint: '#EFF6FF',
     endpoint: '/api/customer/login',
   },
-  vendor: {
-    id: 'vendor' as const,
-    title: 'Vendor Partner',
-    subtitle: 'Manage Products, Orders, Shiprocket & Payouts',
-    accent: '#17B169',
-    bgTint: '#ECFDF5',
-    endpoint: '/api/vendor/auth/login',
-  },
   rider: {
     id: 'rider' as const,
     title: 'Rider & Technician',
@@ -40,13 +32,5 @@ export const PORTAL_META = {
     accent: '#F97316',
     bgTint: '#FFF7ED',
     endpoint: '/api/rider/auth/login',
-  },
-  regional_admin: {
-    id: 'regional_admin' as const,
-    title: 'Regional Admin',
-    subtitle: 'Branch Operations, Approvals & Local Fleet',
-    accent: '#7C3AED',
-    bgTint: '#F5F3FF',
-    endpoint: '/api/regional-admin/auth/login',
   },
 };

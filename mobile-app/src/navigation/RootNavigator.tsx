@@ -11,10 +11,8 @@ import {
   User,
   Bell,
   LogOut,
-  Package,
   Wallet,
   Radio,
-  Store,
   Truck,
 } from 'lucide-react-native';
 import { useAuth } from '../context/AuthContext';
@@ -119,35 +117,6 @@ const CustomerTabs = () => (
   </Tab.Navigator>
 );
 
-const VendorTabs = () => (
-  <Tab.Navigator screenOptions={{ headerShown: false, tabBarActiveTintColor: COLORS.quickGreen }}>
-    <Tab.Screen
-      name="Overview"
-      options={{ tabBarIcon: ({ color, size }) => <Home size={size} color={color} /> }}
-    >
-      {() => <PortalPlaceholderScreen portal="vendor" screenName="Vendor Overview" />}
-    </Tab.Screen>
-    <Tab.Screen
-      name="Products"
-      options={{ tabBarIcon: ({ color, size }) => <Package size={size} color={color} /> }}
-    >
-      {() => <PortalPlaceholderScreen portal="vendor" screenName="Products & Stock" />}
-    </Tab.Screen>
-    <Tab.Screen
-      name="Orders"
-      options={{ tabBarIcon: ({ color, size }) => <ListOrdered size={size} color={color} /> }}
-    >
-      {() => <PortalPlaceholderScreen portal="vendor" screenName="Orders Fulfillment" />}
-    </Tab.Screen>
-    <Tab.Screen
-      name="Wallet"
-      options={{ tabBarIcon: ({ color, size }) => <Wallet size={size} color={color} /> }}
-    >
-      {() => <PortalPlaceholderScreen portal="vendor" screenName="Wallet & Payouts" />}
-    </Tab.Screen>
-  </Tab.Navigator>
-);
-
 const RiderTabs = () => (
   <Tab.Navigator screenOptions={{ headerShown: false, tabBarActiveTintColor: COLORS.quickOrange }}>
     <Tab.Screen
@@ -171,29 +140,6 @@ const RiderTabs = () => (
   </Tab.Navigator>
 );
 
-const RegionalAdminTabs = () => (
-  <Tab.Navigator screenOptions={{ headerShown: false, tabBarActiveTintColor: '#7C3AED' }}>
-    <Tab.Screen
-      name="Dashboard"
-      options={{ tabBarIcon: ({ color, size }) => <Home size={size} color={color} /> }}
-    >
-      {() => <PortalPlaceholderScreen portal="regional_admin" screenName="Regional Dashboard" />}
-    </Tab.Screen>
-    <Tab.Screen
-      name="Vendors"
-      options={{ tabBarIcon: ({ color, size }) => <Store size={size} color={color} /> }}
-    >
-      {() => <PortalPlaceholderScreen portal="regional_admin" screenName="Local Vendors" />}
-    </Tab.Screen>
-    <Tab.Screen
-      name="Orders"
-      options={{ tabBarIcon: ({ color, size }) => <ListOrdered size={size} color={color} /> }}
-    >
-      {() => <PortalPlaceholderScreen portal="regional_admin" screenName="Branch Orders" />}
-    </Tab.Screen>
-  </Tab.Navigator>
-);
-
 export const RootNavigator: React.FC = () => {
   const { loading, isAuthenticated, isGuest, activePortal } = useAuth();
 
@@ -209,12 +155,8 @@ export const RootNavigator: React.FC = () => {
     <NavigationContainer>
       {!isAuthenticated && !isGuest ? (
         <PortalHubLoginScreen />
-      ) : activePortal === 'vendor' ? (
-        <VendorTabs />
       ) : activePortal === 'rider' ? (
         <RiderTabs />
-      ) : activePortal === 'regional_admin' ? (
-        <RegionalAdminTabs />
       ) : (
         <CustomerTabs />
       )}
