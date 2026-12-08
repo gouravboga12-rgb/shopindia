@@ -53,7 +53,8 @@
           "cameraPermission": "Allow ShopIndia to use your camera to capture prescriptions and store verification photos."
         }
       ],
-      "expo-secure-store"
+      "expo-secure-store",
+      "expo-asset"
     ],
     "extra": {
       "apiUrl": "https://api.shopindia.co.in",
