@@ -1,0 +1,8 @@
+node_modules
+.expo
+.git
+*.log
+.env
+*.local
+*.pem
+*firebase-adminsdk*.json

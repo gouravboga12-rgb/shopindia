@@ -18,6 +18,11 @@ mobile-app/.expo
 .env
 server/.env
 
+# Firebase / Google credentials (never commit to Git)
+*firebase-adminsdk*.json
+google-services*.json
+mobile-app/google-services.json
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json
@@ -35,4 +40,4 @@ ec2-key.pem
 
 # Local documentation & future plans
 DYNAMIC_PRICE_TIERED_COMMISSIONS_PLAN.md
-
+
