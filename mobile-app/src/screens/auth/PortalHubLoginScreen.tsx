@@ -38,13 +38,13 @@ const PORTAL_CARDS: Array<{
   role: PortalRole;
   icon: React.ComponentType<any>;
 }> = [
-  { role: 'customer', icon: ShoppingBag },
-  { role: 'rider', icon: Bike },
-];
+    { role: 'customer', icon: ShoppingBag },
+    { role: 'rider', icon: Bike },
+  ];
 
-const PARTNER_TYPES: Array<{ id: 'delivery' | 'technician' | 'both'; label: string }> = [
+const PARTNER_TYPES: Array<{ id: 'delivery' | 'service' | 'both'; label: string }> = [
   { id: 'delivery', label: 'Delivery' },
-  { id: 'technician', label: 'Technician' },
+  { id: 'service', label: 'Service Tech' },
   { id: 'both', label: 'Both' },
 ];
 
@@ -58,7 +58,8 @@ const VEHICLE_TYPES: Array<{ id: 'bike' | 'scooter' | 'cycle' | 'van'; label: st
 export const PortalHubLoginScreen: React.FC = () => {
   const {
     login,
-    registerCustomer,
+    sendCustomerSignupOtp,
+    verifyCustomerSignupOtp,
     uploadRiderDoc,
     registerRider,
     loginWithGoogle,
@@ -83,7 +84,7 @@ export const PortalHubLoginScreen: React.FC = () => {
   const [showPassword, setShowPassword] = useState(false);
 
   // Rider registration state
-  const [partnerType, setPartnerType] = useState<'delivery' | 'technician' | 'both'>('delivery');
+  const [partnerType, setPartnerType] = useState<'delivery' | 'service' | 'both'>('delivery');
   const [vehicleType, setVehicleType] = useState<'bike' | 'scooter' | 'cycle' | 'van'>('bike');
   const [vehicleNumber, setVehicleNumber] = useState('');
   const [aadhaarNumber, setAadhaarNumber] = useState('');
@@ -103,6 +104,8 @@ export const PortalHubLoginScreen: React.FC = () => {
   const [googleName, setGoogleName] = useState('');
   const [googlePhone, setGooglePhone] = useState('');
   const [forgotMode, setForgotMode] = useState<'none' | 'request' | 'verify'>('none');
+  const [customerSignupStep, setCustomerSignupStep] = useState<'form' | 'otp'>('form');
+  const [signupOtp, setSignupOtp] = useState('');
   const [resetOtp, setResetOtp] = useState('');
   const [newResetPassword, setNewResetPassword] = useState('');
   const [successNotice, setSuccessNotice] = useState<string | null>(null);
@@ -291,17 +294,41 @@ export const PortalHubLoginScreen: React.FC = () => {
     setSubmitting(true);
     try {
       if (selectedPortal === 'customer' && isCustomerSignup) {
-        if (!name.trim() || !phone.trim()) {
-          setError('Please enter your full name and phone number.');
-          setSubmitting(false);
-          return;
+        if (customerSignupStep === 'form') {
+          if (!name.trim() || !phone.trim()) {
+            setError('Please enter your full name and phone number.');
+            setSubmitting(false);
+            return;
+          }
+          if (password.length < 6) {
+            setError('Password must be at least 6 characters.');
+            setSubmitting(false);
+            return;
+          }
+          const res = await sendCustomerSignupOtp({
+            name: name.trim(),
+            email: email.trim().toLowerCase(),
+            password,
+          });
+          setSignupOtp('');
+          setCustomerSignupStep('otp');
+          setSuccessNotice(
+            res.devOtp
+              ? `Verification OTP sent to ${email.trim()} (Dev OTP: ${res.devOtp})`
+              : `6-digit verification OTP sent to ${email.trim()}. Check your inbox.`
+          );
+        } else {
+          if (signupOtp.trim().length !== 6) {
+            setError('Enter the 6-digit verification OTP sent to your email.');
+            setSubmitting(false);
+            return;
+          }
+          await verifyCustomerSignupOtp({
+            email: email.trim().toLowerCase(),
+            otp: signupOtp.trim(),
+            phone: phone.trim(),
+          });
         }
-        await registerCustomer({
-          name: name.trim(),
-          email: email.trim(),
-          phone: phone.trim(),
-          password,
-        });
       } else if (selectedPortal === 'rider' && isRiderSignup) {
         if (!name.trim() || !phone.trim()) {
           setError('Please enter your full name and phone number.');
@@ -436,10 +463,10 @@ export const PortalHubLoginScreen: React.FC = () => {
                 {forgotMode !== 'none'
                   ? 'Reset Password'
                   : selectedPortal === 'customer' && isCustomerSignup
-                  ? 'Create Customer Account'
-                  : selectedPortal === 'rider' && isRiderSignup
-                  ? 'Register as Rider / Technician'
-                  : `Sign In to ${activeMeta?.title}`}
+                    ? 'Create Customer Account'
+                    : selectedPortal === 'rider' && isRiderSignup
+                      ? 'Register as Rider / Technician'
+                      : `Sign In to ${activeMeta?.title}`}
               </Text>
               <Text style={styles.formSub}>{activeMeta?.subtitle}</Text>
 
@@ -574,24 +601,24 @@ export const PortalHubLoginScreen: React.FC = () => {
                 <>
                   {((selectedPortal === 'customer' && isCustomerSignup) ||
                     (selectedPortal === 'rider' && isRiderSignup)) && (
-                    <>
-                      <Text style={styles.label}>Full Name</Text>
-                      <TextInput
-                        value={name}
-                        onChangeText={setName}
-                        placeholder="Enter your name"
-                        style={styles.input}
-                      />
-                      <Text style={styles.label}>Phone Number</Text>
-                      <TextInput
-                        value={phone}
-                        onChangeText={setPhone}
-                        placeholder="10-digit mobile number"
-                        keyboardType="phone-pad"
-                        style={styles.input}
-                      />
-                    </>
-                  )}
+                      <>
+                        <Text style={styles.label}>Full Name</Text>
+                        <TextInput
+                          value={name}
+                          onChangeText={setName}
+                          placeholder="Enter your name"
+                          style={styles.input}
+                        />
+                        <Text style={styles.label}>Phone Number</Text>
+                        <TextInput
+                          value={phone}
+                          onChangeText={setPhone}
+                          placeholder="10-digit mobile number"
+                          keyboardType="phone-pad"
+                          style={styles.input}
+                        />
+                      </>
+                    )}
 
                   {selectedPortal === 'rider' && isRiderSignup && (
                     <>
@@ -754,6 +781,30 @@ export const PortalHubLoginScreen: React.FC = () => {
                     </TouchableOpacity>
                   </View>
 
+                  {selectedPortal === 'customer' && isCustomerSignup && customerSignupStep === 'otp' && (
+                    <>
+                      <Text style={styles.label}>6-Digit Email Verification OTP</Text>
+                      <TextInput
+                        value={signupOtp}
+                        onChangeText={setSignupOtp}
+                        placeholder="Enter 6-digit OTP"
+                        keyboardType="number-pad"
+                        maxLength={6}
+                        style={styles.input}
+                      />
+                      <TouchableOpacity
+                        onPress={() => {
+                          setCustomerSignupStep('form');
+                          setSuccessNotice(null);
+                          setError(null);
+                        }}
+                        style={{ alignSelf: 'flex-start', marginTop: 6 }}
+                      >
+                        <Text style={styles.switchModeText}>← Edit details / Resend OTP</Text>
+                      </TouchableOpacity>
+                    </>
+                  )}
+
                   {!isCustomerSignup && !isRiderSignup && (
                     <TouchableOpacity
                       onPress={() => {
@@ -781,9 +832,12 @@ export const PortalHubLoginScreen: React.FC = () => {
                       <ActivityIndicator color={COLORS.white} />
                     ) : (
                       <Text style={styles.submitBtnText}>
-                        {(selectedPortal === 'customer' && isCustomerSignup) ||
-                        (selectedPortal === 'rider' && isRiderSignup)
-                          ? 'Create Account'
+                        {selectedPortal === 'customer' && isCustomerSignup
+                          ? customerSignupStep === 'otp'
+                            ? 'Verify OTP & Create Account'
+                            : 'Send Verification OTP'
+                          : selectedPortal === 'rider' && isRiderSignup
+                          ? 'Create Rider Account'
                           : 'Sign In'}
                       </Text>
                     )}
@@ -837,6 +891,9 @@ export const PortalHubLoginScreen: React.FC = () => {
                       <TouchableOpacity
                         onPress={() => {
                           setIsCustomerSignup((prev) => !prev);
+                          setCustomerSignupStep('form');
+                          setSignupOtp('');
+                          setSuccessNotice(null);
                           setError(null);
                         }}
                         style={styles.switchModeBtn}

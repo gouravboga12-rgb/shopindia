@@ -74,7 +74,7 @@ export const LiveTrackingMap: React.FC<LiveTrackingMapProps> = ({
   const etaMin = Math.max(1, Math.round((distKm / 22) * 60));
 
   // Initial static HTML for WebView (only rebuilt if pickup/dropoff or viewerRole change;
-  // live 3s GPS pings move/rotate the bike smoothly via injectJavaScript without reloading)
+  // live GPS pings glide the bike smoothly at 60 FPS via requestAnimationFrame lerp + shortest-arc bearing rotation)
   const initialHtml = useMemo(() => {
     const safePickupName = JSON.stringify(pickup.name || 'Store');
     const safeDropName = JSON.stringify(dropoff.name || 'Customer');
@@ -100,7 +100,9 @@ export const LiveTrackingMap: React.FC<LiveTrackingMapProps> = ({
     var pLat = ${pLat}, pLng = ${pLng};
     var dLat = ${dLat}, dLng = ${dLng};
     var rLat = ${rLat}, rLng = ${rLng};
-    var curRLat = rLat, curRLng = rLng;
+    var animLat = rLat, animLng = rLng;
+    var currentAngle = ${Math.round(heading)};
+    var animRafId = null;
     var curStage = ${safeStage};
     var viewerRole = ${safeRole};
     var pickupName = ${safePickupName};
@@ -148,41 +150,79 @@ export const LiveTrackingMap: React.FC<LiveTrackingMapProps> = ({
       iconSize: [36, 52], iconAnchor: [0, 0]
     });
 
-    // Top-down illustrated Delivery Rider-on-Bike Avatar (rotates smoothly with live heading)
+    // Single 56x56 2D Top-Down Food Delivery Bike/Scooter Rider Avatar (0 deg = North/Up, centered at [28,28])
     var bikeHtml = function(hd) {
-      return '<div style="display:flex;flex-direction:column;align-items:center;transform:translate(-50%,-50%);">' +
-             '<div style="position:relative;width:54px;height:54px;display:flex;align-items:center;justify-content:center;">' +
-             '<div style="position:absolute;inset:2px;border-radius:50%;background:rgba(249,115,22,0.28);animation:ping 1.8s cubic-bezier(0,0,0.2,1) infinite;"></div>' +
-             '<div class="bike-rot" style="position:relative;width:46px;height:46px;border-radius:50%;background:rgba(15,23,42,0.9);border:2px solid #f97316;display:flex;align-items:center;justify-content:center;box-shadow:0 4px 14px rgba(249,115,22,0.65);transform:rotate(' + hd + 'deg);transition:transform 0.35s ease;">' +
-             '<svg width="34" height="38" viewBox="0 0 36 44" fill="none">' +
-             '<defs><linearGradient id="beam" x1="18" y1="0" x2="18" y2="11" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#fef08a" stop-opacity="0"/><stop offset="1" stop-color="#fde047" stop-opacity="0.6"/></linearGradient></defs>' +
-             '<polygon points="10,1 26,1 21,11 15,11" fill="url(#beam)"/>' +
-             '<rect x="15.5" y="4" width="5" height="7" rx="2.5" fill="#1e293b" stroke="#94a3b8" stroke-width="1"/>' +
-             '<ellipse cx="18" cy="11.5" rx="3.4" ry="2.2" fill="#f97316"/>' +
-             '<ellipse cx="18" cy="10.2" rx="2.2" ry="1.2" fill="#fef08a"/>' +
-             '<path d="M8 14.5Q18 12 28 14.5" stroke="#f8fafc" stroke-width="2.6" stroke-linecap="round"/>' +
-             '<circle cx="7.5" cy="14.5" r="1.7" fill="#334155" stroke="#cbd5e1" stroke-width="0.9"/>' +
-             '<circle cx="28.5" cy="14.5" r="1.7" fill="#334155" stroke="#cbd5e1" stroke-width="0.9"/>' +
-             '<path d="M12.5 14L23.5 14L24.5 24.5L11.5 24.5Z" fill="#ea580c"/>' +
-             '<path d="M11 21.5C11 17.5 25 17.5 25 21.5" stroke="#0f2c59" stroke-width="3.4" stroke-linecap="round"/>' +
-             '<path d="M10.5 15.5L13.5 19.5M25.5 15.5L22.5 19.5" stroke="#1e293b" stroke-width="2.3" stroke-linecap="round"/>' +
-             '<circle cx="18" cy="19" r="5" fill="#0f2c59" stroke="#ffffff" stroke-width="1.4"/>' +
-             '<path d="M14.2 17.2Q18 14.8 21.8 17.2" stroke="#38bdf8" stroke-width="2" stroke-linecap="round"/>' +
-             '<rect x="12" y="25" width="12" height="9" rx="2.5" fill="#f97316" stroke="#ffffff" stroke-width="1.3"/>' +
-             '<rect x="14.5" y="27.5" width="7" height="4" rx="1" fill="#ffffff" fill-opacity="0.9"/>' +
-             '<rect x="15.5" y="34.5" width="5" height="6.5" rx="2.5" fill="#1e293b" stroke="#94a3b8" stroke-width="1"/>' +
-             '<rect x="16.5" y="39.5" width="3" height="1.5" rx="0.7" fill="#ef4444"/>' +
-             '</svg></div></div>' +
-             '<span style="background:#0f172a;color:#fdba74;font-size:9px;font-weight:900;padding:2px 8px;border-radius:99px;margin-top:1px;border:1px solid #f97316;white-space:nowrap;box-shadow:0 2px 6px rgba(0,0,0,0.4);">' + riderName + ' • LIVE</span></div>';
+      return '<div style="position:relative;width:56px;height:56px;display:flex;align-items:center;justify-content:center;pointer-events:auto;">' +
+             '<div class="bike-rot" style="width:56px;height:56px;display:flex;align-items:center;justify-content:center;transform:rotate(' + hd + 'deg);transition:transform 0.4s cubic-bezier(0.22,1,0.36,1);will-change:transform;filter:drop-shadow(0 4px 6px rgba(0,0,0,0.45));">' +
+             '<svg width="52" height="52" viewBox="0 0 64 64" fill="none">' +
+             '<defs><linearGradient id="hlGlow" x1="32" y1="0" x2="32" y2="14" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#fef08a" stop-opacity="0"/><stop offset="1" stop-color="#fde047" stop-opacity="0.7"/></linearGradient>' +
+             '<linearGradient id="bagGrad" x1="22" y1="36" x2="42" y2="52" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#f97316"/><stop offset="1" stop-color="#dc2626"/></linearGradient></defs>' +
+             // Ground shadow ellipse
+             '<ellipse cx="32" cy="34" rx="14" ry="23" fill="#000000" fill-opacity="0.22"/>' +
+             // Headlight glow beam facing North
+             '<polygon points="22,0 42,0 36,14 28,14" fill="url(#hlGlow)"/>' +
+             // Front wheel + dual front forks & mudguard
+             '<rect x="28.5" y="5" width="7" height="11" rx="3.5" fill="#1e293b" stroke="#64748b" stroke-width="1"/>' +
+             '<line x1="27" y1="10" x2="27" y2="17" stroke="#cbd5e1" stroke-width="1.8" stroke-linecap="round"/>' +
+             '<line x1="37" y1="10" x2="37" y2="17" stroke="#cbd5e1" stroke-width="1.8" stroke-linecap="round"/>' +
+             // Front headlight cowl
+             '<path d="M26 14C26 11.2 38 11.2 38 14L37 18.5L27 18.5Z" fill="#0f2c59" stroke="#e2e8f0" stroke-width="1"/>' +
+             '<ellipse cx="32" cy="12.5" rx="3.5" ry="1.8" fill="#fef08a"/>' +
+             // Side mirrors (left & right)
+             '<path d="M19 16.5L13.5 13.5" stroke="#94a3b8" stroke-width="1.5" stroke-linecap="round"/>' +
+             '<ellipse cx="12.5" cy="13" rx="2.6" ry="1.4" transform="rotate(-25 12.5 13)" fill="#0f172a" stroke="#e2e8f0" stroke-width="0.9"/>' +
+             '<path d="M45 16.5L50.5 13.5" stroke="#94a3b8" stroke-width="1.5" stroke-linecap="round"/>' +
+             '<ellipse cx="51.5" cy="13" rx="2.6" ry="1.4" transform="rotate(25 51.5 13)" fill="#0f172a" stroke="#e2e8f0" stroke-width="0.9"/>' +
+             // Curved handlebars & rubber grips
+             '<path d="M16 18.5Q32 14.5 48 18.5" stroke="#cbd5e1" stroke-width="2.6" stroke-linecap="round"/>' +
+             '<rect x="14" y="17" width="5.5" height="3" rx="1.5" transform="rotate(-12 14 17)" fill="#0f172a"/>' +
+             '<rect x="44.5" y="15.8" width="5.5" height="3" rx="1.5" transform="rotate(12 44.5 15.8)" fill="#0f172a"/>' +
+             // Sleek bike chassis / scooter floorboard & fairing
+             '<path d="M23.5 18.5L40.5 18.5L42 36L22 36Z" fill="#ea580c" stroke="#fed7aa" stroke-width="0.9"/>' +
+             '<rect x="25" y="20" width="14" height="14" rx="5" fill="#1e293b" fill-opacity="0.35"/>' +
+             // Rider shoulders & arms gripping handlebars
+             '<path d="M17.5 19.2L24 27.5M46.5 19.2L40 27.5" stroke="#1e293b" stroke-width="3.6" stroke-linecap="round"/>' +
+             '<path d="M21.5 29C21.5 24 42.5 24 42.5 29" stroke="#0f2c59" stroke-width="6.5" stroke-linecap="round"/>' +
+             // Rider Helmet + North-facing dark visor
+             '<circle cx="32" cy="26.5" r="7.2" fill="#ffffff" stroke="#0f2c59" stroke-width="1.6"/>' +
+             '<path d="M26.2 23.2Q32 19.8 37.8 23.2Q36.5 21 32 21Q27.5 21 26.2 23.2Z" fill="#0f172a"/>' +
+             '<path d="M26.8 24Q32 21.5 37.2 24" stroke="#38bdf8" stroke-width="1.6" stroke-linecap="round"/>' +
+             // Rear insulated Food Delivery Thermal Bag with white border & fork/spoon emblem
+             '<rect x="21" y="34.5" width="22" height="15.5" rx="3.5" fill="url(#bagGrad)" stroke="#ffffff" stroke-width="1.7"/>' +
+             '<line x1="22" y1="38.5" x2="42" y2="38.5" stroke="#ffffff" stroke-width="0.9" stroke-opacity="0.65"/>' +
+             // Fork & Spoon emblem on delivery bag
+             '<path d="M29.5 40.5V47M28 40.5V43.2C28 43.9 29.5 44.3 29.5 44.3C29.5 44.3 31 43.9 31 43.2V40.5" stroke="#ffffff" stroke-width="1.2" stroke-linecap="round"/>' +
+             '<path d="M35 43.8V47M35 40.5C36.2 40.5 36.8 41.5 36.8 42.4C36.8 43.4 36 44 35 44C34 44 33.2 43.4 33.2 42.4C33.2 41.5 33.8 40.5 35 40.5Z" stroke="#ffffff" stroke-width="1.2" stroke-linecap="round"/>' +
+             // Rear mudguard, red taillight & rear tire at bottom (South)
+             '<rect x="28.8" y="50" width="6.4" height="9" rx="3" fill="#1e293b" stroke="#64748b" stroke-width="1"/>' +
+             '<rect x="27" y="50" width="10" height="2.4" rx="1.2" fill="#ef4444" stroke="#ffffff" stroke-width="0.6"/>' +
+             '</svg></div>' +
+             '<span style="position:absolute;top:56px;left:50%;transform:translateX(-50%);background:#0f172a;color:#fdba74;font-size:9px;font-weight:900;padding:1.5px 7px;border-radius:99px;border:1px solid #f97316;white-space:nowrap;box-shadow:0 2px 6px rgba(0,0,0,0.45);">' + riderName + ' • LIVE</span></div>';
     };
 
     if (viewerRole !== 'customer') {
       L.marker([pLat, pLng], { icon: storeIcon }).addTo(map);
     }
     L.marker([dLat, dLng], { icon: custIcon }).addTo(map);
-    var riderMarker = L.marker([rLat, rLng], { icon: L.divIcon({ className: '', html: bikeHtml(${heading}), iconSize: [54, 70], iconAnchor: [0, 0] }), zIndexOffset: 1000 }).addTo(map);
+    var riderMarker = L.marker([rLat, rLng], {
+      icon: L.divIcon({ className: '', html: bikeHtml(currentAngle), iconSize: [56, 56], iconAnchor: [28, 28] }),
+      zIndexOffset: 1000
+    }).addTo(map);
     var routeLine = null;
     var lastRouted = null;
+
+    function computeBearing(lat1, lng1, lat2, lng2) {
+      var toRad = Math.PI / 180;
+      var phi1 = lat1 * toRad, phi2 = lat2 * toRad;
+      var dLam = (lng2 - lng1) * toRad;
+      var y = Math.sin(dLam) * Math.cos(phi2);
+      var x = Math.cos(phi1) * Math.sin(phi2) - Math.sin(phi1) * Math.cos(phi2) * Math.cos(dLam);
+      return ((Math.atan2(y, x) * 180 / Math.PI) + 360) % 360;
+    }
+
+    function approxMeters(lat1, lng1, lat2, lng2) {
+      return Math.hypot((lat2 - lat1) * 111320, (lng2 - lng1) * 111320 * Math.cos(lat1 * Math.PI / 180));
+    }
 
     function drawRoute(lat, lng, st) {
       var targetLat = (viewerRole !== 'customer' && st === 'assigned') ? pLat : dLat;
@@ -210,8 +250,8 @@ export const LiveTrackingMap: React.FC<LiveTrackingMapProps> = ({
     window.recenterMap = function() {
       try {
         var fitPts = viewerRole === 'customer'
-          ? [[curRLat, curRLng], [dLat, dLng]]
-          : [[curRLat, curRLng], [pLat, pLng], [dLat, dLng]];
+          ? [[animLat, animLng], [dLat, dLng]]
+          : [[animLat, animLng], [pLat, pLng], [dLat, dLng]];
         map.fitBounds(L.latLngBounds(fitPts), { padding: [40, 40], maxZoom: 16, animate: true });
       } catch (e) {}
     };
@@ -230,15 +270,49 @@ export const LiveTrackingMap: React.FC<LiveTrackingMapProps> = ({
 
     window.updateRider = function(lat, lng, hd, st) {
       if (!lat || !lng) return;
-      curRLat = lat;
-      curRLng = lng;
-      riderMarker.setLatLng([lat, lng]);
+
+      var distMoved = approxMeters(animLat, animLng, lat, lng);
+      var targetBearing = currentAngle;
+      if (distMoved > 2.5) {
+        targetBearing = computeBearing(animLat, animLng, lat, lng);
+      } else if (typeof hd === 'number' && !isNaN(hd) && hd > 0) {
+        targetBearing = hd;
+      }
+
+      // Shortest-arc rotation (never spin 350deg backward across North 0/360)
+      var deltaAngle = ((targetBearing - currentAngle + 540) % 360) - 180;
+      currentAngle += deltaAngle;
       var el = riderMarker.getElement();
       if (el) {
         var rot = el.querySelector('.bike-rot');
-        if (rot) rot.style.transform = 'rotate(' + (hd || 0) + 'deg)';
+        if (rot) rot.style.transform = 'rotate(' + Math.round(currentAngle) + 'deg)';
       }
-      var movedFar = !lastRouted || Math.hypot((lat - lastRouted.lat) * 111320, (lng - lastRouted.lng) * 111320) > 100;
+
+      // 60 FPS Linear Interpolation (lerp) via requestAnimationFrame
+      if (animRafId) cancelAnimationFrame(animRafId);
+      if (distMoved > 500 || distMoved < 0.2) {
+        animLat = lat;
+        animLng = lng;
+        riderMarker.setLatLng([lat, lng]);
+      } else {
+        var startLat = animLat, startLng = animLng;
+        var startTime = performance.now();
+        var durationMs = 1400;
+        var step = function(now) {
+          var t = Math.min(1, (now - startTime) / durationMs);
+          animLat = startLat + (lat - startLat) * t;
+          animLng = startLng + (lng - startLng) * t;
+          riderMarker.setLatLng([animLat, animLng]);
+          if (t < 1) {
+            animRafId = requestAnimationFrame(step);
+          } else {
+            animRafId = null;
+          }
+        };
+        animRafId = requestAnimationFrame(step);
+      }
+
+      var movedFar = !lastRouted || approxMeters(lastRouted.lat, lastRouted.lng, lat, lng) > 100;
       if (movedFar || st !== curStage) {
         curStage = st || curStage;
         lastRouted = { lat: lat, lng: lng };

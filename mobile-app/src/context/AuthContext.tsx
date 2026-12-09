@@ -2,6 +2,7 @@ import React, { createContext, useContext, useState, useEffect, useCallback } fr
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { API_BASE, api, getStoredToken, setStoredToken } from '../api/client';
 import { PORTAL_META } from '../constants/theme';
+import { stopBackgroundLocationTracking } from '../services/backgroundLocationService';
 import type { AuthUser, PortalRole } from '../types';
 
 const SESSION_META_KEY = 'shopindia_portal_session';
@@ -17,6 +18,8 @@ interface AuthContextValue {
   activePortal: PortalRole | null;
   user: AuthUser | null;
   login: (portal: PortalRole, email: string, password: string) => Promise<void>;
+  sendCustomerSignupOtp: (payload: { name: string; email: string; password: string }) => Promise<{ devOtp?: string }>;
+  verifyCustomerSignupOtp: (payload: { email: string; otp: string; phone?: string }) => Promise<void>;
   registerCustomer: (payload: { name: string; email: string; phone: string; password: string }) => Promise<void>;
   uploadRiderDoc: (
     file: { uri: string; name: string; type: string },
@@ -27,7 +30,7 @@ interface AuthContextValue {
     email: string;
     phone: string;
     password: string;
-    partnerType?: 'delivery' | 'technician' | 'both';
+    partnerType?: 'delivery' | 'service' | 'both';
     vehicleType?: 'bike' | 'scooter' | 'cycle' | 'van';
     vehicleNumber?: string;
     licenseNumber?: string;
@@ -108,6 +111,42 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     await persistSession(portal, res.token, nextUser);
   }, []);
+
+  const sendCustomerSignupOtp = useCallback(
+    async (payload: { name: string; email: string; password: string }): Promise<{ devOtp?: string }> => {
+      const res = await api.post<any>('/api/customer/send-signup-otp', payload);
+      return { devOtp: res?.devOtp };
+    },
+    []
+  );
+
+  const verifyCustomerSignupOtp = useCallback(
+    async (payload: { email: string; otp: string; phone?: string }) => {
+      const res = await api.post<any>('/api/customer/verify-signup-otp', {
+        email: payload.email,
+        otp: payload.otp,
+      });
+      if (!res?.token || !res?.user) {
+        throw new Error('OTP verification failed: missing session token');
+      }
+      await persistSession('customer', res.token, {
+        id: res.user.id,
+        name: res.user.name,
+        email: res.user.email,
+        phone: payload.phone?.trim() || res.user.phone,
+        role: 'customer',
+      });
+      if (payload.phone?.trim()) {
+        await api
+          .put('/api/customer/profile', {
+            name: res.user.name,
+            phone: payload.phone.trim(),
+          })
+          .catch(() => {});
+      }
+    },
+    []
+  );
 
   const registerCustomer = useCallback(async (payload: { name: string; email: string; phone: string; password: string }) => {
     const res = await api.post<any>('/api/customer/register', payload);
@@ -198,7 +237,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       email: string;
       phone: string;
       password: string;
-      partnerType?: 'delivery' | 'technician' | 'both';
+      partnerType?: 'delivery' | 'service' | 'both';
       vehicleType?: 'bike' | 'scooter' | 'cycle' | 'van';
       vehicleNumber?: string;
       licenseNumber?: string;
@@ -231,6 +270,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   const logout = useCallback(async () => {
+    await stopBackgroundLocationTracking().catch(() => {});
     await setStoredToken(null);
     await AsyncStorage.removeItem(SESSION_META_KEY);
     setActivePortal(null);
@@ -247,6 +287,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         activePortal,
         user,
         login,
+        sendCustomerSignupOtp,
+        verifyCustomerSignupOtp,
         registerCustomer,
         uploadRiderDoc,
         registerRider,

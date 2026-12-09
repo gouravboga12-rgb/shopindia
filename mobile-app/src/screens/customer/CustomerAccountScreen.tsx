@@ -46,7 +46,12 @@ export const CustomerAccountScreen: React.FC = () => {
   const route = useRoute<any>();
   const { user, isAuthenticated, isGuest, logout } = useAuth();
   const { notifications, unreadCount, markAllRead, showInAppBanner } = useNotifications();
-  const { addToCart } = useCart();
+  const { addToCart, clearCart } = useCart();
+
+  const handleSignOut = () => {
+    clearCart();
+    logout();
+  };
 
   const [section, setSection] = useState<AccountSection>(
     route.params?.initialSection || 'profile'
@@ -163,6 +168,20 @@ export const CustomerAccountScreen: React.FC = () => {
       await api.post('/api/customer/notifications/read-all', {}).catch(() => {});
       loadAccount();
     }
+  };
+
+  const handleDeleteAddress = (addrId: string) => {
+    Alert.alert('Delete Address?', 'Remove this saved delivery address?', [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Delete',
+        style: 'destructive',
+        onPress: async () => {
+          setAddresses((prev) => prev.filter((a) => a.id !== addrId));
+          await api.delete(`/api/customer/addresses/${addrId}`).catch(() => {});
+        },
+      },
+    ]);
   };
 
   const handleSaveAddress = async () => {
@@ -310,7 +329,7 @@ export const CustomerAccountScreen: React.FC = () => {
           </Text>
         </View>
 
-        <TouchableOpacity onPress={logout} style={styles.logoutBtn}>
+        <TouchableOpacity onPress={handleSignOut} style={styles.logoutBtn}>
           <LogOut size={14} color={COLORS.danger} />
           <Text style={styles.logoutText}>{isGuest ? 'Sign In' : 'Logout'}</Text>
         </TouchableOpacity>
@@ -469,7 +488,7 @@ export const CustomerAccountScreen: React.FC = () => {
                 </TouchableOpacity>
               </View>
 
-              <TouchableOpacity onPress={logout} style={styles.signOutCardBtn}>
+              <TouchableOpacity onPress={handleSignOut} style={styles.signOutCardBtn}>
                 <LogOut size={16} color={COLORS.danger} />
                 <Text style={styles.signOutCardText}>Logout / Switch Portal</Text>
               </TouchableOpacity>
@@ -641,14 +660,19 @@ export const CustomerAccountScreen: React.FC = () => {
               <Text style={styles.emptyMini}>No saved delivery addresses yet.</Text>
             ) : (
               addresses.map((a) => (
-                <View key={a.id} style={styles.addrItem}>
-                  <View style={styles.rowTitle}>
-                    <Text style={styles.addrLabel}>{a.label || 'Home'}</Text>
-                    {a.isDefault && <Check size={13} color={COLORS.quickGreen} />}
+                <View key={a.id} style={styles.addrItemRow}>
+                  <View style={{ flex: 1 }}>
+                    <View style={styles.rowTitle}>
+                      <Text style={styles.addrLabel}>{a.label || 'Home'}</Text>
+                      {a.isDefault && <Check size={13} color={COLORS.quickGreen} />}
+                    </View>
+                    <Text style={styles.addrText}>
+                      {a.line1}, {a.city} - {a.pincode}
+                    </Text>
                   </View>
-                  <Text style={styles.addrText}>
-                    {a.line1}, {a.city} - {a.pincode}
-                  </Text>
+                  <TouchableOpacity onPress={() => handleDeleteAddress(a.id)} style={{ padding: 6 }}>
+                    <Trash2 size={15} color={COLORS.danger} />
+                  </TouchableOpacity>
                 </View>
               ))
             )}
@@ -887,6 +911,14 @@ const styles = StyleSheet.create({
   moveCartBtn: { backgroundColor: '#EFF6FF', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8 },
   moveCartText: { fontSize: 11.5, fontWeight: '800', color: COLORS.shopBlue },
   addrItem: { borderTopWidth: 1, borderTopColor: COLORS.border, paddingTop: 8, marginTop: 8 },
+  addrItemRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderTopWidth: 1,
+    borderTopColor: COLORS.border,
+    paddingTop: 8,
+    marginTop: 8,
+  },
   addrLabel: { fontSize: 12.5, fontWeight: '800', color: COLORS.navy },
   addrText: { fontSize: 12, color: COLORS.slate, marginTop: 2 },
   input: {

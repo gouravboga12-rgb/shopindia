@@ -55,6 +55,12 @@ export const RealWorldMap: React.FC<RealWorldMapProps> = ({
   const tileLayerRef = useRef<L.TileLayer | null>(null);
   const hasFittedBoundsRef = useRef<string | null>(null);
   const lastRoutedCoordsRef = useRef<{ lat: number; lng: number; stage: string } | null>(null);
+  const riderAnimRef = useRef<{
+    lat: number;
+    lng: number;
+    angle: number;
+    rafId: number | null;
+  }>({ lat: 17.3822, lng: 78.5335, angle: 0, rafId: null });
 
   // Fallback coordinates if zero or invalid
   const pLat = pickup.lat && !isNaN(pickup.lat) ? pickup.lat : 17.3732;
@@ -165,29 +171,55 @@ export const RealWorldMap: React.FC<RealWorldMapProps> = ({
     const riderIcon = L.divIcon({
       className: 'custom-map-marker',
       html: `
-        <div style="display:flex; flex-direction:column; align-items:center; transform: translate(-50%, -50%);">
-          <div style="position:relative; width:48px; height:48px; display:flex; align-items:center; justify-content:center;">
-            <div style="position:absolute; inset:0; border-radius:50%; background:rgba(249,115,22,0.22); animation: ping 1.8s cubic-bezier(0, 0, 0.2, 1) infinite;"></div>
-            <div class="rider-bearing-circle" style="position:relative; width:40px; height:40px; border-radius:50%; background: rgba(15,23,42,0.92); display:flex; align-items:center; justify-content:center; box-shadow: 0 4px 16px rgba(249,115,22,0.55); border: 2px solid #f97316; transform: rotate(${bearing}deg); transition: transform 0.35s ease;">
-              <svg width="24" height="28" viewBox="0 0 24 32" fill="none">
-                <rect x="10" y="2" width="4" height="6" rx="2" fill="#1e293b" stroke="#cbd5e1" stroke-width="1"/>
-                <path d="M5 9L19 9" stroke="#e2e8f0" stroke-width="2.6" stroke-linecap="round"/>
-                <circle cx="5" cy="9" r="1.5" fill="#f97316"/>
-                <circle cx="19" cy="9" r="1.5" fill="#f97316"/>
-                <path d="M9 6L15 6L16 14L8 14Z" fill="#f97316"/>
-                <ellipse cx="12" cy="11" rx="3" ry="2" fill="#fde047" opacity="0.9"/>
-                <rect x="8.5" y="14" width="7" height="9" rx="3" fill="#0f2c59" stroke="#ffffff" stroke-width="1.2"/>
-                <rect x="10" y="23" width="4" height="6" rx="2" fill="#1e293b" stroke="#cbd5e1" stroke-width="1"/>
-              </svg>
-            </div>
+        <div style="position:relative; width:56px; height:56px; display:flex; align-items:center; justify-content:center; pointer-events:auto;">
+          <div class="rider-bearing-circle" style="width:56px; height:56px; display:flex; align-items:center; justify-content:center; transform: rotate(${bearing}deg); transition: transform 0.4s cubic-bezier(0.22, 1, 0.36, 1); will-change: transform; filter: drop-shadow(0 4px 6px rgba(0,0,0,0.45));">
+            <svg width="52" height="52" viewBox="0 0 64 64" fill="none">
+              <defs>
+                <linearGradient id="rwHlGlow" x1="32" y1="0" x2="32" y2="14" gradientUnits="userSpaceOnUse">
+                  <stop offset="0" stop-color="#fef08a" stop-opacity="0"/>
+                  <stop offset="1" stop-color="#fde047" stop-opacity="0.7"/>
+                </linearGradient>
+                <linearGradient id="rwBagGrad" x1="22" y1="36" x2="42" y2="52" gradientUnits="userSpaceOnUse">
+                  <stop offset="0" stop-color="#f97316"/>
+                  <stop offset="1" stop-color="#dc2626"/>
+                </linearGradient>
+              </defs>
+              <ellipse cx="32" cy="34" rx="14" ry="23" fill="#000000" fill-opacity="0.22"/>
+              <polygon points="22,0 42,0 36,14 28,14" fill="url(#rwHlGlow)"/>
+              <rect x="28.5" y="5" width="7" height="11" rx="3.5" fill="#1e293b" stroke="#64748b" stroke-width="1"/>
+              <line x1="27" y1="10" x2="27" y2="17" stroke="#cbd5e1" stroke-width="1.8" stroke-linecap="round"/>
+              <line x1="37" y1="10" x2="37" y2="17" stroke="#cbd5e1" stroke-width="1.8" stroke-linecap="round"/>
+              <path d="M26 14C26 11.2 38 11.2 38 14L37 18.5L27 18.5Z" fill="#0f2c59" stroke="#e2e8f0" stroke-width="1"/>
+              <ellipse cx="32" cy="12.5" rx="3.5" ry="1.8" fill="#fef08a"/>
+              <path d="M19 16.5L13.5 13.5" stroke="#94a3b8" stroke-width="1.5" stroke-linecap="round"/>
+              <ellipse cx="12.5" cy="13" rx="2.6" ry="1.4" transform="rotate(-25 12.5 13)" fill="#0f172a" stroke="#e2e8f0" stroke-width="0.9"/>
+              <path d="M45 16.5L50.5 13.5" stroke="#94a3b8" stroke-width="1.5" stroke-linecap="round"/>
+              <ellipse cx="51.5" cy="13" rx="2.6" ry="1.4" transform="rotate(25 51.5 13)" fill="#0f172a" stroke="#e2e8f0" stroke-width="0.9"/>
+              <path d="M16 18.5Q32 14.5 48 18.5" stroke="#cbd5e1" stroke-width="2.6" stroke-linecap="round"/>
+              <rect x="14" y="17" width="5.5" height="3" rx="1.5" transform="rotate(-12 14 17)" fill="#0f172a"/>
+              <rect x="44.5" y="15.8" width="5.5" height="3" rx="1.5" transform="rotate(12 44.5 15.8)" fill="#0f172a"/>
+              <path d="M23.5 18.5L40.5 18.5L42 36L22 36Z" fill="#ea580c" stroke="#fed7aa" stroke-width="0.9"/>
+              <rect x="25" y="20" width="14" height="14" rx="5" fill="#1e293b" fill-opacity="0.35"/>
+              <path d="M17.5 19.2L24 27.5M46.5 19.2L40 27.5" stroke="#1e293b" stroke-width="3.6" stroke-linecap="round"/>
+              <path d="M21.5 29C21.5 24 42.5 24 42.5 29" stroke="#0f2c59" stroke-width="6.5" stroke-linecap="round"/>
+              <circle cx="32" cy="26.5" r="7.2" fill="#ffffff" stroke="#0f2c59" stroke-width="1.6"/>
+              <path d="M26.2 23.2Q32 19.8 37.8 23.2Q36.5 21 32 21Q27.5 21 26.2 23.2Z" fill="#0f172a"/>
+              <path d="M26.8 24Q32 21.5 37.2 24" stroke="#38bdf8" stroke-width="1.6" stroke-linecap="round"/>
+              <rect x="21" y="34.5" width="22" height="15.5" rx="3.5" fill="url(#rwBagGrad)" stroke="#ffffff" stroke-width="1.7"/>
+              <line x1="22" y1="38.5" x2="42" y2="38.5" stroke="#ffffff" stroke-width="0.9" stroke-opacity="0.65"/>
+              <path d="M29.5 40.5V47M28 40.5V43.2C28 43.9 29.5 44.3 29.5 44.3C29.5 44.3 31 43.9 31 43.2V40.5" stroke="#ffffff" stroke-width="1.2" stroke-linecap="round"/>
+              <path d="M35 43.8V47M35 40.5C36.2 40.5 36.8 41.5 36.8 42.4C36.8 43.4 36 44 35 44C34 44 33.2 43.4 33.2 42.4C33.2 41.5 33.8 40.5 35 40.5Z" stroke="#ffffff" stroke-width="1.2" stroke-linecap="round"/>
+              <rect x="28.8" y="50" width="6.4" height="9" rx="3" fill="#1e293b" stroke="#64748b" stroke-width="1"/>
+              <rect x="27" y="50" width="10" height="2.4" rx="1.2" fill="#ef4444" stroke="#ffffff" stroke-width="0.6"/>
+            </svg>
           </div>
-          <span style="background: #0f172a; color:#fdba74; font-size:9.5px; font-weight:900; font-family: monospace; padding:2px 8px; border-radius:9999px; margin-top:2px; border: 1.5px solid rgba(249,115,22,0.7); box-shadow:0 2px 10px rgba(0,0,0,0.4); white-space:nowrap;">
+          <span style="position:absolute; top:56px; left:50%; transform:translateX(-50%); background:#0f172a; color:#fdba74; font-size:9.5px; font-weight:900; font-family: monospace; padding:2px 8px; border-radius:9999px; border:1.5px solid rgba(249,115,22,0.7); box-shadow:0 2px 10px rgba(0,0,0,0.4); white-space:nowrap;">
             ${rider?.name ? rider.name.split(' ')[0] : 'Partner'} • LIVE
           </span>
         </div>
       `,
-      iconSize: [48, 64],
-      iconAnchor: [0, 0],
+      iconSize: [56, 56],
+      iconAnchor: [28, 28],
     });
 
     // 1. Store Pickup Marker (only for rider, hidden for customer)
@@ -213,8 +245,11 @@ export const RealWorldMap: React.FC<RealWorldMapProps> = ({
       markersRef.current.customer.setIcon(customerIcon);
     }
 
-    // 3. Update/Create Rider Marker (lightweight; moved smoothly in dedicated effect below)
+    // 3. Update/Create Rider Marker (centered at [28,28]; glided cleanly via rAF lerp below)
     if (!markersRef.current.rider) {
+      riderAnimRef.current.lat = rLat;
+      riderAnimRef.current.lng = rLng;
+      riderAnimRef.current.angle = bearing;
       markersRef.current.rider = L.marker([rLat, rLng], { icon: riderIcon, zIndexOffset: 1000 }).addTo(map);
     }
 
@@ -318,15 +353,75 @@ export const RealWorldMap: React.FC<RealWorldMapProps> = ({
     };
   }, [pLat, pLng, dLat, dLng, rLat, rLng, pickup.name, dropoff.name, viewerRole, currentStage]);
 
-  // Smoothly move Rider marker & rotate bearing on every 3s GPS ping without snapping user zoom
+  // 60 FPS requestAnimationFrame lerp + shortest-arc bearing rotation without snapping user zoom
   useEffect(() => {
-    if (!markersRef.current.rider) return;
-    markersRef.current.rider.setLatLng([rLat, rLng]);
-    const el = markersRef.current.rider.getElement();
-    const iconCircle = el?.querySelector('.rider-bearing-circle') as HTMLElement | null;
-    if (iconCircle) {
-      iconCircle.style.transform = `rotate(${bearing}deg)`;
+    const marker = markersRef.current.rider;
+    if (!marker) return;
+
+    const anim = riderAnimRef.current;
+    const distMeters = Math.hypot(
+      (rLat - anim.lat) * 111320,
+      (rLng - anim.lng) * 111320 * Math.cos((anim.lat * Math.PI) / 180)
+    );
+
+    let targetBearing = anim.angle;
+    if (distMeters > 2.5) {
+      const toRad = Math.PI / 180;
+      const phi1 = anim.lat * toRad;
+      const phi2 = rLat * toRad;
+      const dLam = (rLng - anim.lng) * toRad;
+      const y = Math.sin(dLam) * Math.cos(phi2);
+      const x = Math.cos(phi1) * Math.sin(phi2) - Math.sin(phi1) * Math.cos(phi2) * Math.cos(dLam);
+      targetBearing = ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360;
+    } else if (bearing > 0) {
+      targetBearing = bearing;
     }
+
+    const deltaAngle = ((targetBearing - anim.angle + 540) % 360) - 180;
+    anim.angle += deltaAngle;
+    const el = marker.getElement();
+    const rotEl = el?.querySelector('.rider-bearing-circle') as HTMLElement | null;
+    if (rotEl) {
+      rotEl.style.transform = `rotate(${Math.round(anim.angle)}deg)`;
+    }
+
+    if (anim.rafId !== null) {
+      cancelAnimationFrame(anim.rafId);
+      anim.rafId = null;
+    }
+
+    if (distMeters > 500 || distMeters < 0.2) {
+      anim.lat = rLat;
+      anim.lng = rLng;
+      marker.setLatLng([rLat, rLng]);
+      return;
+    }
+
+    const startLat = anim.lat;
+    const startLng = anim.lng;
+    const startTime = performance.now();
+    const durationMs = 1400;
+
+    const step = (now: number) => {
+      const t = Math.min(1, (now - startTime) / durationMs);
+      anim.lat = startLat + (rLat - startLat) * t;
+      anim.lng = startLng + (rLng - startLng) * t;
+      marker.setLatLng([anim.lat, anim.lng]);
+      if (t < 1) {
+        anim.rafId = requestAnimationFrame(step);
+      } else {
+        anim.rafId = null;
+      }
+    };
+
+    anim.rafId = requestAnimationFrame(step);
+
+    return () => {
+      if (anim.rafId !== null) {
+        cancelAnimationFrame(anim.rafId);
+        anim.rafId = null;
+      }
+    };
   }, [rLat, rLng, bearing]);
 
   // Recenter helper

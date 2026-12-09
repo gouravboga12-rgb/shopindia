@@ -1,12 +1,13 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import {
-  View,
+  ActivityIndicator,
+  Alert,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
   Text,
   TouchableOpacity,
-  ScrollView,
-  ActivityIndicator,
-  RefreshControl,
-  StyleSheet,
+  View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { PackageCheck, Banknote, Calendar } from 'lucide-react-native';
@@ -44,6 +45,24 @@ export const RiderOrdersScreen: React.FC = () => {
   useEffect(() => {
     loadAll();
   }, [loadAll]);
+
+  const handleCancelService = (deliveryId: string) => {
+    Alert.alert('Cancel Appointment?', 'Release this scheduled service back to nearby technicians?', [
+      { text: 'Keep', style: 'cancel' },
+      {
+        text: 'Release Job',
+        style: 'destructive',
+        onPress: async () => {
+          try {
+            await api.post(`/api/rider/orders/${deliveryId}/cancel-service`, {});
+            loadAll();
+          } catch (err: any) {
+            Alert.alert('Notice', err?.message || 'Unable to cancel scheduled appointment.');
+          }
+        },
+      },
+    ]);
+  };
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
@@ -141,9 +160,20 @@ export const RiderOrdersScreen: React.FC = () => {
               </View>
               <Text style={styles.sub}>{s.dropoffAddress || s.order?.deliveryLine1}</Text>
               <Text style={styles.meta}>{s.order?.notes || 'Scheduled Visit'}</Text>
-              <TouchableOpacity onPress={() => startServiceJob(s.id)} style={styles.startBtn}>
-                <Text style={styles.startText}>Start Travel Now</Text>
-              </TouchableOpacity>
+              <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
+                <TouchableOpacity
+                  onPress={() => handleCancelService(s.id)}
+                  style={styles.cancelSvcBtn}
+                >
+                  <Text style={styles.cancelSvcText}>Cancel</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  onPress={() => startServiceJob(s.id)}
+                  style={[styles.startBtn, { flex: 1, marginTop: 0 }]}
+                >
+                  <Text style={styles.startText}>Start Travel Now</Text>
+                </TouchableOpacity>
+              </View>
             </View>
           ))
         )}
@@ -208,4 +238,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   startText: { color: COLORS.white, fontSize: 12.5, fontWeight: '900' },
+  cancelSvcBtn: {
+    borderWidth: 1,
+    borderColor: '#FECACA',
+    backgroundColor: '#FEF2F2',
+    borderRadius: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    justifyContent: 'center',
+  },
+  cancelSvcText: { color: COLORS.danger, fontSize: 12.5, fontWeight: '800' },
 });

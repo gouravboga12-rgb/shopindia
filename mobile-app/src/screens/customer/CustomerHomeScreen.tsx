@@ -342,6 +342,8 @@ export const CustomerHomeScreen: React.FC = () => {
         product={detailProduct}
         visible={Boolean(detailProduct)}
         qtyInCart={detailProduct ? getItemQty(detailProduct.id) : 0}
+        isWishlisted={detailProduct ? wishlistIds.includes(detailProduct.id) : false}
+        onToggleWishlist={handleToggleWishlist}
         onClose={() => setDetailProduct(null)}
         onAddToCart={(p) => addToCart(p, 1)}
         onUpdateQty={updateQty}

@@ -24,6 +24,7 @@ interface CartContextValue {
   setSelectedLocation: (loc: SelectedLocation) => void;
   detectGpsLocation: () => Promise<SelectedLocation | null>;
   addToCart: (product: Product, qty?: number) => void;
+  updateCartItemProduct: (productId: string, updatedProduct: Product) => void;
   updateQty: (productId: string, qty: number) => void;
   removeFromCart: (productId: string) => void;
   clearCart: () => void;
@@ -120,6 +121,19 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [persistCart]
   );
 
+  const updateCartItemProduct = useCallback(
+    (productId: string, updatedProduct: Product) => {
+      setItems((prev) => {
+        const next = prev.map((it) =>
+          it.product.id === productId ? { ...it, product: updatedProduct } : it
+        );
+        persistCart(next);
+        return next;
+      });
+    },
+    [persistCart]
+  );
+
   const updateQty = useCallback(
     (productId: string, qty: number) => {
       setItems((prev) => {
@@ -176,6 +190,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setSelectedLocation,
         detectGpsLocation,
         addToCart,
+        updateCartItemProduct,
         updateQty,
         removeFromCart,
         clearCart,

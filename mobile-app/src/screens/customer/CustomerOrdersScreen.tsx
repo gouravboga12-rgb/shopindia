@@ -4,6 +4,7 @@ import {
   Text,
   TouchableOpacity,
   ScrollView,
+  Image,
   ActivityIndicator,
   RefreshControl,
   Modal,
@@ -28,6 +29,7 @@ import { API_BASE, api } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
 import { useNotifications } from '../../context/NotificationContext';
 import { LiveTrackingMap } from '../../components/LiveTrackingMap';
+import { resolveImageUrl } from '../../components/ProductDetailModal';
 import { COLORS } from '../../constants/theme';
 
 const TRACK_STAGES = [
@@ -236,32 +238,55 @@ export const CustomerOrdersScreen: React.FC = () => {
             const status = String(order.status || 'placed').toLowerCase();
             const canCancel = status === 'placed' || status === 'confirmed' || status === 'pending';
             const otp = order.delivery?.deliveryOtp;
+            const isPaid = String(order.paymentStatus || '').toLowerCase() === 'paid';
+            const payLabel = isPaid
+              ? `PAID • ${String(order.paymentMethod || 'RAZORPAY').toUpperCase()}`
+              : String(order.paymentMethod || 'COD').toUpperCase();
+            const firstImg =
+              order.items?.[0]?.product?.images?.[0]?.url || order.items?.[0]?.image;
             return (
               <View key={order.id} style={styles.card}>
                 <View style={styles.cardTop}>
                   <Text style={styles.orderNum}>#{order.orderNumber}</Text>
-                  <View
-                    style={[
-                      styles.statusPill,
-                      status === 'delivered'
-                        ? { backgroundColor: '#DCFCE7' }
-                        : status === 'cancelled'
-                        ? { backgroundColor: '#FEE2E2' }
-                        : { backgroundColor: '#EFF6FF' },
-                    ]}
-                  >
-                    <Text
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                    <View
                       style={[
-                        styles.statusText,
-                        status === 'delivered'
-                          ? { color: COLORS.success }
-                          : status === 'cancelled'
-                          ? { color: COLORS.danger }
-                          : { color: COLORS.shopBlue },
+                        styles.statusPill,
+                        { backgroundColor: isPaid ? '#ECFDF5' : '#FEF3C7' },
                       ]}
                     >
-                      {status.replace(/_/g, ' ').toUpperCase()}
-                    </Text>
+                      <Text
+                        style={[
+                          styles.statusText,
+                          { color: isPaid ? COLORS.quickGreen : '#92400E' },
+                        ]}
+                      >
+                        {payLabel}
+                      </Text>
+                    </View>
+                    <View
+                      style={[
+                        styles.statusPill,
+                        status === 'delivered'
+                          ? { backgroundColor: '#DCFCE7' }
+                          : status === 'cancelled'
+                          ? { backgroundColor: '#FEE2E2' }
+                          : { backgroundColor: '#EFF6FF' },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.statusText,
+                          status === 'delivered'
+                            ? { color: COLORS.success }
+                            : status === 'cancelled'
+                            ? { color: COLORS.danger }
+                            : { color: COLORS.shopBlue },
+                        ]}
+                      >
+                        {status.replace(/_/g, ' ').toUpperCase()}
+                      </Text>
+                    </View>
                   </View>
                 </View>
 
@@ -270,12 +295,29 @@ export const CustomerOrdersScreen: React.FC = () => {
                   {String(order.type || 'shop').replace(/_/g, ' ')}
                 </Text>
 
-                {(order.items || []).map((it: any) => (
-                  <Text key={it.id} style={styles.itemLine} numberOfLines={1}>
-                    • {it.name} × {it.quantity} — ₹
-                    {Number(it.price * it.quantity).toLocaleString('en-IN')}
-                  </Text>
-                ))}
+                <View style={{ flexDirection: 'row', gap: 10, alignItems: 'center' }}>
+                  {firstImg ? (
+                    <Image
+                      source={{ uri: resolveImageUrl(firstImg) }}
+                      style={styles.orderThumb}
+                      resizeMode="cover"
+                    />
+                  ) : null}
+                  <View style={{ flex: 1 }}>
+                    {(order.items || []).map((it: any) => (
+                      <Text key={it.id} style={styles.itemLine} numberOfLines={1}>
+                        • {it.name} × {it.quantity} — ₹
+                        {Number(it.price * it.quantity).toLocaleString('en-IN')}
+                      </Text>
+                    ))}
+                    {order.courierName ? (
+                      <Text style={styles.courierText} numberOfLines={1}>
+                        Courier: {order.courierName}
+                        {order.estimatedDeliveryDays ? ` • ETA ${order.estimatedDeliveryDays}` : ''}
+                      </Text>
+                    ) : null}
+                  </View>
+                </View>
 
                 {otp && status !== 'delivered' && status !== 'cancelled' && (
                   <View style={styles.otpBanner}>
@@ -474,6 +516,8 @@ const styles = StyleSheet.create({
   statusPill: { paddingHorizontal: 8, paddingVertical: 4, borderRadius: 8 },
   statusText: { fontSize: 10, fontWeight: '900' },
   dateText: { fontSize: 11, color: COLORS.slate, marginTop: 4, marginBottom: 8 },
+  orderThumb: { width: 46, height: 46, borderRadius: 10, backgroundColor: '#F8FAFC' },
+  courierText: { fontSize: 11, fontWeight: '700', color: COLORS.shopBlue, marginTop: 3 },
   itemLine: { fontSize: 12.5, color: COLORS.graphite, marginBottom: 2 },
   otpBanner: {
     backgroundColor: '#FFF7ED',
