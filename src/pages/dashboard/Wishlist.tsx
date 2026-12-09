@@ -4,6 +4,7 @@ import { useApp } from '../../context/AppContext';
 import { useProducts } from '../../hooks/useProducts';
 import { PageHeader, EmptyState } from '../../components/dashboard/DashboardUI';
 import { Heart, ShoppingCart, Share2, BellRing, Trash2 } from 'lucide-react';
+import { isProductOutOfStock } from '../../lib/stock';
 import { motion } from 'framer-motion';
 
 export const WishlistPage: React.FC = () => {
@@ -165,12 +166,22 @@ export const WishlistPage: React.FC = () => {
                 </div>
 
                 <div className="mt-3 flex gap-2 pt-3 border-t border-brand-border/50">
-                  <button 
-                    onClick={() => addToCart(p!)} 
-                    className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-brand-blue text-white rounded-button text-xs font-bold hover:bg-blue-700 transition-colors cursor-pointer"
-                  >
-                    <ShoppingCart className="w-3.5 h-3.5" /> Add to Cart
-                  </button>
+                  {isProductOutOfStock(p!) ? (
+                    <button
+                      type="button"
+                      disabled
+                      className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-slate-100 border border-red-200 text-red-600 rounded-button text-xs font-bold uppercase tracking-wider cursor-not-allowed"
+                    >
+                      Out of Stock
+                    </button>
+                  ) : (
+                    <button 
+                      onClick={() => addToCart(p!)} 
+                      className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-brand-blue text-white rounded-button text-xs font-bold hover:bg-blue-700 transition-colors cursor-pointer"
+                    >
+                      <ShoppingCart className="w-3.5 h-3.5" /> Add to Cart
+                    </button>
+                  )}
                 </div>
               </motion.div>
             );

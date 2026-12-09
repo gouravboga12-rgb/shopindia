@@ -313,7 +313,7 @@ export const ActiveDeliveryView: React.FC = () => {
         currency: res.currency || 'INR',
         name: 'ShopIndia',
         description: `Doorstep Payment — Order #${res.orderNumber}`,
-        image: '/favicon.png',
+        image: '/favicon.png?v=2',
         order_id: res.orderId,
         prefill: {
           name: res.customer.name,

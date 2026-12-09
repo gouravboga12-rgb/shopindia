@@ -4,7 +4,8 @@ import { useCustomer } from '../../context/CustomerContext';
 import { useApp } from '../../context/AppContext';
 import { api } from '../../lib/api';
 import { getBrowserCoordinates, reverseGeocodeMapbox } from '../../lib/mapbox';
-import { X, ChevronRight, ShieldCheck, Loader2, MapPin, CheckCircle2, FileText, Wrench, Truck, AlertTriangle } from 'lucide-react';
+import { isProductOutOfStock } from '../../lib/stock';
+import { X, ChevronRight, ChevronDown, ChevronUp, ShieldCheck, Loader2, MapPin, CheckCircle2, FileText, Wrench, Truck, AlertTriangle } from 'lucide-react';
 import { PrescriptionUploadModal } from './PrescriptionUploadModal';
 
 interface StoreQuoteBreakdown {
@@ -53,12 +54,29 @@ interface CheckoutDrawerProps {
 }
 
 export const CheckoutDrawer: React.FC<CheckoutDrawerProps> = ({ isOpen, onClose, subtotal, discount, delivery, platformFee = 0, total, couponCode }) => {
-  const { addresses, addAddress, profile } = useCustomer();
+  const { addresses, addAddress, profile, isAuthenticated } = useCustomer();
   const { cart, placeOrder, updateCartItemProduct, currentVertical, setLocation } = useApp();
 
   const isShopVertical = currentVertical === 'shop' || cart.some(item => ((item.product as any)?.category?.vertical || (item.product as any)?.vertical || '').toLowerCase() === 'shop');
 
   const [selectedAddress, setSelectedAddress] = useState(addresses.find(a => a.isDefault)?.id || addresses[0]?.id || '');
+  const [showAllAddresses, setShowAllAddresses] = useState(false);
+
+  const orderedAddresses = React.useMemo(() => {
+    if (!isAuthenticated) return [];
+    const list = [...addresses];
+    list.sort((a, b) => {
+      if (a.id === selectedAddress) return -1;
+      if (b.id === selectedAddress) return 1;
+      if (a.isDefault && !b.isDefault) return -1;
+      if (!a.isDefault && b.isDefault) return 1;
+      return 0;
+    });
+    return list;
+  }, [addresses, selectedAddress, isAuthenticated]);
+
+  const visibleAddresses = showAllAddresses ? orderedAddresses : orderedAddresses.slice(0, 2);
+  const hasOutOfStockInCart = cart.some(item => isProductOutOfStock(item.product));
   const [selectedPayment, setSelectedPayment] = useState<'razorpay' | 'COD'>('razorpay');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isLocating, setIsLocating] = useState(false);
@@ -178,6 +196,7 @@ export const CheckoutDrawer: React.FC<CheckoutDrawerProps> = ({ isOpen, onClose,
   };
 
   const handlePlaceOrder = async () => {
+    if (hasOutOfStockInCart) return alert('One or more items in your cart are out of stock. Please remove them before placing your order.');
     if (!selectedAddress) return alert('Please select a delivery address');
     if (!selectedPayment) return alert('Please select a payment method');
 
@@ -282,7 +301,7 @@ export const CheckoutDrawer: React.FC<CheckoutDrawerProps> = ({ isOpen, onClose,
         currency: res.currency || 'INR',
         name: 'ShopIndia',
         description: `Order Checkout (${res.receiptNumber})`,
-        image: '/favicon.png',
+        image: '/favicon.png?v=2',
         order_id: res.razorpayOrderId,
         theme: { color: '#2563eb' },
         handler: async (paymentResponse: {
@@ -540,6 +559,27 @@ export const CheckoutDrawer: React.FC<CheckoutDrawerProps> = ({ isOpen, onClose,
                       <button
                         onClick={async () => {
                           if (!newAddr.fullName || !newAddr.mobile || !newAddr.line1 || !newAddr.city || !newAddr.state || !newAddr.pincode) return alert("Please fill all details");
+                          const norm = (v?: string) => String(v || '').trim().toLowerCase();
+                          const duplicate = addresses.find(
+                            (a) =>
+                              norm(a.line1) === norm(newAddr.line1) &&
+                              norm(a.city) === norm(newAddr.city) &&
+                              norm(a.pincode) === norm(newAddr.pincode) &&
+                              norm(a.mobile) === norm(newAddr.mobile)
+                          );
+                          if (duplicate) {
+                            setSelectedAddress(duplicate.id);
+                            const formattedDup = [duplicate.line1, duplicate.line2, duplicate.city, duplicate.pincode].filter(Boolean).join(', ');
+                            setLocation(formattedDup, {
+                              lat: duplicate.latitude ?? null,
+                              lng: duplicate.longitude ?? null,
+                              city: duplicate.city,
+                              pincode: duplicate.pincode,
+                            });
+                            setIsAddingAddress(false);
+                            setLocationFeedback(null);
+                            return;
+                          }
                           await addAddress({
                             ...newAddr,
                             label: newAddr.label || 'Home',
@@ -565,14 +605,14 @@ export const CheckoutDrawer: React.FC<CheckoutDrawerProps> = ({ isOpen, onClose,
                       </button>
                     </div>
                   </div>
-                ) : addresses.length === 0 ? (
+                ) : orderedAddresses.length === 0 ? (
                   <div className="bg-white border border-dashed border-brand-border rounded-xl p-4 text-center">
                     <p className="text-xs text-brand-slate font-semibold mb-2">No saved addresses found.</p>
                     <button onClick={() => setIsAddingAddress(true)} className="px-4 py-2 bg-brand-blue/10 text-brand-blue rounded-button text-xs font-bold cursor-pointer">Add Delivery Address</button>
                   </div>
                 ) : (
                   <div className="flex flex-col gap-2">
-                    {addresses.map(addr => (
+                    {visibleAddresses.map(addr => (
                       <label
                         key={addr.id}
                         onClick={() => {
@@ -604,17 +644,38 @@ export const CheckoutDrawer: React.FC<CheckoutDrawerProps> = ({ isOpen, onClose,
                         </div>
                       </label>
                     ))}
+                    {orderedAddresses.length > 2 && (
+                      <button
+                        type="button"
+                        onClick={() => setShowAllAddresses(prev => !prev)}
+                        className="w-full py-2 px-3 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-bold text-brand-blue flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                      >
+                        {showAllAddresses ? (
+                          <>
+                            <span>Show fewer addresses</span>
+                            <ChevronUp className="w-3.5 h-3.5" />
+                          </>
+                        ) : (
+                          <>
+                            <span>
+                              View {orderedAddresses.length - 2} more saved address{orderedAddresses.length - 2 === 1 ? '' : 'es'}
+                            </span>
+                            <ChevronDown className="w-3.5 h-3.5" />
+                          </>
+                        )}
+                      </button>
+                    )}
                   </div>
                 )}
               </div>
 
-            {/* Delivery & Shiprocket Live Store Breakdown */}
+            {/* Delivery & Shipping Live Store Breakdown */}
               {(quoteLoading || quoteError || (liveQuote?.storeBreakdown && liveQuote.storeBreakdown.some(s => s.channel === 'traditional'))) && (
                 <div className="space-y-2.5">
                   <div className="flex items-center justify-between">
                     <h3 className="text-xs font-black uppercase tracking-wider text-brand-slate font-heading flex items-center gap-1.5">
                       <Truck className="w-3.5 h-3.5 text-brand-blue" />
-                      <span>Shiprocket Courier &amp; ETA</span>
+                      <span>Shipping &amp; Delivery ETA</span>
                     </h3>
                     {liveQuote?.storeBreakdown && liveQuote.storeBreakdown.filter(s => s.channel === 'traditional').length > 1 && (
                       <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">
@@ -626,7 +687,7 @@ export const CheckoutDrawer: React.FC<CheckoutDrawerProps> = ({ isOpen, onClose,
                   {quoteLoading ? (
                     <div className="p-3.5 rounded-xl border border-blue-200 bg-blue-50/70 flex items-center gap-2 text-xs font-bold text-blue-900">
                       <Loader2 className="w-4 h-4 animate-spin text-brand-blue shrink-0" />
-                      <span>Calculating live Shiprocket shipping &amp; delivery date for your pincode...</span>
+                      <span>Calculating live shipping &amp; delivery date for your pincode...</span>
                     </div>
                   ) : quoteError ? (
                     <div className="p-3 rounded-xl border border-red-200 bg-red-50 text-xs font-semibold text-red-700 flex items-center gap-2">
@@ -778,7 +839,7 @@ export const CheckoutDrawer: React.FC<CheckoutDrawerProps> = ({ isOpen, onClose,
                   </span>
                 </div>
                 <div className="flex justify-between">
-                  <span>3. {isShopVertical ? 'Shipping Charge (Shiprocket)' : 'Delivery Fee'}</span>
+                  <span>3. {isShopVertical ? 'Shipping Charge' : 'Delivery Fee'}</span>
                   <span className={effectiveDelivery === 0 ? 'text-brand-green' : 'text-brand-graphite'}>
                     {quoteLoading && isShopVertical
                       ? 'Calculating...'
@@ -798,7 +859,7 @@ export const CheckoutDrawer: React.FC<CheckoutDrawerProps> = ({ isOpen, onClose,
               </div>
 
               <button
-                disabled={isSubmitting || quoteLoading || isCheckoutBlockedByServiceability || !selectedAddress || (!selectedPayment && selectedPayment !== 'COD')}
+                disabled={isSubmitting || quoteLoading || isCheckoutBlockedByServiceability || hasOutOfStockInCart || !selectedAddress || (!selectedPayment && selectedPayment !== 'COD')}
                 onClick={handlePlaceOrder}
                 className="w-full py-3.5 bg-brand-green hover:bg-emerald-650 text-white rounded-button text-xs font-black uppercase tracking-widest flex items-center justify-center gap-2 shadow-premium disabled:opacity-50 transition-colors cursor-pointer"
               >

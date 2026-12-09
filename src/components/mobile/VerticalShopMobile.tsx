@@ -11,6 +11,7 @@ import {
 import { motion, AnimatePresence } from 'framer-motion';
 import { api } from '../../lib/api';
 import { requireCustomerAuth } from '../../lib/customerAuth';
+import { isProductOutOfStock } from '../../lib/stock';
 import { HeroSkeleton, CategoryStripSkeleton, ProductGridSkeleton, ScrollRevealCard, useTransitionSkeleton } from '../common/Skeleton';
 
 const PASTEL_BG = [
@@ -385,6 +386,8 @@ export const VerticalShopMobile: React.FC = () => {
           {shopProducts.map((product, idx) => {
             const discount = Math.round(((product.originalPrice - product.price) / product.originalPrice) * 100);
             const isWishlisted = wishlist.includes(product.id);
+            const outOfStock = isProductOutOfStock(product);
+            const lowStock = !outOfStock && typeof product.stock === 'number' && product.stock > 0 && product.stock <= 5;
             return (
               <ScrollRevealCard
                 key={product.id}
@@ -404,7 +407,16 @@ export const VerticalShopMobile: React.FC = () => {
 
                 {/* Image panel */}
                 <div className="w-full aspect-[5/4] flex items-center justify-center mb-2 bg-white rounded-[16px] overflow-hidden shadow-sm border border-brand-border/60 relative">
-                  <img src={product.image} alt={product.title} className="max-h-full max-w-full object-contain" />
+                  <img src={product.image} alt={product.title} className={`max-h-full max-w-full object-contain ${outOfStock ? 'opacity-50 grayscale-[35%]' : ''}`} />
+                  {outOfStock ? (
+                    <span className="absolute bottom-1.5 left-1.5 px-2 py-0.5 rounded-md bg-red-600 text-white text-[9px] font-black uppercase tracking-wider shadow-xs">
+                      Out of Stock
+                    </span>
+                  ) : lowStock ? (
+                    <span className="absolute bottom-1.5 left-1.5 px-1.5 py-0.5 rounded-md bg-amber-500 text-white text-[9px] font-black uppercase tracking-wider shadow-xs">
+                      Only {product.stock} left
+                    </span>
+                  ) : null}
                 </div>
 
                 {/* Content */}
@@ -433,32 +445,44 @@ export const VerticalShopMobile: React.FC = () => {
                 </div>
 
                 {/* Action Buttons: Add to Cart & Buy Now */}
-                <div className="grid grid-cols-2 gap-1.5 mt-2.5 pt-2 border-t border-brand-border/60">
-                  <motion.button
-                    whileTap={{ scale: 0.94 }}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      addToCart(product);
-                    }}
-                    className="py-1.5 px-1 rounded-lg bg-orange-50 hover:bg-orange-100 border border-brand-orange/30 text-brand-orange font-extrabold text-[10px] flex items-center justify-center gap-1 shadow-xs transition-colors"
-                  >
-                    <ShoppingCart size={11} className="text-brand-orange shrink-0" />
-                    <span className="truncate">Add to Cart</span>
-                  </motion.button>
-                  <motion.button
-                    whileTap={{ scale: 0.94 }}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      if (!requireCustomerAuth('buy this product')) return;
-                      addToCart(product);
-                      navigateTo('cart');
-                    }}
-                    className="py-1.5 px-1 rounded-lg bg-brand-blue hover:bg-blue-900 text-white font-extrabold text-[10px] flex items-center justify-center gap-1 shadow-xs transition-colors"
-                  >
-                    <Zap size={11} className="fill-amber-400 text-amber-400 shrink-0" />
-                    <span className="truncate">Buy Now</span>
-                  </motion.button>
-                </div>
+                {outOfStock ? (
+                  <div className="mt-2.5 pt-2 border-t border-brand-border/60">
+                    <button
+                      type="button"
+                      disabled
+                      onClick={(e) => e.stopPropagation()}
+                      className="w-full py-1.5 px-2 rounded-lg bg-slate-100 border border-red-200 text-red-600 font-extrabold text-[10px] flex items-center justify-center uppercase tracking-wider cursor-not-allowed"
+                    >
+                      Out of Stock
+                    </button>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-2 gap-1.5 mt-2.5 pt-2 border-t border-brand-border/60">
+                    <motion.button
+                      whileTap={{ scale: 0.94 }}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        addToCart(product);
+                      }}
+                      className="py-1.5 px-1 rounded-lg bg-orange-50 hover:bg-orange-100 border border-brand-orange/30 text-brand-orange font-extrabold text-[10px] flex items-center justify-center gap-1 shadow-xs transition-colors"
+                    >
+                      <ShoppingCart size={11} className="text-brand-orange shrink-0" />
+                      <span className="truncate">Add to Cart</span>
+                    </motion.button>
+                    <motion.button
+                      whileTap={{ scale: 0.94 }}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (!requireCustomerAuth('buy this product')) return;
+                        if (addToCart(product)) navigateTo('cart');
+                      }}
+                      className="py-1.5 px-1 rounded-lg bg-brand-blue hover:bg-blue-900 text-white font-extrabold text-[10px] flex items-center justify-center gap-1 shadow-xs transition-colors"
+                    >
+                      <Zap size={11} className="fill-amber-400 text-amber-400 shrink-0" />
+                      <span className="truncate">Buy Now</span>
+                    </motion.button>
+                  </div>
+                )}
               </ScrollRevealCard>
             );
           })}

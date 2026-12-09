@@ -374,7 +374,7 @@ export const ProfilePage: React.FC = () => {
               </div>
               <div>
                 <h2 className="text-xl md:text-3xl font-black font-heading md:mb-3 leading-tight tracking-tight text-white">
-                  {authMode === 'login' ? 'Welcome Back!' : authMode === 'verify-otp' ? 'Verify Email' : 'Join Shop India'}
+                  {authMode === 'login' ? 'Welcome Back!' : authMode === 'verify-otp' ? 'Verify Email' : 'Join ShopIndia'}
                 </h2>
                 <p className="text-blue-100/90 text-xs md:text-sm font-medium leading-relaxed max-w-[280px]">
                   {authMode === 'login'
@@ -532,7 +532,7 @@ export const ProfilePage: React.FC = () => {
                       onClick={() => { setAuthMode('register'); setAError(''); }}
                       className="text-xs text-brand-slate hover:text-brand-blue font-bold underline transition-colors cursor-pointer py-1"
                     >
-                      New to Shop India? Create an account
+                      New to ShopIndia? Create an account
                     </button>
                   </div>
                 </div>

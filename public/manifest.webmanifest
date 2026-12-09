@@ -1,0 +1,21 @@
+{
+  "name": "ShopIndia",
+  "short_name": "ShopIndia",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#000000",
+  "theme_color": "#000000",
+  "icons": [
+    {
+      "src": "/favicon.png?v=2",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/logo.png?v=2",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}

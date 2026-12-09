@@ -92,56 +92,19 @@ export const useCustomer = () => {
 };
 
 export const CustomerProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [addresses, setAddresses] = useState<Address[]>(() => {
-    try {
-      const saved = localStorage.getItem('shopindia_customer_addresses');
-      return saved ? JSON.parse(saved) : seedAddresses();
-    } catch {
-      return seedAddresses();
-    }
-  });
-
-  useEffect(() => {
-    try {
-      localStorage.setItem('shopindia_customer_addresses', JSON.stringify(addresses));
-    } catch {}
-  }, [addresses]);
+  // Never hydrate PII/account data from localStorage for logged-out guests
+  const [addresses, setAddresses] = useState<Address[]>(seedAddresses);
 
   const [paymentMethods, setPaymentMethods] = useState<PaymentMethod[]>(seedPayments().methods);
   const [transactions] = usePersistent<Transaction[]>('transactions', seedPayments().transactions);
   const [rewards] = usePersistent<Reward[]>('rewards', seedRewards());
-  const [notifications, setNotifications] = useState<DashboardNotification[]>(() => {
-    try {
-      const saved = localStorage.getItem('shopindia_customer_notifications');
-      return saved ? JSON.parse(saved) : seedNotifications();
-    } catch {
-      return seedNotifications();
-    }
-  });
-
-  useEffect(() => {
-    try {
-      localStorage.setItem('shopindia_customer_notifications', JSON.stringify(notifications));
-    } catch {}
-  }, [notifications]);
+  const [notifications, setNotifications] = useState<DashboardNotification[]>(seedNotifications);
   const [reviews, setReviews] = useState<Review[]>(seedReviews());
   const [coupons] = usePersistent<Coupon[]>('coupons', seedCoupons());
-  const [wishlist, setWishlist] = useState<string[]>(() => {
-    try {
-      const saved = localStorage.getItem('shopindia_customer_wishlist');
-      return saved ? JSON.parse(saved) : [];
-    } catch {
-      return [];
-    }
-  });
-
-  useEffect(() => {
-    try {
-      localStorage.setItem('shopindia_customer_wishlist', JSON.stringify(wishlist));
-    } catch {}
-  }, [wishlist]);
+  const [wishlist, setWishlist] = useState<string[]>([]);
   const [savedForLater, setSavedForLater] = useState<string[]>([]);
   const [recentlyViewed, setRecentlyViewed] = useState<string[]>(() => {
+    if (!getCustomerToken()) return [];
     try {
       const saved = localStorage.getItem('shopindia_customer_recently_viewed');
       return saved ? JSON.parse(saved) : [];
@@ -153,14 +116,14 @@ export const CustomerProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [profile, setProfile] = useState<CustomerProfile>(() => {
     const localUser = getCustomerUser();
     if (localUser && getCustomerToken()) {
-      return { 
-        name: localUser.name || 'Guest User', 
-        email: localUser.email || 'guest@shopindia.com', 
-        phone: '+91 98765 43210', 
-        plusMember: true 
+      return {
+        name: localUser.name || '',
+        email: localUser.email || '',
+        phone: localUser.phone || '',
+        plusMember: false,
       };
     }
-    return { name: 'Guest User', email: 'guest@shopindia.com', phone: '+91 98765 43210', plusMember: true };
+    return { name: 'Guest', email: '', phone: '', plusMember: false };
   });
   const [isLoading, setIsLoading] = useState(true);
 
@@ -168,6 +131,13 @@ export const CustomerProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     const fetchCustomerData = async () => {
       const token = getCustomerToken();
       if (!token) {
+        setAddresses([]);
+        setPaymentMethods([]);
+        setNotifications([]);
+        setWishlist([]);
+        setReviews([]);
+        setRecentlyViewed([]);
+        setProfile({ name: 'Guest', email: '', phone: '', plusMember: false });
         setIsLoading(false);
         return;
       }
@@ -203,7 +173,7 @@ export const CustomerProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         }
         if (payRes.status === 'fulfilled' && payRes.value?.payments) setPaymentMethods(payRes.value.payments);
         if (wishRes.status === 'fulfilled' && wishRes.value?.wishlist) {
-          setWishlist(prev => Array.from(new Set([...prev, ...(wishRes.value?.wishlist || [])])));
+          setWishlist(wishRes.value.wishlist || []);
         }
         if (notifRes.status === 'fulfilled' && notifRes.value?.notifications) setNotifications(notifRes.value.notifications);
         if (profRes.status === 'fulfilled') {
@@ -483,7 +453,7 @@ export const CustomerProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const removeSaved = useCallback((productId: string) => setSavedForLater((prev) => prev.filter((id) => id !== productId)), []);
 
   const recordView = useCallback((productId: string) => {
-    if (!productId) return;
+    if (!productId || !getCustomerToken()) return;
     setRecentlyViewed((prev) => {
       const next = [productId, ...prev.filter((id) => id !== productId)].slice(0, 24);
       try {
@@ -547,7 +517,14 @@ export const CustomerProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     isAuthenticated: !!getCustomerToken(),
     logout: () => {
       clearCustomerSession();
-      window.location.reload();
+      setAddresses([]);
+      setPaymentMethods([]);
+      setNotifications([]);
+      setWishlist([]);
+      setReviews([]);
+      setRecentlyViewed([]);
+      setProfile({ name: 'Guest', email: '', phone: '', plusMember: false });
+      window.location.href = '/';
     }
   };
 

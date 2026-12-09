@@ -14,6 +14,7 @@ import { FoodCustomizationModal } from '../common/FoodCustomizationModal';
 import { PrescriptionUploadModal } from '../common/PrescriptionUploadModal';
 import { PlatformOperatingHoursModal } from '../common/PlatformOperatingHoursModal';
 import { requireCustomerAuth } from '../../lib/customerAuth';
+import { isProductOutOfStock, getAvailableStock } from '../../lib/stock';
 import { api } from '../../lib/api';
 import { HeroSkeleton, CategoryStripSkeleton, ProductGridSkeleton, ScrollRevealCard, useTransitionSkeleton } from '../common/Skeleton';
 
@@ -397,6 +398,9 @@ export const VerticalQuickCommerce: React.FC = () => {
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
               {activeProducts.map((product, idx) => {
                 const qty = getCartQty(product.id);
+                const outOfStock = isProductOutOfStock(product);
+                const maxStock = getAvailableStock(product);
+                const atMaxStock = maxStock !== null && qty >= maxStock;
                 const discount = product.originalPrice > product.price
                   ? Math.round(((product.originalPrice - product.price) / product.originalPrice) * 100)
                   : 0;
@@ -425,12 +429,17 @@ export const VerticalQuickCommerce: React.FC = () => {
                     )}
 
                     {/* Image Container */}
-                    <div className="w-full aspect-square flex items-center justify-center mb-3 bg-slate-50 rounded-2xl overflow-hidden p-2">
+                    <div className="w-full aspect-square flex items-center justify-center mb-3 bg-slate-50 rounded-2xl overflow-hidden p-2 relative">
                       <img
                         src={product.image || 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=400&auto=format&fit=crop&q=60'}
                         alt={product.title}
-                        className="max-h-full max-w-full object-contain group-hover:scale-105 transition-transform duration-300"
+                        className={`max-h-full max-w-full object-contain group-hover:scale-105 transition-transform duration-300 ${outOfStock ? 'opacity-50 grayscale-[35%]' : ''}`}
                       />
+                      {outOfStock && (
+                        <span className="absolute bottom-2 left-2 px-2 py-0.5 rounded-md bg-red-600 text-white text-[9.5px] font-black uppercase tracking-wider shadow-xs">
+                          Out of Stock
+                        </span>
+                      )}
                     </div>
 
                     {/* Domain Specific Badges */}
@@ -487,7 +496,16 @@ export const VerticalQuickCommerce: React.FC = () => {
                         )}
                       </div>
 
-                      {qty === 0 ? (
+                      {outOfStock ? (
+                        <button
+                          type="button"
+                          disabled
+                          onClick={(e) => e.stopPropagation()}
+                          className="px-3 py-1.5 text-[11px] font-black rounded-xl bg-slate-100 border border-red-200 text-red-600 uppercase tracking-wider cursor-not-allowed"
+                        >
+                          Out of Stock
+                        </button>
+                      ) : qty === 0 ? (
                         <div className="flex items-center gap-1.5">
                           <motion.button
                             whileTap={{ scale: 0.95 }}
@@ -498,8 +516,7 @@ export const VerticalQuickCommerce: React.FC = () => {
                                 return;
                               }
                               if (!requireCustomerAuth('buy this item')) return;
-                              addToCart(product);
-                              navigateTo('cart');
+                              if (addToCart(product)) navigateTo('cart');
                             }}
                             className={`px-3 py-1.5 text-xs font-black rounded-xl transition-all shadow-sm uppercase tracking-wider text-white ${
                               activeSubVertical === 'pharmacy'
@@ -539,8 +556,9 @@ export const VerticalQuickCommerce: React.FC = () => {
                           </button>
                           <span className="px-2 text-center select-none">{qty}</span>
                           <button
+                            disabled={atMaxStock}
                             onClick={() => updateQuantity(product.id, qty + 1)}
-                            className={`px-2 py-1.5 transition-colors ${
+                            className={`px-2 py-1.5 transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
                               activeSubVertical === 'pharmacy' ? 'hover:bg-blue-700' : activeSubVertical === 'food' ? 'hover:bg-orange-700' : 'hover:bg-emerald-700'
                             }`}
                           >

@@ -13,6 +13,7 @@ import { FoodCustomizationModal } from '../common/FoodCustomizationModal';
 import { PrescriptionUploadModal } from '../common/PrescriptionUploadModal';
 import { PlatformOperatingHoursModal } from '../common/PlatformOperatingHoursModal';
 import { requireCustomerAuth } from '../../lib/customerAuth';
+import { isProductOutOfStock, getAvailableStock } from '../../lib/stock';
 import { api } from '../../lib/api';
 import { HeroSkeleton, CategoryStripSkeleton, ProductGridSkeleton, ScrollRevealCard, useTransitionSkeleton } from '../common/Skeleton';
 
@@ -330,6 +331,9 @@ export const VerticalQuickCommerceMobile: React.FC = () => {
         <div className="grid grid-cols-2 gap-2.5">
         {currentProducts.map((product, idx) => {
           const qty = getCartQty(product.id);
+          const outOfStock = isProductOutOfStock(product);
+          const maxStock = getAvailableStock(product);
+          const atMaxStock = maxStock !== null && qty >= maxStock;
           const discount = product.originalPrice > product.price
             ? Math.round(((product.originalPrice - product.price) / product.originalPrice) * 100)
             : 0;
@@ -356,12 +360,17 @@ export const VerticalQuickCommerceMobile: React.FC = () => {
               )}
 
               {/* Product Image */}
-              <div className="w-full aspect-square bg-slate-50 rounded-xl overflow-hidden mb-2 flex items-center justify-center p-1">
+              <div className="w-full aspect-square bg-slate-50 rounded-xl overflow-hidden mb-2 flex items-center justify-center p-1 relative">
                 <img
                   src={product.image || 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=300&auto=format&fit=crop&q=60'}
                   alt={product.title}
-                  className="max-h-full max-w-full object-contain"
+                  className={`max-h-full max-w-full object-contain ${outOfStock ? 'opacity-50 grayscale-[35%]' : ''}`}
                 />
+                {outOfStock && (
+                  <span className="absolute bottom-1.5 left-1.5 px-1.5 py-0.5 rounded bg-red-600 text-white text-[9px] font-black uppercase tracking-wider shadow-xs">
+                    Out of Stock
+                  </span>
+                )}
               </div>
 
               {/* Badges */}
@@ -405,7 +414,16 @@ export const VerticalQuickCommerceMobile: React.FC = () => {
                   )}
                 </div>
 
-                {qty === 0 ? (
+                {outOfStock ? (
+                  <button
+                    type="button"
+                    disabled
+                    onClick={(e) => e.stopPropagation()}
+                    className="px-2 py-1 border border-red-200 bg-slate-100 text-red-600 text-[9.5px] font-black rounded-lg uppercase tracking-wider cursor-not-allowed"
+                  >
+                    Out of Stock
+                  </button>
+                ) : qty === 0 ? (
                   <button
                     onClick={(e) => handleAddToCartWithCustomization(product, e)}
                     className={`px-3 py-1 border text-[11px] font-black rounded-lg uppercase ${
@@ -432,8 +450,9 @@ export const VerticalQuickCommerceMobile: React.FC = () => {
                     </button>
                     <span className="px-1.5 text-[11px]">{qty}</span>
                     <button
+                      disabled={atMaxStock}
                       onClick={() => updateQuantity(product.id, qty + 1)}
-                      className={`px-1.5 py-1 ${
+                      className={`px-1.5 py-1 disabled:opacity-40 disabled:cursor-not-allowed ${
                         activeSubVertical === 'pharmacy' ? 'hover:bg-blue-700' : activeSubVertical === 'food' ? 'hover:bg-orange-700' : 'hover:bg-emerald-700'
                       }`}
                     >

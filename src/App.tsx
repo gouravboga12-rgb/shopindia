@@ -29,6 +29,19 @@ function App() {
   const [pathname, setPathname] = useState(getCleanPath);
 
   useEffect(() => {
+    const splash = document.getElementById('shopindia-splash');
+    if (splash) {
+      const fadeTimer = setTimeout(() => {
+        splash.style.opacity = '0';
+        setTimeout(() => {
+          splash.remove();
+        }, 360);
+      }, 380);
+      return () => clearTimeout(fadeTimer);
+    }
+  }, []);
+
+  useEffect(() => {
     const handleLocationChange = () => setPathname(getCleanPath());
     window.addEventListener('popstate', handleLocationChange);
     window.addEventListener('shopindia:navigate', handleLocationChange);

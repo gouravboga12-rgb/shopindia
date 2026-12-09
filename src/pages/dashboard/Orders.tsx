@@ -120,7 +120,7 @@ export const OrdersPage: React.FC = () => {
         currency: res.currency || 'INR',
         name: 'ShopIndia',
         description: `Order #${res.orderNumber}`,
-        image: '/favicon.png',
+        image: '/favicon.png?v=2',
         order_id: res.razorpayOrderId,
         theme: { color: '#2563eb' },
         handler: async (response: any) => {

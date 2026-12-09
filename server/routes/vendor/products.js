@@ -152,6 +152,12 @@ router.post('/', async (req, res) => {
     data.basePrice = cleanVendorPrice;
     data.vendorPrice = cleanVendorPrice;
 
+    if (data.stock !== undefined && data.stock !== null && data.stock !== '') {
+      const parsedStock = Math.max(0, parseInt(data.stock, 10) || 0);
+      data.stock = parsedStock;
+      data.isOutOfStock = parsedStock <= 0;
+    }
+
     const product = await prisma.product.create({
       data: {
         ...data,
@@ -288,6 +294,12 @@ router.put('/:id', async (req, res) => {
     }
     data.basePrice = cleanVendorPrice;
     data.vendorPrice = cleanVendorPrice;
+
+    if (data.stock !== undefined && data.stock !== null && data.stock !== '') {
+      const parsedStock = Math.max(0, parseInt(data.stock, 10) || 0);
+      data.stock = parsedStock;
+      data.isOutOfStock = data.isOutOfStock === true ? true : parsedStock <= 0;
+    }
 
     if (Array.isArray(images)) {
       await prisma.productImage.deleteMany({ where: { productId: req.params.id } });

@@ -5,6 +5,7 @@ const RAW_API = import.meta.env.VITE_API_URL || '';
 const API_BASE = RAW_API.replace(/\/api\/?$/, '').replace(/\/$/, '');
 import { api } from '../lib/api';
 import { getCustomerToken, requireCustomerAuth } from '../lib/customerAuth';
+import { isProductOutOfStock, getAvailableStock } from '../lib/stock';
 import { useSocketEvent } from '../lib/socket';
 
 export type VerticalType = 'shop' | 'quick' | 'services';
@@ -80,7 +81,7 @@ interface AppContextType {
   userCoords: { lat: number | null; lng: number | null; city?: string; pincode?: string };
   setLocation: (loc: string, coords?: { lat?: number | null; lng?: number | null; city?: string; pincode?: string }) => void;
   cart: OrderItem[];
-  addToCart: (product: Product) => void;
+  addToCart: (product: Product) => boolean;
   updateCartItemProduct: (product: Product) => void;
   removeFromCart: (productId: string) => void;
   updateQuantity: (productId: string, quantity: number) => void;
@@ -188,8 +189,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return () => window.removeEventListener('shopindia:location_updated', handleLocationSync);
   }, []);
 
-  // Cart (persisted in localStorage so items remain across refreshes until removed or ordered)
+  // Cart (persisted only for authenticated customers)
   const [cart, setCart] = useState<OrderItem[]>(() => {
+    if (!getCustomerToken()) return [];
     try {
       const saved = localStorage.getItem('shopindia_cart');
       const parsed = saved ? JSON.parse(saved) : [];
@@ -199,6 +201,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   });
   useEffect(() => {
+    if (!getCustomerToken()) return;
     try {
       localStorage.setItem('shopindia_cart', JSON.stringify(cart));
     } catch (e) {
@@ -214,8 +217,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // Orders
   const [orders, setOrders] = useState<Order[]>([]);
 
-  // Notifications with persistent LocalStorage + Server Sync
+  // Notifications (scoped strictly to authenticated customers)
   const [notifications, setNotifications] = useState<Notification[]>(() => {
+    if (!getCustomerToken()) return [];
     try {
       const saved = localStorage.getItem('shopindia_notifications');
       return saved ? JSON.parse(saved) : [];
@@ -225,6 +229,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   });
 
   useEffect(() => {
+    if (!getCustomerToken()) return;
     try {
       localStorage.setItem('shopindia_notifications', JSON.stringify(notifications));
     } catch (e) {
@@ -511,24 +516,32 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   // Cart operations
-  const addToCart = (product: Product) => {
+  const addToCart = (product: Product): boolean => {
     if (!requireCustomerAuth('add products to your cart, buy items, or book services')) {
-      return;
+      return false;
     }
-    if (product.isOutOfStock || (product.stock !== undefined && product.stock <= 0)) {
-      alert('This product is out of stock.');
-      return;
+    if (isProductOutOfStock(product)) {
+      alert('This product is currently out of stock.');
+      return false;
+    }
+    const maxStock = getAvailableStock(product);
+    const existingItem = cart.find(item => item.product.id === product.id);
+    const currentQty = existingItem ? existingItem.quantity : 0;
+    if (maxStock !== null && currentQty + 1 > maxStock) {
+      alert(`Only ${maxStock} unit${maxStock === 1 ? '' : 's'} available in stock.`);
+      return false;
     }
     setLastAddedProduct({ product, timestamp: Date.now() });
     setCart(prevCart => {
-      const existingItem = prevCart.find(item => item.product.id === product.id);
-      if (existingItem) {
+      const existing = prevCart.find(item => item.product.id === product.id);
+      if (existing) {
         return prevCart.map(item =>
-          item.product.id === product.id ? { ...item, quantity: item.quantity + 1 } : item
+          item.product.id === product.id ? { ...item, product, quantity: item.quantity + 1 } : item
         );
       }
       return [...prevCart, { product, quantity: 1 }];
     });
+    return true;
   };
 
   const updateCartItemProduct = (product: Product) => {
@@ -548,9 +561,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       removeFromCart(productId);
       return;
     }
+    const currentItem = cart.find(item => item.product.id === productId);
+    const maxStock = getAvailableStock(currentItem?.product);
+    let nextQuantity = quantity;
+    if (maxStock !== null && quantity > maxStock) {
+      if (maxStock <= 0) {
+        alert('This product is currently out of stock.');
+        return;
+      }
+      alert(`Only ${maxStock} unit${maxStock === 1 ? '' : 's'} available in stock.`);
+      nextQuantity = maxStock;
+    }
     setCart(prevCart =>
       prevCart.map(item =>
-        item.product.id === productId ? { ...item, quantity } : item
+        item.product.id === productId ? { ...item, quantity: nextQuantity } : item
       )
     );
   };

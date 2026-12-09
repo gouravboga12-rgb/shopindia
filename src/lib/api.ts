@@ -39,6 +39,16 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
     if (res.status === 401 && !path.includes('/login')) {
       localStorage.removeItem('shopindia_customer_token');
       localStorage.removeItem('shopindia_customer_user');
+      localStorage.removeItem('shopindia_customer_addresses');
+      localStorage.removeItem('shopindia_customer_notifications');
+      localStorage.removeItem('shopindia_customer_wishlist');
+      localStorage.removeItem('shopindia_customer_recently_viewed');
+      localStorage.removeItem('shopindia_notifications');
+      localStorage.removeItem('shopindia_cart');
+      localStorage.removeItem('shopindia_active_address_id');
+      localStorage.removeItem('shopindia_recent_locations');
+      localStorage.removeItem('shopindia_user_location');
+      localStorage.removeItem('shopindia_user_coords');
       localStorage.removeItem('shopindia_admin_token');
       localStorage.removeItem('shopindia_admin_user');
       localStorage.removeItem('shopindia_vendor_token');

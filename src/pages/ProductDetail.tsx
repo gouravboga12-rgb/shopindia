@@ -3,8 +3,10 @@ import { useApp } from '../context/AppContext';
 import { useProducts } from '../hooks/useProducts';
 import { useCustomer } from '../context/CustomerContext';
 import { useIsMobile } from '../hooks/useMediaQuery';
-import { Star, ShoppingCart, Zap, ArrowLeft, Heart, Share2, MapPin, ChevronRight, ShieldCheck, Truck, RefreshCcw, Mic, Battery, Bluetooth, Cpu, Smartphone, Calendar, Wrench, CheckCircle2, Bell, Play } from 'lucide-react';
+import { Star, ShoppingCart, Zap, ArrowLeft, Heart, Share2, MapPin, ChevronRight, ShieldCheck, Truck, RefreshCcw, Mic, Battery, Bluetooth, Cpu, Smartphone, Calendar, Wrench, CheckCircle2, Bell, Play, Loader2, AlertTriangle } from 'lucide-react';
 import { requireCustomerAuth } from '../lib/customerAuth';
+import { api } from '../lib/api';
+import { isProductOutOfStock } from '../lib/stock';
 import { TimeSlotWheelPickerModal, type SlotConfirmationData } from '../components/common/TimeSlotWheelPickerModal';
 import { PrescriptionUploadModal } from '../components/common/PrescriptionUploadModal';
 import { motion } from 'framer-motion';
@@ -12,13 +14,26 @@ import type { Product } from '../data/types';
 
 export const ProductDetailPage: React.FC = () => {
   const { selectedProductId, addToCart, navigateTo, goBack, currentVertical, cart, userCoords, addNotification, location } = useApp();
-  const { reviews, wishlist, toggleWishlist, recordView } = useCustomer();
+  const { reviews, wishlist, toggleWishlist, recordView, addresses, isAuthenticated } = useCustomer();
   const isMobile = useIsMobile();
   const { products, loading } = useProducts();
   const [isNotified, setIsNotified] = useState(false);
   const [isSlotPickerOpen, setIsSlotPickerOpen] = useState(false);
   const [rxModalProduct, setRxModalProduct] = useState<Product | null>(null);
   const [pendingBuyNowAfterRx, setPendingBuyNowAfterRx] = useState(false);
+
+  const [checkPincode, setCheckPincode] = useState('');
+  const [pincodeChecking, setPincodeChecking] = useState(false);
+  const [pincodeError, setPincodeError] = useState<string | null>(null);
+  const [pincodeQuote, setPincodeQuote] = useState<{
+    serviceable: boolean;
+    shippingFee: number;
+    estimatedDeliveryDays?: string;
+    etd?: string | null;
+    originCity?: string;
+    deliveryPincode: string;
+    reason?: string;
+  } | null>(null);
 
   const cartItemCount = (cart || []).reduce((acc, item) => acc + item.quantity, 0);
 
@@ -27,6 +42,66 @@ export const ProductDetailPage: React.FC = () => {
   const isWishlisted = product ? wishlist.includes(product.id) : false;
   const discount = product ? Math.round(((product.originalPrice - product.price) / product.originalPrice) * 100) : 0;
   const isServices = currentVertical === 'services' || product?.vertical === 'services' || (product as any)?.type === 'hvac_service' || (product as any)?.fulfillmentType === 'hvac_service';
+  const isShopProduct = Boolean(product && !isServices && product.vertical === 'shop');
+
+  const resolvedUserPincode = React.useMemo(() => {
+    if (isAuthenticated && addresses.length > 0) {
+      const def = addresses.find((a) => a.isDefault) || addresses[0];
+      const pin = String(def?.pincode || '').replace(/\D/g, '').slice(0, 6);
+      if (/^[1-9][0-9]{5}$/.test(pin)) return pin;
+    }
+    const coordPin = String(userCoords?.pincode || '').replace(/\D/g, '').slice(0, 6);
+    if (/^[1-9][0-9]{5}$/.test(coordPin)) return coordPin;
+    return '';
+  }, [isAuthenticated, addresses, userCoords?.pincode]);
+
+  const handleCheckPincode = React.useCallback(async (rawPin?: string, targetProductId?: string) => {
+    const pid = targetProductId || product?.id;
+    const pin = String(rawPin !== undefined ? rawPin : checkPincode).replace(/\D/g, '').slice(0, 6);
+    if (!pid) return;
+    if (!/^[1-9][0-9]{5}$/.test(pin)) {
+      setPincodeError('Please enter a valid 6-digit Indian pincode.');
+      setPincodeQuote(null);
+      return;
+    }
+
+    setPincodeChecking(true);
+    setPincodeError(null);
+    try {
+      const res: any = await api.post('/api/orders/quote', {
+        items: [{ productId: pid, quantity: 1 }],
+        deliveryPincode: pin,
+        latitude: userCoords?.lat ?? undefined,
+        longitude: userCoords?.lng ?? undefined,
+      });
+      const q = res?.quote;
+      const st = q?.storeBreakdown?.find((s: any) => s.channel === 'traditional');
+      const serviceable = Boolean(q && q.allServiceable && (!st || st.serviceable));
+      setPincodeQuote({
+        serviceable,
+        shippingFee: Number(st?.shippingFee ?? q?.deliveryFee ?? 0),
+        estimatedDeliveryDays: st?.estimatedDeliveryDays,
+        etd: st?.etd || null,
+        originCity: st?.originCity,
+        deliveryPincode: pin,
+        reason: !serviceable ? (q?.unserviceableMessage || st?.reason || `Delivery is unavailable to pincode ${pin}.`) : undefined,
+      });
+    } catch (err: any) {
+      setPincodeError(err?.message || 'Unable to check delivery availability right now.');
+      setPincodeQuote(null);
+    } finally {
+      setPincodeChecking(false);
+    }
+  }, [product?.id, checkPincode, userCoords?.lat, userCoords?.lng]);
+
+  useEffect(() => {
+    setPincodeQuote(null);
+    setPincodeError(null);
+    if (isShopProduct && product?.id && resolvedUserPincode) {
+      setCheckPincode(resolvedUserPincode);
+      void handleCheckPincode(resolvedUserPincode, product.id);
+    }
+  }, [product?.id, isShopProduct, resolvedUserPincode]);
 
   const [selectedMediaIndex, setSelectedMediaIndex] = useState<number>(0);
 
@@ -68,6 +143,10 @@ export const ProductDetailPage: React.FC = () => {
   const handleAddToCart = () => {
     if (!requireCustomerAuth('add this item to your cart')) return;
     if (!product) return;
+    if (isProductOutOfStock(product)) {
+      alert('This product is currently out of stock.');
+      return;
+    }
     if (isServices) {
       setIsSlotPickerOpen(true);
       return;
@@ -83,6 +162,10 @@ export const ProductDetailPage: React.FC = () => {
   const handleBuyNow = () => {
     if (!requireCustomerAuth('buy this product')) return;
     if (product) {
+      if (isProductOutOfStock(product)) {
+        alert('This product is currently out of stock.');
+        return;
+      }
       if (isServices) {
         setIsSlotPickerOpen(true);
         return;
@@ -92,8 +175,7 @@ export const ProductDetailPage: React.FC = () => {
         setRxModalProduct(product);
         return;
       }
-      addToCart(product);
-      navigateTo('cart');
+      if (addToCart(product)) navigateTo('cart');
     }
   };
 
@@ -320,7 +402,7 @@ export const ProductDetailPage: React.FC = () => {
             title="Go back to recent page"
           >
             <ArrowLeft size={16} strokeWidth={2.5} />
-            <span>Back to {currentVertical === 'quick' ? 'Quick Shopping' : currentVertical === 'services' ? 'Services' : 'Shop India'}</span>
+            <span>Back to {currentVertical === 'quick' ? 'Quick Shopping' : currentVertical === 'services' ? 'Services' : 'ShopIndia'}</span>
           </button>
 
           {/* Breadcrumbs */}
@@ -473,6 +555,89 @@ export const ProductDetailPage: React.FC = () => {
               )}
             </div>
 
+            {/* Live Pincode Availability, ETA & Shipping Price Checker (ShopIndia only) */}
+            {isShopProduct && (
+              <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-black uppercase tracking-wider text-brand-graphite flex items-center gap-1.5 font-heading">
+                    <Truck size={14} className="text-brand-blue" />
+                    <span>Check Delivery &amp; Shipping</span>
+                  </span>
+                  {resolvedUserPincode && (
+                    <span className="text-[11px] font-bold text-slate-500">
+                      Detected: {resolvedUserPincode}
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={6}
+                    value={checkPincode}
+                    onChange={(e) => setCheckPincode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        void handleCheckPincode();
+                      }
+                    }}
+                    placeholder="Enter 6-digit delivery pincode"
+                    className="flex-1 px-3 py-2 text-xs font-bold font-numbers bg-white border border-slate-200 rounded-xl outline-none focus:border-brand-blue"
+                  />
+                  <button
+                    type="button"
+                    disabled={pincodeChecking}
+                    onClick={() => void handleCheckPincode()}
+                    className="px-4 py-2 rounded-xl bg-brand-blue hover:bg-blue-700 text-white text-xs font-black uppercase tracking-wider cursor-pointer disabled:opacity-60 flex items-center gap-1.5"
+                  >
+                    {pincodeChecking ? <Loader2 size={13} className="animate-spin" /> : null}
+                    <span>{pincodeChecking ? 'Checking...' : 'Check'}</span>
+                  </button>
+                </div>
+
+                {pincodeError && (
+                  <p className="text-xs font-bold text-red-600 flex items-center gap-1.5">
+                    <AlertTriangle size={13} className="shrink-0" />
+                    <span>{pincodeError}</span>
+                  </p>
+                )}
+
+                {pincodeQuote && !pincodeChecking && (
+                  pincodeQuote.serviceable ? (
+                    <div className="p-3 rounded-xl bg-emerald-50/90 border border-emerald-200 text-xs space-y-1">
+                      <div className="flex items-center justify-between gap-2 font-extrabold text-emerald-900">
+                        <span className="flex items-center gap-1.5">
+                          <CheckCircle2 size={14} className="text-emerald-600 shrink-0" />
+                          <span>Deliverable to {pincodeQuote.deliveryPincode}</span>
+                        </span>
+                        <span className="font-numbers font-black text-emerald-800">
+                          Shipping: {pincodeQuote.shippingFee === 0 ? 'FREE' : `₹${pincodeQuote.shippingFee}`}
+                        </span>
+                      </div>
+                      <p className="text-[11px] font-bold text-emerald-800">
+                        {(() => {
+                          const minDays = parseInt(String(pincodeQuote.estimatedDeliveryDays || '3').match(/\d+/)?.[0] || '3', 10);
+                          if (minDays === 0) return '⚡ Estimated Same-Day Delivery';
+                          if (minDays === 1) return '🚀 Estimated Delivery Tomorrow (1 Day)';
+                          return `🚚 Estimated Delivery in ${pincodeQuote.estimatedDeliveryDays || '3-4'} Days${pincodeQuote.etd ? ` (by ${pincodeQuote.etd})` : ''}`;
+                        })()}
+                      </p>
+                      <p className="text-[10.5px] text-emerald-700/90 font-semibold">
+                        {pincodeQuote.originCity ? `Dispatched from ${pincodeQuote.originCity} • ` : ''}Live rate matches your Checkout bill.
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs font-bold text-red-700 flex items-start gap-2">
+                      <AlertTriangle size={14} className="shrink-0 mt-0.5 text-red-600" />
+                      <span>{pincodeQuote.reason || `Delivery is unavailable to pincode ${pincodeQuote.deliveryPincode}.`}</span>
+                    </div>
+                  )
+                )}
+              </div>
+            )}
+
             {/* Product Description */}
             {product.description && (
               <div className="py-4 border-t border-brand-border/20 flex flex-col gap-2.5 text-left">
@@ -568,6 +733,7 @@ export const ProductDetailPage: React.FC = () => {
             <div className="grid grid-cols-5 gap-5">
               {similarProducts.map((p) => {
                 const pDiscount = Math.round(((p.originalPrice - p.price) / p.originalPrice) * 100);
+                const pOutOfStock = isProductOutOfStock(p);
                 return (
                   <div
                     key={p.id}
@@ -578,12 +744,16 @@ export const ProductDetailPage: React.FC = () => {
                     className="border rounded-xl flex flex-col group cursor-pointer hover:shadow-hover-lift transition-all duration-300 overflow-hidden bg-white border-brand-border/60 hover:border-brand-blue/30"
                   >
                     <div className="w-full aspect-square flex items-center justify-center p-4 bg-white relative">
-                      <img src={p.image} alt={p.title} className="max-h-full max-w-full object-contain group-hover:scale-105 transition-transform duration-300" />
-                      {pDiscount > 0 && (
+                      <img src={p.image} alt={p.title} className={`max-h-full max-w-full object-contain group-hover:scale-105 transition-transform duration-300 ${pOutOfStock ? 'opacity-50 grayscale-[35%]' : ''}`} />
+                      {pOutOfStock ? (
+                        <span className="absolute top-2 left-2 bg-red-600 text-white text-[9.5px] font-black px-2 py-0.5 rounded shadow-sm uppercase tracking-wider">
+                          Out of Stock
+                        </span>
+                      ) : pDiscount > 0 ? (
                         <span className="absolute top-2 left-2 bg-[#ECFDF5] border border-brand-green/10 text-brand-green text-[10px] font-black px-1.5 py-0.5 rounded shadow-sm font-numbers uppercase tracking-wider">
                           {pDiscount}% OFF
                         </span>
-                      )}
+                      ) : null}
                     </div>
                     <div className="p-4 flex flex-col flex-grow">
                       <h3 className="text-xs font-bold line-clamp-2 leading-relaxed mb-2 font-heading text-brand-graphite group-hover:text-brand-blue">
@@ -597,52 +767,64 @@ export const ProductDetailPage: React.FC = () => {
                       </div>
 
                       {/* Add to Cart & Buy Now Action Buttons */}
-                      <div className="grid grid-cols-2 gap-1.5 mt-3 pt-2.5 border-t border-brand-border/40">
-                        <motion.button
-                          whileTap={{ scale: 0.94 }}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            if (p.vertical === 'services' || (p as any).type === 'hvac_service' || (p as any).fulfillmentType === 'hvac_service') {
-                              navigateTo('detail', p.id);
-                              return;
-                            }
-                            if (needsRxUpload(p)) {
-                              setPendingBuyNowAfterRx(false);
-                              setRxModalProduct(p);
-                              return;
-                            }
-                            addToCart(p);
-                          }}
-                          className="py-1.5 px-1.5 rounded-lg bg-orange-50 hover:bg-orange-100 border border-brand-orange/30 text-brand-orange font-extrabold text-[11px] flex items-center justify-center gap-1 shadow-xs transition-colors"
-                          title="Add to Cart"
-                        >
-                          <ShoppingCart size={11} className="text-brand-orange shrink-0" />
-                          <span>Add</span>
-                        </motion.button>
-                        <motion.button
-                          whileTap={{ scale: 0.94 }}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            if (p.vertical === 'services' || (p as any).type === 'hvac_service' || (p as any).fulfillmentType === 'hvac_service') {
-                              navigateTo('detail', p.id);
-                              return;
-                            }
-                            if (!requireCustomerAuth('buy this product')) return;
-                            if (needsRxUpload(p)) {
-                              setPendingBuyNowAfterRx(true);
-                              setRxModalProduct(p);
-                              return;
-                            }
-                            addToCart(p);
-                            navigateTo('cart');
-                          }}
-                          className="py-1.5 px-1.5 rounded-lg bg-brand-blue hover:bg-blue-700 text-white font-extrabold text-[11px] flex items-center justify-center gap-1 shadow-xs transition-colors"
-                          title="Buy Now"
-                        >
-                          <Zap size={11} className="fill-amber-400 text-amber-400 shrink-0" />
-                          <span>Buy Now</span>
-                        </motion.button>
-                      </div>
+                      {pOutOfStock ? (
+                        <div className="mt-3 pt-2.5 border-t border-brand-border/40">
+                          <button
+                            type="button"
+                            disabled
+                            onClick={(e) => e.stopPropagation()}
+                            className="w-full py-1.5 px-2 rounded-lg bg-slate-100 border border-red-200 text-red-600 font-extrabold text-[11px] uppercase tracking-wider cursor-not-allowed"
+                          >
+                            Out of Stock
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="grid grid-cols-2 gap-1.5 mt-3 pt-2.5 border-t border-brand-border/40">
+                          <motion.button
+                            whileTap={{ scale: 0.94 }}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              if (p.vertical === 'services' || (p as any).type === 'hvac_service' || (p as any).fulfillmentType === 'hvac_service') {
+                                navigateTo('detail', p.id);
+                                return;
+                              }
+                              if (needsRxUpload(p)) {
+                                setPendingBuyNowAfterRx(false);
+                                setRxModalProduct(p);
+                                return;
+                              }
+                              addToCart(p);
+                            }}
+                            className="py-1.5 px-1.5 rounded-lg bg-orange-50 hover:bg-orange-100 border border-brand-orange/30 text-brand-orange font-extrabold text-[11px] flex items-center justify-center gap-1 shadow-xs transition-colors"
+                            title="Add to Cart"
+                          >
+                            <ShoppingCart size={11} className="text-brand-orange shrink-0" />
+                            <span>Add</span>
+                          </motion.button>
+                          <motion.button
+                            whileTap={{ scale: 0.94 }}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              if (p.vertical === 'services' || (p as any).type === 'hvac_service' || (p as any).fulfillmentType === 'hvac_service') {
+                                navigateTo('detail', p.id);
+                                return;
+                              }
+                              if (!requireCustomerAuth('buy this product')) return;
+                              if (needsRxUpload(p)) {
+                                setPendingBuyNowAfterRx(true);
+                                setRxModalProduct(p);
+                                return;
+                              }
+                              if (addToCart(p)) navigateTo('cart');
+                            }}
+                            className="py-1.5 px-1.5 rounded-lg bg-brand-blue hover:bg-blue-700 text-white font-extrabold text-[11px] flex items-center justify-center gap-1 shadow-xs transition-colors"
+                            title="Buy Now"
+                          >
+                            <Zap size={11} className="fill-amber-400 text-amber-400 shrink-0" />
+                            <span>Buy Now</span>
+                          </motion.button>
+                        </div>
+                      )}
                     </div>
                   </div>
                 );
@@ -795,6 +977,68 @@ export const ProductDetailPage: React.FC = () => {
             )}
           </div>
 
+          {/* Mobile Live Pincode Availability, ETA & Shipping Checker (ShopIndia only) */}
+          {isShopProduct && (
+            <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-black uppercase tracking-wider text-brand-graphite flex items-center gap-1.5 font-heading">
+                  <Truck size={13} className="text-brand-blue" />
+                  <span>Check Delivery &amp; Shipping</span>
+                </span>
+                {resolvedUserPincode && (
+                  <span className="text-[10.5px] font-bold text-slate-500">Pin: {resolvedUserPincode}</span>
+                )}
+              </div>
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={6}
+                  value={checkPincode}
+                  onChange={(e) => setCheckPincode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                  placeholder="Enter 6-digit pincode"
+                  className="flex-1 px-3 py-2 text-xs font-bold font-numbers bg-white border border-slate-200 rounded-xl outline-none focus:border-brand-blue"
+                />
+                <button
+                  type="button"
+                  disabled={pincodeChecking}
+                  onClick={() => void handleCheckPincode()}
+                  className="px-4 py-2 rounded-xl bg-brand-blue text-white text-xs font-black uppercase tracking-wider disabled:opacity-60 flex items-center gap-1"
+                >
+                  {pincodeChecking ? <Loader2 size={12} className="animate-spin" /> : null}
+                  <span>{pincodeChecking ? '...' : 'Check'}</span>
+                </button>
+              </div>
+              {pincodeError && (
+                <p className="text-[11px] font-bold text-red-600">{pincodeError}</p>
+              )}
+              {pincodeQuote && !pincodeChecking && (
+                pincodeQuote.serviceable ? (
+                  <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-[11px] space-y-1">
+                    <div className="flex items-center justify-between font-extrabold text-emerald-900">
+                      <span>✓ Deliverable to {pincodeQuote.deliveryPincode}</span>
+                      <span className="font-numbers font-black">
+                        Shipping: {pincodeQuote.shippingFee === 0 ? 'FREE' : `₹${pincodeQuote.shippingFee}`}
+                      </span>
+                    </div>
+                    <p className="font-bold text-emerald-800">
+                      {(() => {
+                        const minDays = parseInt(String(pincodeQuote.estimatedDeliveryDays || '3').match(/\d+/)?.[0] || '3', 10);
+                        if (minDays === 0) return '⚡ Estimated Same-Day Delivery';
+                        if (minDays === 1) return '🚀 Estimated Delivery Tomorrow (1 Day)';
+                        return `🚚 Delivery in ${pincodeQuote.estimatedDeliveryDays || '3-4'} Days${pincodeQuote.etd ? ` (by ${pincodeQuote.etd})` : ''}`;
+                      })()}
+                    </p>
+                  </div>
+                ) : (
+                  <div className="p-2.5 rounded-xl bg-red-50 border border-red-200 text-[11px] font-bold text-red-700">
+                    {pincodeQuote.reason || `Delivery is unavailable to pincode ${pincodeQuote.deliveryPincode}.`}
+                  </div>
+                )
+              )}
+            </div>
+          )}
+
           {/* Product Description */}
           {product.description && (
             <div className="flex flex-col gap-2 py-2 text-left">
@@ -932,6 +1176,7 @@ export const ProductDetailPage: React.FC = () => {
             <div className="grid grid-cols-2 gap-3 px-4 pb-4">
               {similarProducts.slice(0, 4).map((p) => {
                 const pDiscount = Math.round(((p.originalPrice - p.price) / p.originalPrice) * 100);
+                const pOutOfStock = isProductOutOfStock(p);
                 return (
                   <div
                     key={p.id}
@@ -942,12 +1187,16 @@ export const ProductDetailPage: React.FC = () => {
                     className="w-full flex-col border rounded-xl flex group cursor-pointer overflow-hidden shadow-sm bg-white border-slate-200/60"
                   >
                     <div className="w-full aspect-square flex items-center justify-center p-3 bg-white relative border-b border-slate-100">
-                      <img src={p.image} alt={p.title} className="max-h-full max-w-full object-contain" />
-                      {pDiscount > 0 && (
+                      <img src={p.image} alt={p.title} className={`max-h-full max-w-full object-contain ${pOutOfStock ? 'opacity-50 grayscale-[35%]' : ''}`} />
+                      {pOutOfStock ? (
+                        <span className="absolute top-1.5 left-1.5 bg-red-600 text-white text-[8.5px] font-black px-1.5 py-0.5 rounded shadow-sm uppercase tracking-wider">
+                          Out of Stock
+                        </span>
+                      ) : pDiscount > 0 ? (
                         <span className="absolute top-1.5 left-1.5 bg-[#ECFDF5] border border-brand-green/10 text-brand-green text-[9px] font-black px-1 py-0.5 rounded shadow-sm font-numbers uppercase tracking-widest">
                           {pDiscount}% OFF
                         </span>
-                      )}
+                      ) : null}
                     </div>
                     <div className="p-3 flex flex-col flex-grow">
                       <h3 className="text-[11px] font-bold line-clamp-2 leading-snug mb-1.5 font-heading text-brand-graphite">
@@ -961,52 +1210,64 @@ export const ProductDetailPage: React.FC = () => {
                       </div>
 
                       {/* Add to Cart & Buy Now Mobile Action Buttons */}
-                      <div className="grid grid-cols-2 gap-1 mt-2 pt-2 border-t border-slate-100">
-                        <motion.button
-                          whileTap={{ scale: 0.94 }}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            if (p.vertical === 'services' || (p as any).type === 'hvac_service' || (p as any).fulfillmentType === 'hvac_service') {
-                              navigateTo('detail', p.id);
-                              return;
-                            }
-                            if (needsRxUpload(p)) {
-                              setPendingBuyNowAfterRx(false);
-                              setRxModalProduct(p);
-                              return;
-                            }
-                            addToCart(p);
-                          }}
-                          className="py-1 px-1 rounded-lg bg-orange-50 hover:bg-orange-100 border border-brand-orange/30 text-brand-orange font-extrabold text-[10px] flex items-center justify-center gap-1 shadow-xs transition-colors"
-                          title="Add to Cart"
-                        >
-                          <ShoppingCart size={10} className="text-brand-orange shrink-0" />
-                          <span>Add</span>
-                        </motion.button>
-                        <motion.button
-                          whileTap={{ scale: 0.94 }}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            if (p.vertical === 'services' || (p as any).type === 'hvac_service' || (p as any).fulfillmentType === 'hvac_service') {
-                              navigateTo('detail', p.id);
-                              return;
-                            }
-                            if (!requireCustomerAuth('buy this product')) return;
-                            if (needsRxUpload(p)) {
-                              setPendingBuyNowAfterRx(true);
-                              setRxModalProduct(p);
-                              return;
-                            }
-                            addToCart(p);
-                            navigateTo('cart');
-                          }}
-                          className="py-1 px-1 rounded-lg bg-brand-blue hover:bg-blue-700 text-white font-extrabold text-[10px] flex items-center justify-center gap-1 shadow-xs transition-colors"
-                          title="Buy Now"
-                        >
-                          <Zap size={10} className="fill-amber-400 text-amber-400 shrink-0" />
-                          <span>Buy</span>
-                        </motion.button>
-                      </div>
+                      {pOutOfStock ? (
+                        <div className="mt-2 pt-2 border-t border-slate-100">
+                          <button
+                            type="button"
+                            disabled
+                            onClick={(e) => e.stopPropagation()}
+                            className="w-full py-1 px-1 rounded-lg bg-slate-100 border border-red-200 text-red-600 font-extrabold text-[9.5px] uppercase tracking-wider cursor-not-allowed"
+                          >
+                            Out of Stock
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="grid grid-cols-2 gap-1 mt-2 pt-2 border-t border-slate-100">
+                          <motion.button
+                            whileTap={{ scale: 0.94 }}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              if (p.vertical === 'services' || (p as any).type === 'hvac_service' || (p as any).fulfillmentType === 'hvac_service') {
+                                navigateTo('detail', p.id);
+                                return;
+                              }
+                              if (needsRxUpload(p)) {
+                                setPendingBuyNowAfterRx(false);
+                                setRxModalProduct(p);
+                                return;
+                              }
+                              addToCart(p);
+                            }}
+                            className="py-1 px-1 rounded-lg bg-orange-50 hover:bg-orange-100 border border-brand-orange/30 text-brand-orange font-extrabold text-[10px] flex items-center justify-center gap-1 shadow-xs transition-colors"
+                            title="Add to Cart"
+                          >
+                            <ShoppingCart size={10} className="text-brand-orange shrink-0" />
+                            <span>Add</span>
+                          </motion.button>
+                          <motion.button
+                            whileTap={{ scale: 0.94 }}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              if (p.vertical === 'services' || (p as any).type === 'hvac_service' || (p as any).fulfillmentType === 'hvac_service') {
+                                navigateTo('detail', p.id);
+                                return;
+                              }
+                              if (!requireCustomerAuth('buy this product')) return;
+                              if (needsRxUpload(p)) {
+                                setPendingBuyNowAfterRx(true);
+                                setRxModalProduct(p);
+                                return;
+                              }
+                              if (addToCart(p)) navigateTo('cart');
+                            }}
+                            className="py-1 px-1 rounded-lg bg-brand-blue hover:bg-blue-700 text-white font-extrabold text-[10px] flex items-center justify-center gap-1 shadow-xs transition-colors"
+                            title="Buy Now"
+                          >
+                            <Zap size={10} className="fill-amber-400 text-amber-400 shrink-0" />
+                            <span>Buy</span>
+                          </motion.button>
+                        </div>
+                      )}
                     </div>
                   </div>
                 );

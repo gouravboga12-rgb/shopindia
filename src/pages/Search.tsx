@@ -6,6 +6,7 @@ import { useIsMobile } from '../hooks/useMediaQuery';
 import { Search, Star, Filter, ArrowUpDown, Heart, ShoppingCart, Zap } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { requireCustomerAuth } from '../lib/customerAuth';
+import { isProductOutOfStock } from '../lib/stock';
 import { ProductGridSkeleton, ScrollRevealCard } from '../components/common/Skeleton';
 import { PrescriptionUploadModal } from '../components/common/PrescriptionUploadModal';
 import type { Product } from '../data/types';
@@ -23,8 +24,6 @@ export const SearchPage: React.FC = () => {
   const [selectedCategories, setSelectedCategories] = useState<string[]>([]);
   const [selectedBrands, setSelectedBrands] = useState<string[]>([]);
   const [selectedRatings, setSelectedRatings] = useState<number[]>([]);
-  const [assuredOnly, setAssuredOnly] = useState<boolean>(false);
-  const [inStockOnly, setInStockOnly] = useState<boolean>(false);
   const [mobileFilterOpen, setMobileFilterOpen] = useState(false);
   const [officialBrands, setOfficialBrands] = useState<string[]>([]);
 
@@ -110,16 +109,6 @@ export const SearchPage: React.FC = () => {
       filtered = filtered.filter(p => p.rating >= minStar);
     }
 
-    // Apply Assured Only filter
-    if (assuredOnly) {
-      filtered = filtered.filter(p => p.isAssured);
-    }
-
-    // Apply In-Stock Only filter
-    if (inStockOnly) {
-      filtered = filtered.filter(p => !p.isOutOfStock && (p.stock === undefined || p.stock > 0));
-    }
-
     // Apply Sorting
     if (sortBy === 'price-low') {
       filtered.sort((a, b) => a.price - b.price);
@@ -130,7 +119,7 @@ export const SearchPage: React.FC = () => {
     }
 
     return filtered;
-  }, [allProducts, currentVertical, searchQuery, selectedCategories, selectedBrands, selectedRatings, assuredOnly, inStockOnly, sortBy]);
+  }, [allProducts, currentVertical, searchQuery, selectedCategories, selectedBrands, selectedRatings, sortBy]);
 
   const brands = useMemo(() => {
     const brandMap = new Map<string, string>(); // lowercase -> display name
@@ -168,12 +157,10 @@ export const SearchPage: React.FC = () => {
     setSelectedCategories([]);
     setSelectedBrands([]);
     setSelectedRatings([]);
-    setAssuredOnly(false);
-    setInStockOnly(false);
     setSortBy('relevance');
   };
 
-  const hasActiveFilters = selectedCategories.length > 0 || selectedBrands.length > 0 || selectedRatings.length > 0 || assuredOnly || inStockOnly || sortBy !== 'relevance';
+  const hasActiveFilters = selectedCategories.length > 0 || selectedBrands.length > 0 || selectedRatings.length > 0 || sortBy !== 'relevance';
 
   const isServices = currentVertical === 'services';
 
@@ -281,35 +268,6 @@ export const SearchPage: React.FC = () => {
               ))}
             </div>
           </div>
-
-          {/* Availability & Assured Toggles */}
-          <div>
-            <span className="font-black text-xs uppercase text-brand-slate tracking-widest block mb-2.5 font-heading">Availability</span>
-            <div className="flex flex-col gap-2.5">
-              <label className="flex items-center gap-2.5 text-xs text-brand-slate hover:text-brand-graphite cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  checked={assuredOnly}
-                  onChange={e => setAssuredOnly(e.target.checked)}
-                  className="rounded-[4px] border-brand-border text-brand-blue focus:ring-brand-blue focus:ring-1 w-4 h-4 cursor-pointer accent-blue-600"
-                />
-                <span className={assuredOnly ? 'text-brand-blue font-black' : 'font-semibold'}>
-                  ShopIndia Assured Only
-                </span>
-              </label>
-              <label className="flex items-center gap-2.5 text-xs text-brand-slate hover:text-brand-graphite cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  checked={inStockOnly}
-                  onChange={e => setInStockOnly(e.target.checked)}
-                  className="rounded-[4px] border-brand-border text-brand-blue focus:ring-brand-blue focus:ring-1 w-4 h-4 cursor-pointer accent-blue-600"
-                />
-                <span className={inStockOnly ? 'text-brand-graphite font-black' : 'font-semibold'}>
-                  In Stock Only
-                </span>
-              </label>
-            </div>
-          </div>
         </aside>
 
         {/* Search Results Display */}
@@ -365,6 +323,7 @@ export const SearchPage: React.FC = () => {
               {searchedProducts.map((product, idx) => {
                 const discount = Math.round(((product.originalPrice - product.price) / product.originalPrice) * 100);
                 const isWishlisted = wishlist.includes(product.id);
+                const outOfStock = isProductOutOfStock(product);
                 return (
                   <ScrollRevealCard
                     key={product.id}
@@ -385,7 +344,12 @@ export const SearchPage: React.FC = () => {
                     </motion.button>
 
                     <div className="w-full aspect-square flex items-center justify-center mb-5 bg-brand-elevated rounded-card border border-brand-border/40 p-2 overflow-hidden shadow-soft relative">
-                      <img src={product.image} alt={product.title} className="max-h-full max-w-full object-contain group-hover:scale-105 transition-transform duration-300" />
+                      <img src={product.image} alt={product.title} className={`max-h-full max-w-full object-contain group-hover:scale-105 transition-transform duration-300 ${outOfStock ? 'opacity-50 grayscale-[35%]' : ''}`} />
+                      {outOfStock && (
+                        <span className="absolute bottom-2.5 left-2.5 px-2.5 py-1 rounded-md bg-red-600 text-white text-[10px] font-black uppercase tracking-wider shadow-sm">
+                          Out of Stock
+                        </span>
+                      )}
                     </div>
                     <h3 className="text-xs font-bold text-brand-graphite line-clamp-2 leading-relaxed mb-2.5 min-h-[36px] group-hover:text-brand-blue transition-colors font-heading">
                       {product.title}
@@ -470,6 +434,7 @@ export const SearchPage: React.FC = () => {
             {searchedProducts.map((product, idx) => {
               const discount = Math.round(((product.originalPrice - product.price) / product.originalPrice) * 100);
               const isWishlisted = wishlist.includes(product.id);
+              const outOfStock = isProductOutOfStock(product);
               return (
                 <ScrollRevealCard
                   key={product.id}
@@ -488,7 +453,12 @@ export const SearchPage: React.FC = () => {
                   </motion.button>
 
                   <div className="w-full aspect-square flex items-center justify-center mb-2.5 bg-brand-elevated rounded-[20px] p-1.5 overflow-hidden shadow-soft border border-brand-border/40 relative">
-                    <img src={product.image} alt={product.title} className="max-h-full max-w-full object-contain" />
+                    <img src={product.image} alt={product.title} className={`max-h-full max-w-full object-contain ${outOfStock ? 'opacity-50 grayscale-[35%]' : ''}`} />
+                    {outOfStock && (
+                      <span className="absolute bottom-1.5 left-1.5 px-2 py-0.5 rounded-md bg-red-600 text-white text-[9px] font-black uppercase tracking-wider shadow-xs">
+                        Out of Stock
+                      </span>
+                    )}
                   </div>
                   <h3 className="text-xs font-bold text-brand-graphite line-clamp-2 leading-snug mb-1 min-h-[30px] font-heading">
                     {product.title}
@@ -507,51 +477,63 @@ export const SearchPage: React.FC = () => {
                   </div>
 
                   {/* Action Buttons: Add to Cart & Buy Now */}
-                  <div className="grid grid-cols-2 gap-1.5 mt-2.5 pt-2 border-t border-brand-border/60">
-                    <motion.button
-                      whileTap={{ scale: 0.94 }}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        if (product.vertical === 'services' || isServices) {
-                          navigateTo('detail', product.id);
-                          return;
-                        }
-                        if ((product.requiresPrescription || (product as any).prescriptionOptional) && !product.specs?.['Prescription URL']) {
-                          if (!requireCustomerAuth('add medicines to your cart')) return;
-                          setPendingBuyNowAfterRx(false);
-                          setRxModalProduct(product);
-                          return;
-                        }
-                        addToCart(product);
-                      }}
-                      className="py-1.5 px-1 rounded-lg bg-orange-50 hover:bg-orange-100 border border-brand-orange/30 text-brand-orange font-extrabold text-[10px] flex items-center justify-center gap-1 shadow-xs transition-colors"
-                    >
-                      <ShoppingCart size={11} className="text-brand-orange shrink-0" />
-                      <span className="truncate">{product.vertical === 'services' || isServices ? 'Book Slot' : 'Add to Cart'}</span>
-                    </motion.button>
-                    <motion.button
-                      whileTap={{ scale: 0.94 }}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        if (product.vertical === 'services' || isServices) {
-                          navigateTo('detail', product.id);
-                          return;
-                        }
-                        if (!requireCustomerAuth('buy this product')) return;
-                        if ((product.requiresPrescription || (product as any).prescriptionOptional) && !product.specs?.['Prescription URL']) {
-                          setPendingBuyNowAfterRx(true);
-                          setRxModalProduct(product);
-                          return;
-                        }
-                        addToCart(product);
-                        navigateTo('cart');
-                      }}
-                      className="py-1.5 px-1 rounded-lg bg-brand-blue hover:bg-blue-900 text-white font-extrabold text-[10px] flex items-center justify-center gap-1 shadow-xs transition-colors"
-                    >
-                      <Zap size={11} className="fill-amber-400 text-amber-400 shrink-0" />
-                      <span className="truncate">{product.vertical === 'services' || isServices ? 'Book Now' : 'Buy Now'}</span>
-                    </motion.button>
-                  </div>
+                  {outOfStock ? (
+                    <div className="mt-2.5 pt-2 border-t border-brand-border/60">
+                      <button
+                        type="button"
+                        disabled
+                        onClick={(e) => e.stopPropagation()}
+                        className="w-full py-1.5 px-2 rounded-lg bg-slate-100 border border-red-200 text-red-600 font-extrabold text-[10px] flex items-center justify-center uppercase tracking-wider cursor-not-allowed"
+                      >
+                        Out of Stock
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-2 gap-1.5 mt-2.5 pt-2 border-t border-brand-border/60">
+                      <motion.button
+                        whileTap={{ scale: 0.94 }}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          if (product.vertical === 'services' || isServices) {
+                            navigateTo('detail', product.id);
+                            return;
+                          }
+                          if ((product.requiresPrescription || (product as any).prescriptionOptional) && !product.specs?.['Prescription URL']) {
+                            if (!requireCustomerAuth('add medicines to your cart')) return;
+                            setPendingBuyNowAfterRx(false);
+                            setRxModalProduct(product);
+                            return;
+                          }
+                          addToCart(product);
+                        }}
+                        className="py-1.5 px-1 rounded-lg bg-orange-50 hover:bg-orange-100 border border-brand-orange/30 text-brand-orange font-extrabold text-[10px] flex items-center justify-center gap-1 shadow-xs transition-colors"
+                      >
+                        <ShoppingCart size={11} className="text-brand-orange shrink-0" />
+                        <span className="truncate">{product.vertical === 'services' || isServices ? 'Book Slot' : 'Add to Cart'}</span>
+                      </motion.button>
+                      <motion.button
+                        whileTap={{ scale: 0.94 }}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          if (product.vertical === 'services' || isServices) {
+                            navigateTo('detail', product.id);
+                            return;
+                          }
+                          if (!requireCustomerAuth('buy this product')) return;
+                          if ((product.requiresPrescription || (product as any).prescriptionOptional) && !product.specs?.['Prescription URL']) {
+                            setPendingBuyNowAfterRx(true);
+                            setRxModalProduct(product);
+                            return;
+                          }
+                          if (addToCart(product)) navigateTo('cart');
+                        }}
+                        className="py-1.5 px-1 rounded-lg bg-brand-blue hover:bg-blue-900 text-white font-extrabold text-[10px] flex items-center justify-center gap-1 shadow-xs transition-colors"
+                      >
+                        <Zap size={11} className="fill-amber-400 text-amber-400 shrink-0" />
+                        <span className="truncate">{product.vertical === 'services' || isServices ? 'Book Now' : 'Buy Now'}</span>
+                      </motion.button>
+                    </div>
+                  )}
                 </ScrollRevealCard>
               );
             })}
@@ -695,32 +677,6 @@ export const SearchPage: React.FC = () => {
                     );
                   })}
                 </div>
-              </div>
-
-              {/* Availability toggles */}
-              <div className="mb-5 flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  onClick={() => setAssuredOnly(!assuredOnly)}
-                  className={`px-3 py-1.5 rounded-full text-xs border transition-all cursor-pointer font-bold ${
-                    assuredOnly
-                      ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
-                      : 'bg-slate-50 text-slate-600 border-slate-200'
-                  }`}
-                >
-                  {assuredOnly ? '✓ ShopIndia Assured' : 'ShopIndia Assured'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setInStockOnly(!inStockOnly)}
-                  className={`px-3 py-1.5 rounded-full text-xs border transition-all cursor-pointer font-bold ${
-                    inStockOnly
-                      ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
-                      : 'bg-slate-50 text-slate-600 border-slate-200'
-                  }`}
-                >
-                  {inStockOnly ? '✓ In Stock Only' : 'In Stock Only'}
-                </button>
               </div>
 
               <div className="grid grid-cols-2 gap-2">

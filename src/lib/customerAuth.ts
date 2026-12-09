@@ -40,7 +40,29 @@ export const getCustomerUser = (): CustomerUser | null => {
   return raw ? JSON.parse(raw) : null;
 };
 
+export const CUSTOMER_CACHE_KEYS = [
+  'shopindia_customer_addresses',
+  'shopindia_customer_notifications',
+  'shopindia_customer_wishlist',
+  'shopindia_customer_recently_viewed',
+  'shopindia_notifications',
+  'shopindia_cart',
+  'shopindia_active_address_id',
+  'shopindia_recent_locations',
+  'shopindia_user_location',
+  'shopindia_user_coords',
+];
+
+export const clearCustomerDataCaches = () => {
+  for (const key of CUSTOMER_CACHE_KEYS) {
+    try {
+      localStorage.removeItem(key);
+    } catch {}
+  }
+};
+
 export const setCustomerSession = (token: string, user: CustomerUser) => {
+  clearCustomerDataCaches();
   localStorage.setItem(TOKEN_KEY, token);
   localStorage.setItem(USER_KEY, JSON.stringify(user));
 };
@@ -48,6 +70,7 @@ export const setCustomerSession = (token: string, user: CustomerUser) => {
 export const clearCustomerSession = () => {
   localStorage.removeItem(TOKEN_KEY);
   localStorage.removeItem(USER_KEY);
+  clearCustomerDataCaches();
 };
 
 // ─── Signup OTP Flow ──────────────────────────────────────────────────────────

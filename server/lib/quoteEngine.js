@@ -256,7 +256,7 @@ async function buildAuthoritativeQuote({
           chargeableWeightKg: grp.parcel.chargeableWeightKg,
           dimensionsLabel: grp.parcel.dimensionsLabel,
           courierCompanyId: grp.shiprocket.courierCompanyId || null,
-          courierName: grp.shiprocket.courierName || 'Shiprocket Courier',
+          courierName: grp.shiprocket.courierName || 'Standard Shipping',
           estimatedDeliveryDays: grp.shiprocket.estimatedDeliveryDays || '3-4',
           etd: grp.shiprocket.etd || null,
           serviceable: grp.shiprocket.serviceable,

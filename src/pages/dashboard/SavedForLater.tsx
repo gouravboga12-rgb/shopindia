@@ -6,6 +6,7 @@ import { PageHeader, EmptyState, GhostButton } from '../../components/dashboard/
 import { Bookmark, Heart, X, ShoppingCart } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { trackEvent } from '../../lib/customerApi';
+import { isProductOutOfStock } from '../../lib/stock';
 
 export const SavedForLaterPage: React.FC = () => {
   const { savedForLater, moveToCart, moveToWishlist, removeSaved } = useCustomer();
@@ -34,9 +35,19 @@ export const SavedForLaterPage: React.FC = () => {
             <p className="text-sm font-extrabold font-numbers text-brand-graphite mt-1">₹{p!.price.toLocaleString('en-IN')}</p>
 
             <div className="mt-3 flex flex-col gap-2 pt-3 border-t border-brand-border/50">
-              <button onClick={() => { addToCart(p!); moveToCart(p!.id); trackEvent('ADDED_TO_CART', { entityId: p!.id, entityType: 'product' }); alert(`${p!.title} moved to cart.`); }} className="flex justify-center gap-1.5 px-3 py-2 bg-brand-blue text-white rounded-button text-xs font-bold hover:bg-blue-700 transition-colors">
-                <ShoppingCart className="w-3.5 h-3.5" /> Move to Cart
-              </button>
+              {isProductOutOfStock(p!) ? (
+                <button
+                  type="button"
+                  disabled
+                  className="flex justify-center gap-1.5 px-3 py-2 bg-slate-100 border border-red-200 text-red-600 rounded-button text-xs font-bold uppercase tracking-wider cursor-not-allowed"
+                >
+                  Out of Stock
+                </button>
+              ) : (
+                <button onClick={() => { if (addToCart(p!)) { moveToCart(p!.id); trackEvent('ADDED_TO_CART', { entityId: p!.id, entityType: 'product' }); alert(`${p!.title} moved to cart.`); } }} className="flex justify-center gap-1.5 px-3 py-2 bg-brand-blue text-white rounded-button text-xs font-bold hover:bg-blue-700 transition-colors">
+                  <ShoppingCart className="w-3.5 h-3.5" /> Move to Cart
+                </button>
+              )}
               <div className="flex gap-2">
                 <GhostButton onClick={() => moveToWishlist(p!.id)} className="flex-1 justify-center inline-flex items-center gap-1.5">
                   <Heart className="w-3.5 h-3.5" /> Wishlist

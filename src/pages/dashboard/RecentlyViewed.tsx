@@ -4,6 +4,7 @@ import { useApp } from '../../context/AppContext';
 import { useProducts } from '../../hooks/useProducts';
 import { PageHeader, GhostButton, PrimaryButton } from '../../components/dashboard/DashboardUI';
 import { ShoppingCart, Heart, Trash2, Search, ArrowRight, Eye } from 'lucide-react';
+import { isProductOutOfStock } from '../../lib/stock';
 
 const RECENT_SEARCHES = ['iphone 15 pro', 'wireless headphones', 'air conditioner', 'grocery staples', 'men casual shoes'];
 
@@ -115,16 +116,27 @@ export const RecentlyViewedPage: React.FC = () => {
                       )}
                     </div>
 
-                    <button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        addToCart(p!);
-                      }}
-                      className="w-full mt-2 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 bg-brand-blue/10 text-brand-blue rounded-lg text-xs font-bold hover:bg-brand-blue hover:text-white transition-colors cursor-pointer"
-                    >
-                      <ShoppingCart className="w-3.5 h-3.5" />
-                      <span>Buy Again</span>
-                    </button>
+                    {isProductOutOfStock(p!) ? (
+                      <button
+                        type="button"
+                        disabled
+                        onClick={(e) => e.stopPropagation()}
+                        className="w-full mt-2 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 bg-slate-100 border border-red-200 text-red-600 rounded-lg text-xs font-bold uppercase tracking-wider cursor-not-allowed"
+                      >
+                        Out of Stock
+                      </button>
+                    ) : (
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          addToCart(p!);
+                        }}
+                        className="w-full mt-2 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 bg-brand-blue/10 text-brand-blue rounded-lg text-xs font-bold hover:bg-brand-blue hover:text-white transition-colors cursor-pointer"
+                      >
+                        <ShoppingCart className="w-3.5 h-3.5" />
+                        <span>Buy Again</span>
+                      </button>
+                    )}
                   </div>
                 </div>
               </div>

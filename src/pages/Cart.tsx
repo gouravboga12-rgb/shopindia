@@ -1,10 +1,12 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useApp } from '../context/AppContext';
 import { useIsMobile } from '../hooks/useMediaQuery';
-import { ShoppingCart, Trash2, Plus, Minus, ArrowRight, ArrowLeft, ShieldCheck, Ticket, Clock, Calendar, Zap, FileText } from 'lucide-react';
+import { ShoppingCart, Trash2, Plus, Minus, ArrowRight, ArrowLeft, ShieldCheck, Ticket, Clock, Calendar, Zap, FileText, AlertTriangle } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { CheckoutDrawer } from '../components/common/CheckoutDrawer';
 import { requireCustomerAuth } from '../lib/customerAuth';
+import { useProducts } from '../hooks/useProducts';
+import { isProductOutOfStock, getAvailableStock } from '../lib/stock';
 import { PlatformOperatingHoursModal, type OperatingHoursStatus } from '../components/common/PlatformOperatingHoursModal';
 import { TimeSlotWheelPickerModal, type SlotConfirmationData } from '../components/common/TimeSlotWheelPickerModal';
 import { PrescriptionUploadModal } from '../components/common/PrescriptionUploadModal';
@@ -14,6 +16,37 @@ import type { Product } from '../data/types';
 export const CartPage: React.FC = () => {
   const { cart, updateQuantity, updateCartItemProduct, removeFromCart, getCartTotal, navigateTo, currentVertical } = useApp();
   const isMobile = useIsMobile();
+  const { products: liveCatalogProducts } = useProducts();
+
+  const liveProductMap = useMemo(() => {
+    const map = new Map<string, Product>();
+    for (const p of liveCatalogProducts) {
+      map.set(p.id, p);
+    }
+    return map;
+  }, [liveCatalogProducts]);
+
+  const getCartItemStockIssue = (item: { product: Product; quantity: number }) => {
+    const liveProd = liveProductMap.get(item.product.id) || item.product;
+    const outOfStock = isProductOutOfStock(liveProd);
+    const maxStock = getAvailableStock(liveProd);
+    if (outOfStock) {
+      return { outOfStock: true, maxStock: 0, message: 'Out of Stock — Remove this item to proceed' };
+    }
+    if (maxStock !== null && item.quantity > maxStock) {
+      return {
+        outOfStock: false,
+        maxStock,
+        message: `Only ${maxStock} unit${maxStock === 1 ? '' : 's'} left in stock`,
+      };
+    }
+    return null;
+  };
+
+  const hasStockIssues = useMemo(
+    () => cart.some((item) => getCartItemStockIssue(item) !== null),
+    [cart, liveProductMap]
+  );
   const [couponCode, setCouponCode] = useState('');
   const [couponApplied, setCouponApplied] = useState(false);
   const [couponMsg, setCouponMsg] = useState<string | null>(null);
@@ -409,6 +442,10 @@ export const CartPage: React.FC = () => {
   };
 
   const handleCheckout = () => {
+    if (hasStockIssues) {
+      alert('Some items in your cart are out of stock or exceed available vendor quantity. Please remove or adjust them before checkout.');
+      return;
+    }
     if (isOperatingBlocked()) {
       setShowOperatingModal(true);
       return;
@@ -464,6 +501,10 @@ export const CartPage: React.FC = () => {
               <div className="flex flex-col gap-4">
                 {cart.map(item => {
                   const itemDiscount = Math.round(((item.product.originalPrice - item.product.price) / item.product.originalPrice) * 100);
+                  const liveProd = liveProductMap.get(item.product.id) || item.product;
+                  const stockIssue = getCartItemStockIssue(item);
+                  const maxStock = getAvailableStock(liveProd);
+                  const atMaxStock = maxStock !== null && item.quantity >= maxStock;
                   return (
                     <div
                       key={`${item.product.id}-${item.product.deliveryTime || ''}`}
@@ -489,6 +530,31 @@ export const CartPage: React.FC = () => {
                           </div>
                           {item.product.specs?.['Weight'] && (
                             <span className="text-xs text-brand-slate font-extrabold block mt-1">Pack Size: {item.product.specs['Weight']}</span>
+                          )}
+                          {stockIssue && (
+                            <div className="mt-2 p-2.5 rounded-xl bg-red-50 border border-red-200 flex items-center justify-between gap-2 text-xs text-red-700 font-bold">
+                              <div className="flex items-center gap-1.5">
+                                <AlertTriangle size={13} className="shrink-0 text-red-600" />
+                                <span>{stockIssue.message}</span>
+                              </div>
+                              {stockIssue.outOfStock ? (
+                                <button
+                                  type="button"
+                                  onClick={() => removeFromCart(item.product.id)}
+                                  className="px-2.5 py-1 rounded-lg bg-red-600 text-white text-[11px] font-black cursor-pointer hover:bg-red-700"
+                                >
+                                  Remove
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => updateQuantity(item.product.id, stockIssue.maxStock)}
+                                  className="px-2.5 py-1 rounded-lg bg-red-600 text-white text-[11px] font-black cursor-pointer hover:bg-red-700"
+                                >
+                                  Set to {stockIssue.maxStock}
+                                </button>
+                              )}
+                            </div>
                           )}
                           {(isServiceProduct(item.product) || item.product.specs?.['Scheduled Slot']) && (
                             <div className={`mt-2.5 p-2 rounded-xl border flex items-center justify-between gap-3 ${
@@ -595,8 +661,10 @@ export const CartPage: React.FC = () => {
                             </button>
                             <span className="px-2.5 min-w-full max-w-[20px] text-center select-none">{item.quantity}</span>
                             <button
+                              type="button"
+                              disabled={atMaxStock || Boolean(stockIssue?.outOfStock)}
                               onClick={() => updateQuantity(item.product.id, item.quantity + 1)}
-                              className="px-2 py-1.5 hover:bg-blue-600 transition-colors"
+                              className="px-2 py-1.5 hover:bg-blue-600 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
                               aria-label="Increase quantity"
                             >
                               <Plus size={11} strokeWidth={3} />
@@ -636,7 +704,7 @@ export const CartPage: React.FC = () => {
                   )}
                   {hasAnyTraditional ? (
                     <div className="p-2.5 rounded-xl bg-blue-50 border border-blue-200 text-[11px] font-semibold text-blue-900 leading-snug">
-                      📦 Platform charge &amp; live Shiprocket courier fee (with delivery date) are calculated at Checkout when you select your delivery pincode.
+                      📦 Platform charge &amp; live shipping fee (with delivery date) are calculated at Checkout when you select your delivery pincode.
                     </div>
                   ) : (
                     <>
@@ -677,14 +745,31 @@ export const CartPage: React.FC = () => {
                       <span className="text-[11px] font-black text-amber-700 underline">Details</span>
                     </div>
                   )}
+                  {hasStockIssues && (
+                    <div className="p-3 bg-red-50 border border-red-200 rounded-xl flex items-center gap-2 text-xs font-bold text-red-700">
+                      <AlertTriangle size={15} className="text-red-600 shrink-0" />
+                      <span>Please remove or adjust out-of-stock items before proceeding.</span>
+                    </div>
+                  )}
                   <motion.button
                     whileTap={{ scale: 0.96 }}
+                    disabled={hasStockIssues}
                     onClick={handleCheckout}
                     className={`w-full py-3.5 ${
-                      isOperatingBlocked() ? 'bg-amber-600 hover:bg-amber-700' : 'bg-brand-green hover:bg-emerald-650'
-                    } text-white rounded-button text-xs font-black uppercase tracking-widest flex items-center justify-center gap-1.5 shadow-premium`}
+                      hasStockIssues
+                        ? 'bg-slate-300 text-slate-500 cursor-not-allowed'
+                        : isOperatingBlocked()
+                        ? 'bg-amber-600 hover:bg-amber-700 text-white'
+                        : 'bg-brand-green hover:bg-emerald-650 text-white'
+                    } rounded-button text-xs font-black uppercase tracking-widest flex items-center justify-center gap-1.5 shadow-premium`}
                   >
-                    <span>{isOperatingBlocked() ? 'Ordering Paused — View Hours' : 'Proceed to Checkout'}</span>
+                    <span>
+                      {hasStockIssues
+                        ? 'Resolve Out-of-Stock Items'
+                        : isOperatingBlocked()
+                        ? 'Ordering Paused — View Hours'
+                        : 'Proceed to Checkout'}
+                    </span>
                     <ArrowRight size={14} />
                   </motion.button>
                   <div className="flex gap-2.5 items-center justify-center text-xs text-brand-slate font-extrabold select-none">
@@ -738,6 +823,10 @@ export const CartPage: React.FC = () => {
             {/* List */}
             <div className="flex flex-col gap-4">
               {cart.map(item => {
+                const liveProd = liveProductMap.get(item.product.id) || item.product;
+                const stockIssue = getCartItemStockIssue(item);
+                const maxStock = getAvailableStock(liveProd);
+                const atMaxStock = maxStock !== null && item.quantity >= maxStock;
                 return (
                   <div
                     key={`${item.product.id}-${item.product.deliveryTime || ''}`}
@@ -759,6 +848,28 @@ export const CartPage: React.FC = () => {
                             <Trash2 size={14} strokeWidth={2.5} />
                           </button>
                         </div>
+                        {stockIssue && (
+                          <div className="mt-2 p-2 rounded-xl bg-red-50 border border-red-200 flex items-center justify-between gap-2 text-[11px] text-red-700 font-bold">
+                            <span className="truncate">{stockIssue.message}</span>
+                            {stockIssue.outOfStock ? (
+                              <button
+                                type="button"
+                                onClick={() => removeFromCart(item.product.id)}
+                                className="px-2 py-0.5 rounded-lg bg-red-600 text-white text-[10px] font-black shrink-0"
+                              >
+                                Remove
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => updateQuantity(item.product.id, stockIssue.maxStock)}
+                                className="px-2 py-0.5 rounded-lg bg-red-600 text-white text-[10px] font-black shrink-0"
+                              >
+                                Set {stockIssue.maxStock}
+                              </button>
+                            )}
+                          </div>
+                        )}
                         {(isServiceProduct(item.product) || item.product.specs?.['Scheduled Slot']) && (
                           <div className={`mt-2 p-2 rounded-xl border flex items-center justify-between gap-2 ${
                             hasConfiguredSlot(item.product)
@@ -858,8 +969,10 @@ export const CartPage: React.FC = () => {
                           </button>
                           <span className="w-6 text-center text-zinc-800">{item.quantity}</span>
                           <button
+                            type="button"
+                            disabled={atMaxStock || Boolean(stockIssue?.outOfStock)}
                             onClick={() => updateQuantity(item.product.id, item.quantity + 1)}
-                            className="w-8 h-8 flex items-center justify-center hover:bg-slate-200/80 text-zinc-600 transition-colors active:scale-90"
+                            className="w-8 h-8 flex items-center justify-center hover:bg-slate-200/80 text-zinc-600 transition-colors active:scale-90 disabled:opacity-40 disabled:cursor-not-allowed"
                           >
                             <Plus size={12} strokeWidth={3} />
                           </button>
@@ -892,7 +1005,7 @@ export const CartPage: React.FC = () => {
                 )}
                 {hasAnyTraditional ? (
                   <div className="p-2.5 rounded-xl bg-blue-50 border border-blue-200 text-[11px] font-semibold text-blue-900 leading-snug">
-                    📦 Platform fee, live Shiprocket shipping charges &amp; estimated delivery date will be calculated at Checkout based on your delivery pincode.
+                    📦 Platform fee, live shipping charges &amp; estimated delivery date will be calculated at Checkout based on your delivery pincode.
                   </div>
                 ) : (
                   <>
@@ -947,12 +1060,17 @@ export const CartPage: React.FC = () => {
               </div>
               <motion.button
                 whileTap={{ scale: 0.95 }}
+                disabled={hasStockIssues}
                 onClick={handleCheckout}
                 className={`px-7 py-3.5 ${
-                  isOperatingBlocked() ? 'bg-amber-600 hover:bg-amber-700' : 'bg-[#17B169] hover:bg-emerald-600'
-                } active:scale-95 text-white rounded-full text-[13px] font-black uppercase tracking-wider shadow-[0_4px_14px_rgba(23,177,105,0.35)] flex items-center gap-2 font-heading transition-all`}
+                  hasStockIssues
+                    ? 'bg-slate-300 text-slate-500 cursor-not-allowed'
+                    : isOperatingBlocked()
+                    ? 'bg-amber-600 hover:bg-amber-700 text-white shadow-[0_4px_14px_rgba(23,177,105,0.35)]'
+                    : 'bg-[#17B169] hover:bg-emerald-600 text-white shadow-[0_4px_14px_rgba(23,177,105,0.35)]'
+                } active:scale-95 rounded-full text-[13px] font-black uppercase tracking-wider flex items-center gap-2 font-heading transition-all`}
               >
-                <span>{isOperatingBlocked() ? 'Ordering Paused' : 'Proceed to Checkout'}</span>
+                <span>{hasStockIssues ? 'Fix Stock Issues' : isOperatingBlocked() ? 'Ordering Paused' : 'Proceed to Checkout'}</span>
                 <ArrowRight size={16} strokeWidth={2.5} />
               </motion.button>
             </div>

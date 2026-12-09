@@ -2,7 +2,10 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/png" href="/favicon.png" />
+    <link rel="icon" type="image/png" href="/favicon.png?v=2" />
+    <link rel="apple-touch-icon" href="/favicon.png?v=2" />
+    <link rel="manifest" href="/manifest.webmanifest?v=2" />
+    <meta name="theme-color" content="#000000" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
     <meta name="description" content="ShopIndia - Multi-vendor E-Commerce, 10 Min grocery deliveries, and professional home services. Experience premium shopping natively on ShopIndia." />
     <title>ShopIndia — Shop, 10 Min Grocery & Professional Services</title>
@@ -12,6 +15,9 @@
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=Manrope:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   </head>
   <body>
+    <div id="shopindia-splash" style="position:fixed;inset:0;z-index:99999;background:#000000;display:flex;align-items:center;justify-content:center;transition:opacity 0.35s ease;pointer-events:none;">
+      <img src="/logo.png?v=2" alt="ShopIndia" style="width:200px;max-width:58vw;height:auto;object-fit:contain;" />
+    </div>
     <div id="root"></div>
     <script src="https://accounts.google.com/gsi/client" async defer></script>
     <script src="https://checkout.razorpay.com/v1/checkout.js"></script>

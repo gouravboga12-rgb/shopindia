@@ -63,12 +63,13 @@ export const POPULAR_CITIES: PopularCityConfig[] = [
 
 export const LocationModal: React.FC<{ isOpen: boolean; onClose: () => void }> = ({ isOpen, onClose }) => {
   const { location, setLocation, userCoords, navigateTo } = useApp();
-  const { addresses, setDefaultAddress } = useCustomer();
+  const { addresses, setDefaultAddress, isAuthenticated } = useCustomer();
   const [manualInput, setManualInput] = useState(location.replace(/^📍\s*/, ''));
   const [isDetecting, setIsDetecting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [recentLocations, setRecentLocations] = useState<string[]>(() => {
+    if (!isAuthenticated) return [];
     try {
       const stored = localStorage.getItem('shopindia_recent_locations');
       return stored ? JSON.parse(stored) : [];
@@ -78,6 +79,7 @@ export const LocationModal: React.FC<{ isOpen: boolean; onClose: () => void }> =
   });
 
   const saveToRecent = (loc: string) => {
+    if (!isAuthenticated) return;
     const clean = loc.trim();
     if (!clean) return;
     const updated = [clean, ...recentLocations.filter(item => item !== clean)].slice(0, 4);
@@ -189,7 +191,7 @@ export const LocationModal: React.FC<{ isOpen: boolean; onClose: () => void }> =
             </div>
 
             {/* Saved Delivery Addresses from User Account */}
-            {addresses.length > 0 && (
+            {isAuthenticated && addresses.length > 0 && (
               <div className="mb-4">
                 <div className="flex items-center justify-between mb-2">
                   <span className="text-[10px] font-black uppercase tracking-wider text-slate-500 font-heading">
