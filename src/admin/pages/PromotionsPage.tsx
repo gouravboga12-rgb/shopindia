@@ -375,16 +375,11 @@ export const PromotionsPage: React.FC = () => {
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">Vertical Target</label>
-                  <select
-                    value={form.vertical}
-                    onChange={e => setForm({ ...form, vertical: e.target.value })}
-                    className="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs font-bold bg-white"
-                  >
-                    <option value="shop">Main Shop (Shop India)</option>
-                    <option value="quick">Quick Shopping (10-20 Min)</option>
-                    <option value="services">Services</option>
-                  </select>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Storefront Target</label>
+                  <div className="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs font-bold bg-slate-50 text-slate-800 flex items-center justify-between">
+                    <span>ShopIndia</span>
+                    <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-blue-50 text-blue-700">Main Storefront</span>
+                  </div>
                 </div>
                 <div className="flex flex-col justify-center">
                   <label className="flex items-center gap-2 cursor-pointer mt-4">
@@ -440,7 +435,7 @@ export const PromotionsPage: React.FC = () => {
                         <h3 className="font-bold text-slate-900 text-xs line-clamp-1">{banner.title || 'Untitled Banner'}</h3>
                         {banner.subtitle && <p className="text-[11px] text-slate-500 line-clamp-1">{banner.subtitle}</p>}
                       </div>
-                      <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 shrink-0">{banner.vertical}</span>
+                      <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 shrink-0">ShopIndia</span>
                     </div>
 
                     <div className="mt-3 flex gap-2">

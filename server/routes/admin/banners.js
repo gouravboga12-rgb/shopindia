@@ -45,13 +45,13 @@ router.get('/', async (req, res) => {
 // Create banner
 router.post('/', async (req, res) => {
   try {
-    const { title, subtitle, image, vertical, isActive } = req.body;
+    const { title, subtitle, image, isActive } = req.body;
     const banner = await prisma.banner.create({
       data: {
         title,
         subtitle,
         image,
-        vertical: vertical || 'shop',
+        vertical: 'shop',
         isActive: isActive !== undefined ? isActive : true
       }
     });
