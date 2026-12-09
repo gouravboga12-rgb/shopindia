@@ -123,11 +123,18 @@ export const VerticalShopMobile: React.FC = () => {
     badge: 'Limited Offer',
     productIds: []
   });
+  const [spotlightPromo, setSpotlightPromo] = useState<any>(null);
 
   useEffect(() => {
     api.get<{ banners: any[] }>('/api/banners')
       .then(d => setBanners(d.banners || []))
       .catch(console.error);
+
+    api.get<{ spotlight: any }>('/api/banners/spotlight')
+      .then(d => {
+        if (d?.spotlight) setSpotlightPromo(d.spotlight);
+      })
+      .catch(() => {});
 
     api.get<{ deals: any }>('/api/banners/deals-of-the-day')
       .then(d => {
@@ -291,27 +298,32 @@ export const VerticalShopMobile: React.FC = () => {
         )}
       </div>
 
-      {/* 4. Mobile Deals of the Day Box */}
+      {/* 4. Mobile Deals of the Day / Limited Offers Box */}
       {dealsConfig.isActive !== false && dealsProducts.length > 0 && (
-        <div className="w-full bg-white rounded-[20px] p-5 shadow-soft border border-brand-border flex flex-col gap-4">
-          <div className="flex justify-between items-center border-b border-brand-border pb-3 leading-none select-none">
-            <div className="flex items-center gap-2">
-              <span className="text-xs font-black text-brand-graphite uppercase tracking-wide font-heading">
+        <div className="w-full bg-white rounded-[20px] p-4 shadow-soft border border-brand-border flex flex-col gap-3.5">
+          <div className="flex justify-between items-start gap-2 border-b border-brand-border pb-3 leading-none select-none">
+            <div className="flex flex-col gap-1.5">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="text-[10px] font-black uppercase tracking-wider text-brand-orange bg-orange-50 border border-brand-orange/25 px-2 py-0.5 rounded-full">
+                  {dealsConfig.badge || 'Limited Offer'}
+                </span>
+                {dealsConfig.showTimer !== false && (
+                  <div className="flex items-center gap-1 text-[9px] text-brand-red font-black bg-red-50 border border-brand-red/10 px-2 py-0.5 rounded-full font-numbers">
+                    <Clock size={8} />
+                    <span>
+                      {timeLeft.days > 0 ? `${timeLeft.days}d ` : ''}
+                      {formatNumber(timeLeft.hours)}h {formatNumber(timeLeft.minutes)}m {formatNumber(timeLeft.seconds)}s
+                    </span>
+                  </div>
+                )}
+              </div>
+              <span className="text-sm font-black text-brand-graphite uppercase tracking-wide font-heading">
                 {dealsConfig.title || 'Deals of the Day'}
               </span>
-              {dealsConfig.showTimer !== false && (
-                <div className="flex items-center gap-1 text-[8.5px] text-brand-red font-black bg-red-50 border border-brand-red/10 px-2 py-0.5 rounded-full font-numbers">
-                  <Clock size={8} />
-                  <span>
-                    {timeLeft.days > 0 ? `${timeLeft.days}d ` : ''}
-                    {formatNumber(timeLeft.hours)}h {formatNumber(timeLeft.minutes)}m {formatNumber(timeLeft.seconds)}s
-                  </span>
-                </div>
-              )}
             </div>
             <button
               onClick={() => navigateTo('search')}
-              className="text-xs font-black text-brand-blue uppercase tracking-widest flex items-center gap-0.5"
+              className="text-xs font-black text-brand-blue uppercase tracking-widest flex items-center gap-0.5 shrink-0 pt-0.5 cursor-pointer"
             >
               <span>See All</span>
               <ChevronRight size={10} />
@@ -319,32 +331,84 @@ export const VerticalShopMobile: React.FC = () => {
           </div>
 
           {/* Scrollable Deals list */}
-          <div className="w-full flex gap-4 overflow-x-auto no-scrollbar scroll-smooth">
+          <div className="w-full flex gap-3 overflow-x-auto no-scrollbar scroll-smooth pb-0.5">
             {dealsProducts.map(product => {
               const discount = Math.round(((product.originalPrice - product.price) / product.originalPrice) * 100);
               const isWishlisted = wishlist.includes(product.id);
+              const dealOutOfStock = isProductOutOfStock(product);
               return (
                 <div
                   key={product.id}
                   onClick={() => navigateTo('detail', product.id)}
-                  className="w-full max-w-[110px] shrink-0 flex flex-col text-left cursor-pointer group relative isolate"
+                  className="w-[152px] shrink-0 bg-white border border-brand-border/70 rounded-2xl p-2.5 flex flex-col justify-between text-left cursor-pointer group relative isolate shadow-2xs"
                 >
                   {/* Wishlist Heart */}
                   <motion.button
                     whileTap={{ scale: 0.8 }}
                     onClick={(e) => toggleWishlist(product.id, e)}
-                    className="absolute top-1 right-1 p-1 rounded-full bg-white/95 text-zinc-400 hover:text-brand-red shadow-soft border border-brand-border transition-colors z-10"
+                    className="absolute top-2 right-2 p-1 rounded-full bg-white/95 text-zinc-400 hover:text-brand-red shadow-soft border border-brand-border transition-colors z-10 cursor-pointer"
                   >
                     <Heart size={10} className={isWishlisted ? "fill-brand-red text-brand-red" : ""} />
                   </motion.button>
 
-                  <div className="w-full max-w-[110px] aspect-[5/4] border border-brand-border/60 rounded-[16px] flex items-center justify-center p-1 bg-white mb-2 overflow-hidden shadow-sm">
-                    <img src={product.image} alt={product.title} className="max-h-full max-w-full object-contain" />
+                  <div>
+                    <div className="w-full aspect-[5/4] border border-brand-border/50 rounded-xl flex items-center justify-center p-1.5 bg-slate-50/60 mb-2 overflow-hidden relative">
+                      <img src={product.image} alt={product.title} className={`max-h-full max-w-full object-contain ${dealOutOfStock ? 'opacity-50 grayscale-[35%]' : ''}`} />
+                      {dealOutOfStock && (
+                        <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-red-600 text-white text-[8.5px] font-black uppercase tracking-wider">
+                          Out of Stock
+                        </span>
+                      )}
+                    </div>
+                    <h4 className="text-xs font-bold text-brand-graphite line-clamp-1 leading-snug font-heading">{product.title}</h4>
+                    <div className="flex items-baseline gap-1 mt-1 font-numbers">
+                      <span className="text-xs font-extrabold text-brand-graphite">₹{product.price.toLocaleString('en-IN')}</span>
+                      {product.originalPrice > product.price && (
+                        <span className="text-[10px] text-brand-slate line-through">₹{product.originalPrice.toLocaleString('en-IN')}</span>
+                      )}
+                    </div>
+                    {product.originalPrice > product.price && discount > 0 && (
+                      <span className="text-[9px] font-black text-brand-orange uppercase tracking-wider font-numbers block">{discount}% OFF</span>
+                    )}
                   </div>
-                  <h4 className="text-xs font-bold text-brand-graphite line-clamp-1 leading-snug font-heading px-1">{product.title}</h4>
-                  <span className="text-xs font-extrabold text-brand-graphite mt-0.5 font-numbers px-1">₹{product.price.toLocaleString('en-IN')}</span>
-                  {product.originalPrice > product.price && (
-                    <span className="text-[8.5px] font-black text-brand-orange uppercase tracking-wider font-numbers px-1 mt-0.5">{discount}% OFF</span>
+
+                  {dealOutOfStock ? (
+                    <button
+                      type="button"
+                      disabled
+                      onClick={(e) => e.stopPropagation()}
+                      className="w-full mt-2 py-1.5 rounded-lg bg-slate-100 border border-red-200 text-red-600 text-[9.5px] font-black uppercase tracking-wider cursor-not-allowed"
+                    >
+                      Out of Stock
+                    </button>
+                  ) : (
+                    <div className="grid grid-cols-2 gap-1.5 mt-2 pt-2 border-t border-brand-border/40" onClick={(e) => e.stopPropagation()}>
+                      <motion.button
+                        whileTap={{ scale: 0.94 }}
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          addToCart(product);
+                        }}
+                        className="py-1.5 px-1 rounded-lg bg-orange-50 hover:bg-orange-100 border border-brand-orange/30 text-brand-orange font-extrabold text-[10px] flex items-center justify-center gap-0.5 cursor-pointer"
+                      >
+                        <ShoppingCart size={10} className="shrink-0" />
+                        <span>Add</span>
+                      </motion.button>
+                      <motion.button
+                        whileTap={{ scale: 0.94 }}
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          if (!requireCustomerAuth('buy this product')) return;
+                          if (addToCart(product)) navigateTo('cart');
+                        }}
+                        className="py-1.5 px-1 rounded-lg bg-brand-blue hover:bg-blue-900 text-white font-extrabold text-[10px] flex items-center justify-center gap-0.5 cursor-pointer"
+                      >
+                        <Zap size={10} className="fill-amber-400 text-amber-400 shrink-0" />
+                        <span>Buy</span>
+                      </motion.button>
+                    </div>
                   )}
                 </div>
               );
@@ -375,6 +439,75 @@ export const VerticalShopMobile: React.FC = () => {
       </div>
 
 
+
+      {/* 4.6. Spotlight Brand Promotion (Synced from Super Admin Promotions) */}
+      {spotlightPromo && spotlightPromo.isActive !== false && (
+        <div className="w-full bg-white rounded-[20px] p-4 shadow-soft border border-brand-border flex flex-col gap-3 text-left">
+          <span className="font-bold text-[11px] tracking-widest text-brand-slate uppercase font-heading">
+            Spotlight Brand
+          </span>
+          <div
+            className="relative aspect-[16/9] rounded-2xl overflow-hidden shadow-inner group cursor-pointer bg-neutral-900"
+            onClick={() => {
+              if (spotlightPromo.actionLink) {
+                setSearchQuery(spotlightPromo.actionLink);
+              }
+              navigateTo('search');
+            }}
+          >
+            <img
+              src={spotlightPromo.image || 'https://images.unsplash.com/photo-1542291026-7eec264c27ff?w=400&auto=format'}
+              alt={spotlightPromo.title || 'Spotlight Promotion'}
+              className="w-full h-full object-cover opacity-80 group-hover:scale-105 transition-transform duration-700 ease-out"
+            />
+            <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/35 to-transparent flex flex-col justify-end p-4 text-white">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-brand-orange bg-orange-50/15 border border-brand-orange/30 px-2 py-0.5 rounded w-max mb-1.5 font-heading">
+                {spotlightPromo.badge || 'Partnership'}
+              </span>
+              <h4 className="text-base font-bold leading-tight mb-1 font-heading">
+                {spotlightPromo.title || 'Featured Brand Spotlight'}
+              </h4>
+              {spotlightPromo.subtitle && (
+                <p className="text-[11px] text-zinc-200 leading-snug mb-3 font-medium line-clamp-2">
+                  {spotlightPromo.subtitle}
+                </p>
+              )}
+              <motion.button
+                whileTap={{ scale: 0.95 }}
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (spotlightPromo.actionLink) {
+                    setSearchQuery(spotlightPromo.actionLink);
+                  }
+                  navigateTo('search');
+                }}
+                className="px-4 py-1.5 bg-brand-blue text-white rounded-button font-bold text-[11px] tracking-wide w-max shadow hover:bg-blue-650 transition-colors uppercase font-heading cursor-pointer"
+              >
+                {spotlightPromo.actionText || 'Shop Now'}
+              </motion.button>
+            </div>
+          </div>
+
+          {spotlightPromo.partnerTitle && (
+            <div className="flex items-center gap-2.5 pt-1 border-t border-slate-100">
+              <div className="w-8 h-8 rounded-full bg-orange-50 flex items-center justify-center text-brand-orange shrink-0">
+                <Award size={15} />
+              </div>
+              <div className="min-w-0">
+                <p className="text-xs font-extrabold text-brand-graphite truncate font-heading">
+                  {spotlightPromo.partnerTitle}
+                </p>
+                {spotlightPromo.partnerSub && (
+                  <p className="text-[11px] text-brand-slate font-medium truncate">
+                    {spotlightPromo.partnerSub}
+                  </p>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* 5. Mobile Product Grid Feed */}
       <div className="w-full flex flex-col gap-2">
