@@ -40,7 +40,7 @@ router.get('/', async (req, res) => {
         name: user.name,
         email: user.email,
         phone: user.phone,
-        avatar: user.avatar,
+        avatar: user.avatar || user.riderProfile?.photoUrl || null,
       },
       profile: user.riderProfile,
     });
@@ -74,11 +74,12 @@ router.post('/upload-doc', upload.single('document'), async (req, res) => {
     // Instantly persist document URL to database so uploads are never lost
     const updateData = {};
     const norm = String(docType).toLowerCase();
+    const isPhoto = norm === 'avatar' || norm === 'photo' || norm === 'profile_photo';
     if (norm === 'rc') updateData.rcUrl = result.url;
     else if (norm === 'license' || norm === 'dl') updateData.licenseUrl = result.url;
     else if (norm === 'aadhaar' || norm === 'aadhar') updateData.aadhaarUrl = result.url;
     else if (norm === 'pan') updateData.panUrl = result.url;
-    else if (norm === 'avatar' || norm === 'photo') updateData.photoUrl = result.url;
+    else if (isPhoto) updateData.photoUrl = result.url;
 
     let updatedProfile = null;
     if (Object.keys(updateData).length > 0) {
@@ -86,6 +87,12 @@ router.post('/upload-doc', upload.single('document'), async (req, res) => {
         where: { userId: req.user.userId },
         data: updateData,
       }).catch(err => console.warn('[RiderUpload] Auto-save profile update warning:', err.message));
+    }
+    if (isPhoto) {
+      await prisma.user.update({
+        where: { id: req.user.userId },
+        data: { avatar: result.url },
+      }).catch(err => console.warn('[RiderUpload] Auto-save user avatar warning:', err.message));
     }
 
     res.json({
@@ -136,13 +143,20 @@ router.patch('/', async (req, res) => {
       bankName,
     } = req.body;
 
+    const resolvedPhoto =
+      photoUrl !== undefined
+        ? (photoUrl ? String(photoUrl).trim() : null)
+        : avatar !== undefined
+        ? (avatar ? String(avatar).trim() : null)
+        : undefined;
+
     // 1. Update User model if personal details changed
     let updatedUser = null;
-    if (name !== undefined || phone !== undefined || avatar !== undefined) {
+    if (name !== undefined || phone !== undefined || resolvedPhoto !== undefined) {
       const userData = {};
       if (name !== undefined) userData.name = name.trim();
       if (phone !== undefined) userData.phone = phone.trim();
-      if (avatar !== undefined) userData.avatar = avatar;
+      if (resolvedPhoto !== undefined) userData.avatar = resolvedPhoto;
 
       updatedUser = await prisma.user.update({
         where: { id: req.user.userId },
@@ -163,7 +177,7 @@ router.patch('/', async (req, res) => {
     if (panNumber !== undefined) data.panNumber = panNumber.trim().toUpperCase();
     if (panUrl !== undefined) data.panUrl = panUrl;
     if (rcUrl !== undefined) data.rcUrl = rcUrl;
-    if (photoUrl !== undefined) data.photoUrl = photoUrl;
+    if (resolvedPhoto !== undefined) data.photoUrl = resolvedPhoto;
     if (address !== undefined) data.address = address;
     if (currentLat !== undefined) data.currentLat = parseFloat(currentLat);
     if (currentLng !== undefined) data.currentLng = parseFloat(currentLng);

@@ -18,7 +18,7 @@ export interface RiderProfileData {
   panNumber?: string;
   panUrl?: string;
   rcUrl?: string;
-  photoUrl?: string;
+  photoUrl?: string | null;
   upiId?: string;
   accountHolder?: string;
   accountNumber?: string;
@@ -104,7 +104,7 @@ interface RiderContextType {
   isOnline: boolean;
   toggleOnline: () => Promise<void>;
   updateRadius: (radiusKm: number) => Promise<void>;
-  updatePartnerProfile: (data: Partial<RiderProfileData> & { name?: string; phone?: string; avatar?: string }) => Promise<boolean>;
+  updatePartnerProfile: (data: Partial<RiderProfileData> & { name?: string; phone?: string; avatar?: string | null }) => Promise<boolean>;
   uploadRiderDoc: (file: File, docType: string) => Promise<{ success: boolean; url?: string; error?: string }>;
   activeDelivery: ActiveDeliveryData | null;
   incomingBroadcast: BroadcastDelivery | null;
@@ -181,7 +181,11 @@ export const RiderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
       if (resProfile.ok) {
         const data = await resProfile.json();
-        setProfile(data.profile);
+        setProfile(
+          data.profile
+            ? { ...data.profile, photoUrl: data.profile.photoUrl ?? data.user?.avatar ?? null }
+            : null
+        );
         setIsOnline(Boolean(data.profile?.isOnline));
       }
 
@@ -270,7 +274,7 @@ export const RiderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   const updatePartnerProfile = async (
-    updateData: Partial<RiderProfileData> & { name?: string; phone?: string; avatar?: string }
+    updateData: Partial<RiderProfileData> & { name?: string; phone?: string; avatar?: string | null }
   ): Promise<boolean> => {
     if (!token) return false;
     try {

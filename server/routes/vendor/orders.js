@@ -31,7 +31,7 @@ router.get('/', async (req, res) => {
             include: {
               riderProfile: {
                 include: {
-                  user: { select: { id: true, name: true, phone: true } },
+                  user: { select: { id: true, name: true, phone: true, avatar: true } },
                 },
               },
             },

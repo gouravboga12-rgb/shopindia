@@ -11,6 +11,11 @@ import {
   Sparkles,
   Check,
   Upload,
+  Camera,
+  User,
+  ArrowLeft,
+  ArrowRight,
+  Trash2,
 } from 'lucide-react';
 import { detectCurrentLocationWithMapbox, type GeocodedAddress } from '../../lib/mapbox';
 import { ForgotPasswordModal } from '../../components/auth/ForgotPasswordModal';
@@ -31,6 +36,7 @@ export const RiderLogin: React.FC<RiderLoginProps> = ({
 }) => {
   const { login } = useAuth();
   const [isRegister, setIsRegister] = useState(initialRegister);
+  const [registerStep, setRegisterStep] = useState<1 | 2>(1);
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [isDetectingLocation, setIsDetectingLocation] = useState(false);
@@ -57,6 +63,7 @@ export const RiderLogin: React.FC<RiderLoginProps> = ({
     panNumber: '',
     panUrl: '',
     rcUrl: '',
+    photoUrl: '',
     address: '',
     currentLat: undefined as number | undefined,
     currentLng: undefined as number | undefined,
@@ -66,7 +73,7 @@ export const RiderLogin: React.FC<RiderLoginProps> = ({
   const [uploadingDoc, setUploadingDoc] = useState<{ [key: string]: boolean }>({});
   const [docFileNames, setDocFileNames] = useState<{ [key: string]: string }>({});
 
-  const handleUploadDoc = async (file: File, docType: 'rc' | 'aadhaar' | 'pan' | 'license') => {
+  const handleUploadDoc = async (file: File, docType: 'rc' | 'aadhaar' | 'pan' | 'license' | 'profile_photo') => {
     const fd = new FormData();
     fd.append('file', file);
     fd.append('docType', docType);
@@ -81,10 +88,19 @@ export const RiderLogin: React.FC<RiderLoginProps> = ({
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Upload failed');
-      const urlKey = docType === 'rc' ? 'rcUrl' : docType === 'aadhaar' ? 'aadhaarUrl' : docType === 'pan' ? 'panUrl' : 'licenseUrl';
+      const urlKey =
+        docType === 'rc'
+          ? 'rcUrl'
+          : docType === 'aadhaar'
+          ? 'aadhaarUrl'
+          : docType === 'pan'
+          ? 'panUrl'
+          : docType === 'profile_photo'
+          ? 'photoUrl'
+          : 'licenseUrl';
       setFormData(prev => ({ ...prev, [urlKey]: data.url }));
     } catch (err: any) {
-      setError(`Failed to upload ${docType.toUpperCase()}: ${err.message}`);
+      setError(`Failed to upload ${docType.replace('_', ' ').toUpperCase()}: ${err.message}`);
       setDocFileNames(prev => ({ ...prev, [docType]: '' }));
     } finally {
       setUploadingDoc(prev => ({ ...prev, [docType]: false }));
@@ -146,20 +162,55 @@ export const RiderLogin: React.FC<RiderLoginProps> = ({
     }
   };
 
+  const validateStepOne = (): string | null => {
+    if (
+      (formData.partnerType === 'service' || formData.partnerType === 'both') &&
+      formData.skills.length === 0
+    ) {
+      return 'Please select at least one service skill to register as a service partner.';
+    }
+    if (!formData.name.trim()) return 'Please enter your full legal name.';
+    if (formData.phone.replace(/\D/g, '').length < 10) {
+      return 'Please enter a valid 10-digit WhatsApp mobile number.';
+    }
+    if (!formData.email.trim() || !/@/.test(formData.email)) {
+      return 'Please enter a valid email address.';
+    }
+    if (!formData.password || formData.password.length < 6) {
+      return 'Please create a password of at least 6 characters.';
+    }
+    return null;
+  };
+
+  const handleNextStep = () => {
+    setError(null);
+    const stepErr = validateStepOne();
+    if (stepErr) {
+      setError(stepErr);
+      return;
+    }
+    setRegisterStep(2);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     setSuccessMsg(null);
+
+    if (isRegister && registerStep === 1) {
+      handleNextStep();
+      return;
+    }
+
     setLoading(true);
 
     try {
       if (isRegister) {
-        // Validate service skills if partner is service or both
-        if (
-          (formData.partnerType === 'service' || formData.partnerType === 'both') &&
-          formData.skills.length === 0
-        ) {
-          throw new Error('Please select at least one service skill to register as a service partner.');
+        const stepErr = validateStepOne();
+        if (stepErr) {
+          setRegisterStep(1);
+          throw new Error(stepErr);
         }
 
         // Vehicle RC is mandatory for delivery or vehicle partners
@@ -183,6 +234,7 @@ export const RiderLogin: React.FC<RiderLoginProps> = ({
         setSuccessMsg('Registration submitted! You can now log into your dashboard to start receiving dispatches.');
         setTimeout(() => {
           setIsRegister(false);
+          setRegisterStep(1);
           setSuccessMsg(null);
         }, 2000);
       } else {
@@ -245,9 +297,57 @@ export const RiderLogin: React.FC<RiderLoginProps> = ({
           </div>
         )}
 
+        {isRegister && (
+          <div className="mb-5 space-y-2">
+            <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-slate-500">
+              <span>Step {registerStep} of 2</span>
+              <span className="text-orange-600">
+                {registerStep === 1 ? 'Role, Account & Location' : 'Photo, Vehicle & KYC'}
+              </span>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setError(null);
+                  setRegisterStep(1);
+                }}
+                className={`py-2 px-3 rounded-xl text-xs font-bold border transition-all cursor-pointer text-left flex items-center gap-2 ${
+                  registerStep === 1
+                    ? 'bg-orange-50 border-orange-400 text-orange-900 shadow-2xs'
+                    : 'bg-orange-50/40 border-orange-200 text-orange-700'
+                }`}
+              >
+                <span className="w-5 h-5 rounded-full bg-orange-500 text-white text-[10px] font-black flex items-center justify-center shrink-0">
+                  1
+                </span>
+                <span className="truncate">Role &amp; Account</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleNextStep}
+                className={`py-2 px-3 rounded-xl text-xs font-bold border transition-all cursor-pointer text-left flex items-center gap-2 ${
+                  registerStep === 2
+                    ? 'bg-orange-50 border-orange-400 text-orange-900 shadow-2xs'
+                    : 'bg-slate-50 border-slate-200 text-slate-500 hover:border-slate-300'
+                }`}
+              >
+                <span
+                  className={`w-5 h-5 rounded-full text-[10px] font-black flex items-center justify-center shrink-0 ${
+                    registerStep === 2 ? 'bg-orange-500 text-white' : 'bg-slate-300 text-slate-700'
+                  }`}
+                >
+                  2
+                </span>
+                <span className="truncate">Photo &amp; KYC</span>
+              </button>
+            </div>
+          </div>
+        )}
+
         <form onSubmit={handleSubmit} autoComplete="off" className="space-y-4">
-          {/* Partner Specialization Selector (in Registration Mode) */}
-          {isRegister && (
+          {/* STEP 1: Partner Specialization, Skills, Account & Base Location */}
+          {isRegister && registerStep === 1 && (
             <div className="space-y-2 pb-2">
               <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider">
                 1. Choose Partner Specialization
@@ -286,7 +386,7 @@ export const RiderLogin: React.FC<RiderLoginProps> = ({
           )}
 
           {/* Multi-Select Service Skills (When service or both is selected) */}
-          {isRegister && (formData.partnerType === 'service' || formData.partnerType === 'both') && (
+          {isRegister && registerStep === 1 && (formData.partnerType === 'service' || formData.partnerType === 'both') && (
             <div className="space-y-4 p-4 bg-orange-50/40 border border-orange-200 rounded-2xl animate-in fade-in">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
                 <div>
@@ -414,7 +514,7 @@ export const RiderLogin: React.FC<RiderLoginProps> = ({
             </div>
           )}
 
-          {isRegister && (
+          {isRegister && registerStep === 1 && (
             <>
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">Full Legal Name</label>
@@ -447,58 +547,232 @@ export const RiderLogin: React.FC<RiderLoginProps> = ({
           )}
 
           {/* Email */}
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">Email Address</label>
-            <input
-              type="email"
-              name="email"
-              required
-              autoComplete="email"
-              placeholder="rider@shopindia.com"
-              value={formData.email}
-              onChange={handleChange}
-              className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:border-orange-500 focus:bg-white transition-colors"
-            />
-          </div>
+          {(!isRegister || registerStep === 1) && (
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Email Address</label>
+              <input
+                type="email"
+                name="email"
+                required
+                autoComplete="email"
+                placeholder="rider@shopindia.com"
+                value={formData.email}
+                onChange={handleChange}
+                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:border-orange-500 focus:bg-white transition-colors"
+              />
+            </div>
+          )}
 
           {/* Password */}
-          <div>
-            <div className="flex items-center justify-between mb-1">
-              <label className="text-xs font-semibold text-slate-700">Password</label>
-              {!isRegister && (
+          {(!isRegister || registerStep === 1) && (
+            <div>
+              <div className="flex items-center justify-between mb-1">
+                <label className="text-xs font-semibold text-slate-700">Password</label>
+                {!isRegister && (
+                  <button
+                    type="button"
+                    onClick={() => setShowForgotPassword(true)}
+                    className="text-xs text-orange-600 hover:text-orange-700 hover:underline font-bold cursor-pointer transition-colors"
+                  >
+                    Forgot Password?
+                  </button>
+                )}
+              </div>
+              <div className="relative">
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  name="password"
+                  required
+                  autoComplete={isRegister ? 'new-password' : 'current-password'}
+                  placeholder="••••••••"
+                  value={formData.password}
+                  onChange={handleChange}
+                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:border-orange-500 focus:bg-white pr-10 transition-colors"
+                />
                 <button
                   type="button"
-                  onClick={() => setShowForgotPassword(true)}
-                  className="text-xs text-orange-600 hover:text-orange-700 hover:underline font-bold cursor-pointer transition-colors"
+                  onClick={() => setShowPassword(!showPassword)}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
                 >
-                  Forgot Password?
+                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
-              )}
+              </div>
             </div>
-            <div className="relative">
-              <input
-                type={showPassword ? 'text' : 'password'}
-                name="password"
-                required
-                autoComplete={isRegister ? 'new-password' : 'current-password'}
-                placeholder="••••••••"
-                value={formData.password}
-                onChange={handleChange}
-                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:border-orange-500 focus:bg-white pr-10 transition-colors"
-              />
+          )}
+
+          {/* Step 1 Location & Service Radius */}
+          {isRegister && registerStep === 1 && (
+            <div className="pt-2 space-y-4 border-t border-slate-200">
+              <div>
+                <div className="flex justify-between items-center mb-1">
+                  <label className="text-xs font-semibold text-slate-700">Base Station / Address</label>
+                  <button
+                    type="button"
+                    onClick={handleDetectLocation}
+                    disabled={isDetectingLocation}
+                    className="text-[11px] text-orange-600 hover:text-orange-700 flex items-center gap-1 font-bold disabled:opacity-50 cursor-pointer transition-colors"
+                  >
+                    <MapPin className={`w-3.5 h-3.5 ${isDetectingLocation ? 'animate-bounce' : ''}`} />
+                    <span>{isDetectingLocation ? 'Detecting Location...' : 'Auto-Detect Location (GPS)'}</span>
+                  </button>
+                </div>
+                <input
+                  type="text"
+                  name="address"
+                  placeholder="Road No, Colony/Village, Mandal, District/City, State, Pincode"
+                  value={formData.address}
+                  onChange={handleChange}
+                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:border-orange-500 focus:bg-white transition-colors"
+                />
+
+                {/* Structured Breakdown Card if location detected */}
+                {detectedDetails && (
+                  <div className="mt-2.5 p-3.5 bg-orange-50/70 border border-orange-200 rounded-xl text-xs space-y-2 animate-in fade-in">
+                    <div className="flex items-center justify-between">
+                      <span className="font-bold text-orange-800 flex items-center gap-1.5 text-[11px]">
+                        <MapPin className="w-3.5 h-3.5 text-orange-600" /> Detected Address Details
+                      </span>
+                      <span className="text-[9px] text-emerald-800 font-bold bg-emerald-100 px-2 py-0.5 rounded-full border border-emerald-200">
+                        GPS Verified
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2 text-[10px] text-slate-700 pt-1 border-t border-orange-200/60">
+                      <div>
+                        <span className="text-slate-400 block text-[9px] uppercase font-semibold">Road / Street</span>
+                        <strong className="text-slate-900 text-[11px]">{detectedDetails.road || 'N/A'}</strong>
+                      </div>
+                      <div>
+                        <span className="text-slate-400 block text-[9px] uppercase font-semibold">Colony / Village</span>
+                        <strong className="text-slate-900 text-[11px]">
+                          {detectedDetails.colony || detectedDetails.village || detectedDetails.neighborhood || 'N/A'}
+                        </strong>
+                      </div>
+                      <div>
+                        <span className="text-slate-400 block text-[9px] uppercase font-semibold">Mandal</span>
+                        <strong className="text-slate-900 text-[11px]">{detectedDetails.mandal || 'N/A'}</strong>
+                      </div>
+                      <div>
+                        <span className="text-slate-400 block text-[9px] uppercase font-semibold">District / City</span>
+                        <strong className="text-slate-900 text-[11px]">
+                          {detectedDetails.district || detectedDetails.city || 'N/A'}
+                          {detectedDetails.city && detectedDetails.district && detectedDetails.city !== detectedDetails.district
+                            ? ` (${detectedDetails.city})`
+                            : ''}
+                        </strong>
+                      </div>
+                      <div>
+                        <span className="text-slate-400 block text-[9px] uppercase font-semibold">State</span>
+                        <strong className="text-slate-900 text-[11px]">{detectedDetails.state || 'N/A'}</strong>
+                      </div>
+                      <div>
+                        <span className="text-slate-400 block text-[9px] uppercase font-semibold">PIN Code & Country</span>
+                        <strong className="text-orange-700 font-mono text-[11px]">{detectedDetails.pincode || 'N/A'}</strong>
+                        <span className="text-slate-500 ml-1">({detectedDetails.country || 'India'})</span>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Service Radius Slider */}
+              <div>
+                <div className="flex justify-between text-xs font-semibold text-slate-700 mb-1">
+                  <span>Operating Radius</span>
+                  <span className="text-orange-600 font-bold">{formData.serviceRadiusKm} km</span>
+                </div>
+                <input
+                  type="range"
+                  min="10"
+                  max="100"
+                  step="5"
+                  name="serviceRadiusKm"
+                  value={formData.serviceRadiusKm}
+                  onChange={handleChange}
+                  className="w-full accent-orange-500 cursor-pointer"
+                />
+                <div className="flex justify-between text-[10px] text-slate-400">
+                  <span>10 km (Local)</span>
+                  <span>50 km (Citywide)</span>
+                  <span>100 km (Regional)</span>
+                </div>
+              </div>
+
               <button
                 type="button"
-                onClick={() => setShowPassword(!showPassword)}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                onClick={handleNextStep}
+                className="w-full mt-2 py-3 bg-orange-500 hover:bg-orange-600 text-white font-bold text-sm rounded-xl shadow-xs transition-all active:scale-95 flex items-center justify-center gap-2 cursor-pointer"
               >
-                {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                <span>Continue to Photo, Vehicle &amp; KYC</span>
+                <ArrowRight className="w-4 h-4" />
               </button>
             </div>
-          </div>
+          )}
 
-          {/* Registration KYC & Vehicle Section */}
-          {isRegister && (
-            <div className="pt-2 space-y-4 border-t border-slate-200">
+          {/* STEP 2: Profile Photo, Vehicle & KYC Documents */}
+          {isRegister && registerStep === 2 && (
+            <div className="pt-2 space-y-4 border-t border-slate-200 animate-in fade-in">
+              {/* Partner Profile Photo Upload Card */}
+              <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-2xl flex items-center gap-3.5">
+                <div className="w-16 h-16 rounded-full bg-white border-2 border-orange-200 flex items-center justify-center overflow-hidden shrink-0 shadow-2xs">
+                  {formData.photoUrl ? (
+                    <img src={formData.photoUrl} alt="Partner Photo" className="w-full h-full object-cover" />
+                  ) : (
+                    <User className="w-7 h-7 text-slate-300" />
+                  )}
+                </div>
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-slate-800">
+                      Partner Profile Photo <span className="text-slate-400 font-normal">(Optional)</span>
+                    </span>
+                    {formData.photoUrl && (
+                      <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full flex items-center gap-1 border border-emerald-200">
+                        <CheckCircle2 className="w-3 h-3 text-emerald-600" /> Ready
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-[10.5px] text-slate-500 mt-0.5">
+                    Clear face selfie shown on Admin review, Vendor pickup &amp; Customer tracking
+                  </p>
+                  <div className="flex items-center gap-2 mt-2 flex-wrap">
+                    <label className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 bg-orange-500 hover:bg-orange-600 text-white rounded-lg text-xs font-bold transition-colors">
+                      <Camera className="w-3.5 h-3.5" />
+                      <span>
+                        {uploadingDoc['profile_photo']
+                          ? 'Uploading...'
+                          : formData.photoUrl
+                          ? 'Change Photo'
+                          : 'Upload Photo'}
+                      </span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        disabled={uploadingDoc['profile_photo']}
+                        onChange={e => {
+                          const file = e.target.files?.[0];
+                          if (file) handleUploadDoc(file, 'profile_photo');
+                        }}
+                      />
+                    </label>
+                    {formData.photoUrl && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setFormData(prev => ({ ...prev, photoUrl: '' }));
+                          setDocFileNames(prev => ({ ...prev, profile_photo: '' }));
+                        }}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-white border border-slate-200 hover:bg-red-50 hover:border-red-200 text-slate-600 hover:text-red-600 rounded-lg text-xs font-semibold transition-colors cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        Remove
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+
               <div className="flex items-center justify-between">
                 <span className="text-xs font-bold text-slate-700 uppercase tracking-wider">
                   3. Vehicle & Documents (KYC)
@@ -723,126 +997,49 @@ export const RiderLogin: React.FC<RiderLoginProps> = ({
                   </div>
                 </div>
               </div>
-
-              <div>
-                <div className="flex justify-between items-center mb-1">
-                  <label className="text-xs font-semibold text-slate-700">Base Station / Address</label>
-                  <button
-                    type="button"
-                    onClick={handleDetectLocation}
-                    disabled={isDetectingLocation}
-                    className="text-[11px] text-orange-600 hover:text-orange-700 flex items-center gap-1 font-bold disabled:opacity-50 cursor-pointer transition-colors"
-                  >
-                    <MapPin className={`w-3.5 h-3.5 ${isDetectingLocation ? 'animate-bounce' : ''}`} />
-                    <span>{isDetectingLocation ? 'Detecting Location...' : 'Auto-Detect Location (GPS)'}</span>
-                  </button>
-                </div>
-                <input
-                  type="text"
-                  name="address"
-                  placeholder="Road No, Colony/Village, Mandal, District/City, State, Pincode"
-                  value={formData.address}
-                  onChange={handleChange}
-                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:border-orange-500 focus:bg-white transition-colors"
-                />
-
-                {/* Structured Breakdown Card if location detected */}
-                {detectedDetails && (
-                  <div className="mt-2.5 p-3.5 bg-orange-50/70 border border-orange-200 rounded-xl text-xs space-y-2 animate-in fade-in">
-                    <div className="flex items-center justify-between">
-                      <span className="font-bold text-orange-800 flex items-center gap-1.5 text-[11px]">
-                        <MapPin className="w-3.5 h-3.5 text-orange-600" /> Detected Address Details
-                      </span>
-                      <span className="text-[9px] text-emerald-800 font-bold bg-emerald-100 px-2 py-0.5 rounded-full border border-emerald-200">
-                        GPS Verified
-                      </span>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-2 text-[10px] text-slate-700 pt-1 border-t border-orange-200/60">
-                      <div>
-                        <span className="text-slate-400 block text-[9px] uppercase font-semibold">Road / Street</span>
-                        <strong className="text-slate-900 text-[11px]">{detectedDetails.road || 'N/A'}</strong>
-                      </div>
-                      <div>
-                        <span className="text-slate-400 block text-[9px] uppercase font-semibold">Colony / Village</span>
-                        <strong className="text-slate-900 text-[11px]">
-                          {detectedDetails.colony || detectedDetails.village || detectedDetails.neighborhood || 'N/A'}
-                        </strong>
-                      </div>
-                      <div>
-                        <span className="text-slate-400 block text-[9px] uppercase font-semibold">Mandal</span>
-                        <strong className="text-slate-900 text-[11px]">{detectedDetails.mandal || 'N/A'}</strong>
-                      </div>
-                      <div>
-                        <span className="text-slate-400 block text-[9px] uppercase font-semibold">District / City</span>
-                        <strong className="text-slate-900 text-[11px]">
-                          {detectedDetails.district || detectedDetails.city || 'N/A'}
-                          {detectedDetails.city && detectedDetails.district && detectedDetails.city !== detectedDetails.district
-                            ? ` (${detectedDetails.city})`
-                            : ''}
-                        </strong>
-                      </div>
-                      <div>
-                        <span className="text-slate-400 block text-[9px] uppercase font-semibold">State</span>
-                        <strong className="text-slate-900 text-[11px]">{detectedDetails.state || 'N/A'}</strong>
-                      </div>
-                      <div>
-                        <span className="text-slate-400 block text-[9px] uppercase font-semibold">PIN Code & Country</span>
-                        <strong className="text-orange-700 font-mono text-[11px]">{detectedDetails.pincode || 'N/A'}</strong>
-                        <span className="text-slate-500 ml-1">({detectedDetails.country || 'India'})</span>
-                      </div>
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              {/* Service Radius Slider */}
-              <div>
-                <div className="flex justify-between text-xs font-semibold text-slate-700 mb-1">
-                  <span>Operating Radius</span>
-                  <span className="text-orange-600 font-bold">{formData.serviceRadiusKm} km</span>
-                </div>
-                <input
-                  type="range"
-                  min="10"
-                  max="100"
-                  step="5"
-                  name="serviceRadiusKm"
-                  value={formData.serviceRadiusKm}
-                  onChange={handleChange}
-                  className="w-full accent-orange-500 cursor-pointer"
-                />
-                <div className="flex justify-between text-[10px] text-slate-400">
-                  <span>10 km (Local)</span>
-                  <span>50 km (Citywide)</span>
-                  <span>100 km (Regional)</span>
-                </div>
-              </div>
             </div>
           )}
 
-          <button
-            type="submit"
-            disabled={loading}
-            className="w-full mt-2 py-3 bg-orange-500 hover:bg-orange-600 text-white font-bold text-sm rounded-xl shadow-xs transition-all active:scale-95 disabled:opacity-60 flex items-center justify-center gap-2 cursor-pointer"
-          >
-            {loading ? (
-              <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin" />
-            ) : (
-              <>
-                <ShieldCheck className="w-5 h-5" />
-                <span>
-                  {isRegister
-                    ? formData.partnerType === 'service'
-                      ? 'Submit Service Professional Application'
-                      : formData.partnerType === 'both'
-                      ? 'Submit All-Rounder Application'
-                      : 'Submit Delivery Partner Application'
-                    : 'Sign In as Fleet Partner'}
-                </span>
-              </>
-            )}
-          </button>
+          {(!isRegister || registerStep === 2) && (
+            <div className={isRegister ? 'flex items-center gap-2.5 pt-2' : ''}>
+              {isRegister && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setError(null);
+                    setRegisterStep(1);
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }}
+                  className="px-4 py-3 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-sm rounded-xl transition-all flex items-center gap-1.5 cursor-pointer shrink-0"
+                >
+                  <ArrowLeft className="w-4 h-4" />
+                  <span>Back</span>
+                </button>
+              )}
+              <button
+                type="submit"
+                disabled={loading}
+                className="w-full py-3 bg-orange-500 hover:bg-orange-600 text-white font-bold text-sm rounded-xl shadow-xs transition-all active:scale-95 disabled:opacity-60 flex items-center justify-center gap-2 cursor-pointer"
+              >
+                {loading ? (
+                  <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                ) : (
+                  <>
+                    <ShieldCheck className="w-5 h-5" />
+                    <span>
+                      {isRegister
+                        ? formData.partnerType === 'service'
+                          ? 'Submit Service Professional Application'
+                          : formData.partnerType === 'both'
+                          ? 'Submit All-Rounder Application'
+                          : 'Submit Delivery Partner Application'
+                        : 'Sign In as Fleet Partner'}
+                    </span>
+                  </>
+                )}
+              </button>
+            </div>
+          )}
         </form>
 
         {/* Toggle Login / Register */}
@@ -852,7 +1049,11 @@ export const RiderLogin: React.FC<RiderLoginProps> = ({
               Already an approved partner?{' '}
               <button
                 type="button"
-                onClick={() => setIsRegister(false)}
+                onClick={() => {
+                  setIsRegister(false);
+                  setRegisterStep(1);
+                  setError(null);
+                }}
                 className="text-orange-600 hover:underline font-bold cursor-pointer"
               >
                 Sign In
@@ -863,7 +1064,11 @@ export const RiderLogin: React.FC<RiderLoginProps> = ({
               New delivery or service professional?{' '}
               <button
                 type="button"
-                onClick={() => setIsRegister(true)}
+                onClick={() => {
+                  setIsRegister(true);
+                  setRegisterStep(1);
+                  setError(null);
+                }}
                 className="text-orange-600 hover:underline font-bold cursor-pointer"
               >
                 Apply & Register (KYC)

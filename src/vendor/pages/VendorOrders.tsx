@@ -560,9 +560,17 @@ export const VendorOrders: React.FC = () => {
                               <div className="p-2.5 bg-emerald-50/90 border border-emerald-200 rounded-xl text-xs space-y-2">
                                 <div className="flex items-center justify-between gap-2">
                                   <div className="flex items-center gap-2">
-                                    <div className="p-1.5 bg-emerald-500 text-white rounded-lg">
-                                      <Bike size={13} />
-                                    </div>
+                                    {o.delivery.riderProfile.photoUrl || o.delivery.riderProfile.user.avatar ? (
+                                      <img
+                                        src={o.delivery.riderProfile.photoUrl || o.delivery.riderProfile.user.avatar}
+                                        alt={o.delivery.riderProfile.user.name}
+                                        className="w-8 h-8 rounded-full object-cover border border-emerald-300 shrink-0"
+                                      />
+                                    ) : (
+                                      <div className="p-1.5 bg-emerald-500 text-white rounded-lg">
+                                        <Bike size={13} />
+                                      </div>
+                                    )}
                                     <div>
                                       <div className="font-bold text-slate-900 flex items-center gap-1.5">
                                         <span>{o.delivery.riderProfile.user.name}</span>

@@ -22,6 +22,8 @@ import {
   Eye,
   FileText,
   X,
+  Camera,
+  Trash2,
 } from 'lucide-react';
 import {
   PARTNER_SKILLS,
@@ -40,6 +42,7 @@ export const RiderProfile: React.FC = () => {
   const [name, setName] = useState(user?.name || '');
   const [phone, setPhone] = useState(user?.phone || '');
   const [address, setAddress] = useState(profile?.address || '');
+  const [photoUrl, setPhotoUrl] = useState(profile !== null ? (profile.photoUrl || '') : (user?.avatar || ''));
   const [isGpsUpdating, setIsGpsUpdating] = useState(false);
   const [gpsFeedback, setGpsFeedback] = useState<string | null>(null);
 
@@ -98,6 +101,7 @@ export const RiderProfile: React.FC = () => {
       if (user.phone) setPhone(user.phone);
     }
     if (profile) {
+      setPhotoUrl(profile.photoUrl || '');
       if (profile.address) setAddress(profile.address);
       if (profile.vehicleType) setVehicleType(profile.vehicleType);
       if (profile.vehicleNumber) setVehicleNumber(profile.vehicleNumber);
@@ -137,7 +141,14 @@ export const RiderProfile: React.FC = () => {
         if (docType === 'license') setLicenseUrl(res.url);
         if (docType === 'aadhaar') setAadhaarUrl(res.url);
         if (docType === 'pan') setPanUrl(res.url);
-        setSaveSuccessMsg('Document uploaded & auto-saved to your profile!');
+        if (docType === 'profile_photo' || docType === 'avatar' || docType === 'photo') {
+          setPhotoUrl(res.url);
+        }
+        setSaveSuccessMsg(
+          docType === 'profile_photo'
+            ? 'Profile photo updated!'
+            : 'Document uploaded & auto-saved to your profile!'
+        );
         setTimeout(() => setSaveSuccessMsg(null), 3500);
       } else {
         setSaveErrorMsg(res.error || 'Failed to upload document to AWS S3');
@@ -188,6 +199,8 @@ export const RiderProfile: React.FC = () => {
       aadhaarUrl,
       panNumber: panNumber.trim().toUpperCase(),
       panUrl,
+      photoUrl: photoUrl || null,
+      avatar: photoUrl || null,
       upiId: upiId.trim(),
       accountHolder: accountHolder.trim(),
       accountNumber: accountNumber.trim(),
@@ -282,9 +295,17 @@ export const RiderProfile: React.FC = () => {
       <div className="bg-white border border-slate-200/90 rounded-3xl p-6 sm:p-7 shadow-xs relative overflow-hidden">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-center gap-4">
-            <div className="w-16 h-16 rounded-2xl bg-gradient-to-tr from-orange-500 to-amber-500 flex items-center justify-center text-white font-black text-2xl shadow-md shadow-orange-500/20">
-              {name ? name[0].toUpperCase() : 'R'}
-            </div>
+            {photoUrl ? (
+              <img
+                src={photoUrl}
+                alt={name || 'Partner'}
+                className="w-16 h-16 rounded-2xl object-cover shadow-md border-2 border-orange-200 shrink-0"
+              />
+            ) : (
+              <div className="w-16 h-16 rounded-2xl bg-gradient-to-tr from-orange-500 to-amber-500 flex items-center justify-center text-white font-black text-2xl shadow-md shadow-orange-500/20 shrink-0">
+                {name ? name[0].toUpperCase() : 'R'}
+              </div>
+            )}
             <div>
               <div className="flex items-center gap-2 flex-wrap">
                 <h2 className="text-xl sm:text-2xl font-black text-slate-900">{name || 'Partner Profile'}</h2>
@@ -394,8 +415,61 @@ export const RiderProfile: React.FC = () => {
               Rider Personal Identity & Contact
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
-              Update your registered name, phone number, and primary operational base address.
+              Update your profile photo, registered name, phone number, and primary operational base address.
             </p>
+          </div>
+
+          {/* Profile Photo Editor Card */}
+          <div className="p-4 bg-slate-50 border border-slate-200 rounded-2xl flex flex-col sm:flex-row sm:items-center gap-4">
+            <div className="w-20 h-20 rounded-full bg-white border-2 border-orange-200 flex items-center justify-center overflow-hidden shrink-0 shadow-2xs">
+              {photoUrl ? (
+                <img src={photoUrl} alt={name || 'Partner'} className="w-full h-full object-cover" />
+              ) : (
+                <User className="w-8 h-8 text-slate-300" />
+              )}
+            </div>
+            <div className="flex-1 min-w-0">
+              <div className="text-xs font-bold text-slate-900">Partner Profile Photo</div>
+              <p className="text-[11px] text-slate-500 mt-0.5">
+                Shown to Super Admin, Regional Admin, Vendor stores at pickup, and Customers during live tracking.
+              </p>
+              <div className="flex items-center gap-2 mt-2.5 flex-wrap">
+                <label className="cursor-pointer inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-orange-500 hover:bg-orange-600 text-white rounded-xl text-xs font-bold transition-colors">
+                  <Camera className="w-3.5 h-3.5" />
+                  <span>
+                    {uploadingDoc === 'profile_photo'
+                      ? 'Uploading...'
+                      : photoUrl
+                      ? 'Change Photo'
+                      : 'Upload Photo'}
+                  </span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    disabled={uploadingDoc === 'profile_photo'}
+                    onChange={(e) => handleFileUpload(e, 'profile_photo')}
+                  />
+                </label>
+                {photoUrl && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      setPhotoUrl('');
+                      const ok = await updatePartnerProfile({ photoUrl: null, avatar: null });
+                      if (ok) {
+                        setSaveSuccessMsg('Profile photo removed.');
+                        setTimeout(() => setSaveSuccessMsg(null), 3000);
+                      }
+                    }}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 bg-white border border-slate-200 hover:bg-red-50 hover:border-red-200 text-slate-600 hover:text-red-600 rounded-xl text-xs font-bold transition-colors cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Remove</span>
+                  </button>
+                )}
+              </div>
+            </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">

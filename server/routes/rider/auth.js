@@ -34,11 +34,15 @@ router.post('/upload-doc', upload.single('file'), async (req, res) => {
     if (!req.file) return res.status(400).json({ error: 'No file uploaded.' });
     const docType = req.body.docType || 'kyc';
     const cleanName = req.file.originalname.replace(/[^a-zA-Z0-9.-]/g, '_');
-    const key = `riders/docs/${Date.now()}_${docType}_${cleanName}`;
+    const isProfilePhoto = docType === 'profile_photo' || docType === 'avatar' || docType === 'photo';
+    const key = isProfilePhoto
+      ? `riders/profiles/${Date.now()}_${cleanName}`
+      : `riders/docs/${Date.now()}_${docType}_${cleanName}`;
     const result = await uploadToS3({
       key,
       body: req.file.buffer,
       contentType: req.file.mimetype,
+      isPrivate: isProfilePhoto ? false : undefined,
     });
     res.json({ url: result.url, key: result.key, name: req.file.originalname });
   } catch (err) {
@@ -213,6 +217,7 @@ router.post('/register', async (req, res) => {
         name: user.name,
         email: user.email,
         phone: user.phone,
+        avatar: user.avatar || user.riderProfile?.photoUrl || null,
         role: 'rider',
       },
       profile: user.riderProfile,
@@ -284,6 +289,7 @@ router.post('/login', loginRateLimiter, async (req, res) => {
         name: user.name,
         email: user.email,
         phone: user.phone,
+        avatar: user.avatar || profile?.photoUrl || null,
         role: 'rider',
       },
       profile,

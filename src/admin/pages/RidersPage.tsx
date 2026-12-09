@@ -15,6 +15,7 @@ export const RidersPage: React.FC = () => {
   const [suspendTarget, setSuspendTarget] = useState<{ id: string; name: string; currentStatus: string } | null>(null);
   const [suspending, setSuspending] = useState(false);
   const [inspectRiderDocs, setInspectRiderDocs] = useState<any | null>(null);
+  const [previewPhoto, setPreviewPhoto] = useState<{ title: string; url: string } | null>(null);
 
   const load = () => {
     setLoading(true);
@@ -256,12 +257,27 @@ export const RidersPage: React.FC = () => {
                 <tr key={r.id || r._id} className="hover:bg-gray-50/50">
                   {/* Partner Details */}
                   <td className="px-5 py-4">
-                    <p className="font-bold text-gray-900 flex items-center gap-1.5">
-                      <Truck className="w-4 h-4 text-blue-600" />
-                      <span>{r.name}</span>
-                    </p>
-                    <p className="text-xs text-gray-500 font-mono mt-0.5">{r.phone}</p>
-                    {r.email && <p className="text-xs text-blue-600 font-mono truncate max-w-[180px]">{r.email}</p>}
+                    <div className="flex items-center gap-2.5">
+                      {profile?.photoUrl || r.avatar ? (
+                        <button
+                          type="button"
+                          onClick={() => setPreviewPhoto({ title: `${r.name} • Profile Photo`, url: profile?.photoUrl || r.avatar })}
+                          className="w-9 h-9 rounded-full overflow-hidden border border-orange-200 shrink-0 cursor-pointer hover:ring-2 hover:ring-orange-400 transition-all"
+                          title="View rider photo"
+                        >
+                          <img src={profile?.photoUrl || r.avatar} alt={r.name} className="w-full h-full object-cover" />
+                        </button>
+                      ) : (
+                        <div className="w-9 h-9 rounded-full bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
+                          <Truck className="w-4 h-4" />
+                        </div>
+                      )}
+                      <div className="min-w-0">
+                        <p className="font-bold text-gray-900 truncate">{r.name}</p>
+                        <p className="text-xs text-gray-500 font-mono mt-0.5">{r.phone}</p>
+                        {r.email && <p className="text-xs text-blue-600 font-mono truncate max-w-[170px]">{r.email}</p>}
+                      </div>
+                    </div>
                   </td>
 
                   {/* Operating City & Hub */}
@@ -439,9 +455,24 @@ export const RidersPage: React.FC = () => {
           <div className="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl border border-blue-100 space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-gray-100">
               <div className="flex items-center gap-2.5">
-                <div className="w-10 h-10 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center">
-                  <ShieldCheck className="w-5 h-5" />
-                </div>
+                {inspectRiderDocs.riderProfile?.photoUrl || inspectRiderDocs.avatar ? (
+                  <button
+                    type="button"
+                    onClick={() => setPreviewPhoto({ title: `${inspectRiderDocs.name} • Profile Photo`, url: inspectRiderDocs.riderProfile?.photoUrl || inspectRiderDocs.avatar })}
+                    className="w-11 h-11 rounded-full overflow-hidden border-2 border-orange-200 shrink-0 cursor-pointer hover:ring-2 hover:ring-orange-400"
+                    title="Click to enlarge photo"
+                  >
+                    <img
+                      src={inspectRiderDocs.riderProfile?.photoUrl || inspectRiderDocs.avatar}
+                      alt={inspectRiderDocs.name}
+                      className="w-full h-full object-cover"
+                    />
+                  </button>
+                ) : (
+                  <div className="w-10 h-10 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
+                    <ShieldCheck className="w-5 h-5" />
+                  </div>
+                )}
                 <div>
                   <h3 className="font-bold text-gray-900 text-sm">Rider KYC & Vehicle Documents</h3>
                   <p className="text-xs text-gray-500">{inspectRiderDocs.name} • {inspectRiderDocs.phone || inspectRiderDocs.email}</p>
@@ -624,6 +655,22 @@ export const RidersPage: React.FC = () => {
               >
                 {deleting ? 'Deleting...' : 'Yes, Delete Rider'}
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* Rider Photo Lightbox Modal */}
+      {previewPhoto && (
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4" onClick={() => setPreviewPhoto(null)}>
+          <div className="bg-white rounded-3xl max-w-md w-full overflow-hidden shadow-2xl border border-gray-200" onClick={e => e.stopPropagation()}>
+            <div className="px-5 py-3.5 border-b border-gray-100 flex items-center justify-between bg-gray-50">
+              <h3 className="font-bold text-sm text-gray-900 truncate">{previewPhoto.title}</h3>
+              <button type="button" onClick={() => setPreviewPhoto(null)} className="p-1.5 text-gray-400 hover:text-gray-700 rounded-lg cursor-pointer">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-6 bg-slate-950 flex items-center justify-center">
+              <img src={previewPhoto.url} alt={previewPhoto.title} className="max-h-[65vh] max-w-full object-contain rounded-2xl shadow-lg" />
             </div>
           </div>
         </div>

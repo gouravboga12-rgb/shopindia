@@ -39,7 +39,7 @@ interface TrackingData {
     id: string;
     name: string;
     phone?: string;
-    avatar?: string;
+    avatar?: string | null;
     vehicleType: string;
     vehicleNumber?: string;
     rating: number;
@@ -347,9 +347,17 @@ export const LiveOrderTrackingModal: React.FC<LiveOrderTrackingModalProps> = ({
               {data.rider ? (
                 <div className="bg-slate-800/60 border border-slate-700/80 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                   <div className="flex items-center gap-3">
-                    <div className="w-12 h-12 rounded-full bg-gradient-to-tr from-amber-500 to-orange-600 flex items-center justify-center font-bold text-white text-lg shadow-md shrink-0">
-                      {data.rider.name[0].toUpperCase()}
-                    </div>
+                    {data.rider.avatar ? (
+                      <img
+                        src={data.rider.avatar}
+                        alt={data.rider.name}
+                        className="w-12 h-12 rounded-full object-cover border-2 border-amber-400/70 shadow-md shrink-0"
+                      />
+                    ) : (
+                      <div className="w-12 h-12 rounded-full bg-gradient-to-tr from-amber-500 to-orange-600 flex items-center justify-center font-bold text-white text-lg shadow-md shrink-0">
+                        {data.rider.name[0].toUpperCase()}
+                      </div>
+                    )}
                     <div>
                       <div className="flex items-center gap-2">
                         <h5 className="font-bold text-white text-sm">{data.rider.name}</h5>

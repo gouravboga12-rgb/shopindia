@@ -78,6 +78,24 @@ export const RiderSidebar: React.FC<RiderSidebarProps> = ({ currentTab, onTabCha
 
       {/* Rider Summary Footer */}
       <div className="p-4 border-t border-slate-200/80 bg-slate-50/50">
+        <div className="flex items-center gap-2.5 bg-white rounded-xl p-2.5 border border-slate-200 shadow-2xs mb-2.5">
+          {(profile !== null ? profile.photoUrl : user?.avatar) ? (
+            <img
+              src={(profile !== null ? profile.photoUrl : user?.avatar) || ''}
+              alt={user?.name || 'Rider'}
+              className="w-10 h-10 rounded-full object-cover border border-orange-200 shrink-0"
+            />
+          ) : (
+            <div className="w-10 h-10 rounded-full bg-gradient-to-tr from-orange-500 to-amber-500 text-white font-black text-sm flex items-center justify-center shrink-0">
+              {user?.name ? user.name[0].toUpperCase() : 'R'}
+            </div>
+          )}
+          <div className="min-w-0 flex-1">
+            <div className="text-xs font-bold text-slate-900 truncate">{user?.name || 'Fleet Partner'}</div>
+            <div className="text-[11px] text-slate-500 truncate">{user?.email}</div>
+          </div>
+        </div>
+
         <div className="bg-white rounded-xl p-3 border border-slate-200 shadow-2xs mb-3">
           <div className="flex justify-between items-center text-xs text-slate-500 mb-1">
             <span>Completed Trips</span>
@@ -89,8 +107,7 @@ export const RiderSidebar: React.FC<RiderSidebarProps> = ({ currentTab, onTabCha
           </div>
         </div>
 
-        <div className="flex items-center justify-between text-xs text-slate-500">
-          <span className="truncate max-w-[140px] font-medium">{user?.email}</span>
+        <div className="flex items-center justify-end text-xs text-slate-500">
           <button
             onClick={logout}
             className="flex items-center gap-1 text-slate-500 hover:text-red-600 transition-colors font-medium cursor-pointer"

@@ -406,6 +406,7 @@ router.get('/order/:orderId', async (req, res) => {
         riderProfile: {
           select: {
             id: true,
+            photoUrl: true,
             vehicleType: true,
             vehicleNumber: true,
             rating: true,
@@ -485,7 +486,7 @@ router.get('/order/:orderId', async (req, res) => {
         id: delivery.riderProfile.id,
         name: delivery.riderProfile.user?.name || 'Assigned Partner',
         phone: delivery.riderProfile.user?.phone || '',
-        avatar: delivery.riderProfile.user?.avatar,
+        avatar: delivery.riderProfile.photoUrl || delivery.riderProfile.user?.avatar || null,
         vehicleType: delivery.riderProfile.vehicleType,
         vehicleNumber: delivery.riderProfile.vehicleNumber,
         rating: delivery.riderProfile.rating || 5.0,

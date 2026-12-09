@@ -29,7 +29,7 @@ interface TrackingData {
     id: string;
     name: string;
     phone?: string;
-    avatar?: string;
+    avatar?: string | null;
     vehicleType: string;
     vehicleNumber?: string;
     rating: number;
@@ -244,8 +244,18 @@ export const InlineOrderTracking: React.FC<InlineOrderTrackingProps> = ({
                   : isService ? 'Technician Scheduled' : 'Store Packing Items'}
               </span>
               {data?.rider && (
-                <span className="text-[11px] font-bold text-slate-700 flex items-center gap-1">
-                  {isService ? <Wrench className="w-3 h-3 text-purple-600" /> : <Bike className="w-3 h-3 text-orange-600" />}
+                <span className="text-[11px] font-bold text-slate-700 flex items-center gap-1.5">
+                  {data.rider.avatar ? (
+                    <img
+                      src={data.rider.avatar}
+                      alt={data.rider.name}
+                      className="w-5 h-5 rounded-full object-cover border border-orange-200 shrink-0"
+                    />
+                  ) : isService ? (
+                    <Wrench className="w-3 h-3 text-purple-600" />
+                  ) : (
+                    <Bike className="w-3 h-3 text-orange-600" />
+                  )}
                   {data.rider.name}
                 </span>
               )}
@@ -295,8 +305,18 @@ export const InlineOrderTracking: React.FC<InlineOrderTrackingProps> = ({
             {stageInfo.title}
           </span>
           {data.rider && (
-            <span className="text-[11px] font-bold text-slate-700 flex items-center gap-1">
-              {isService ? <Wrench className="w-3 h-3 text-purple-600" /> : <Bike className="w-3 h-3 text-orange-600" />}
+            <span className="text-[11px] font-bold text-slate-700 flex items-center gap-1.5">
+              {data.rider.avatar ? (
+                <img
+                  src={data.rider.avatar}
+                  alt={data.rider.name}
+                  className="w-5 h-5 rounded-full object-cover border border-orange-200 shrink-0"
+                />
+              ) : isService ? (
+                <Wrench className="w-3 h-3 text-purple-600" />
+              ) : (
+                <Bike className="w-3 h-3 text-orange-600" />
+              )}
               {data.rider.name}
             </span>
           )}

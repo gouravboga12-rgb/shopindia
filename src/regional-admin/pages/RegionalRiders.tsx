@@ -29,6 +29,7 @@ interface RiderItem {
   panNumber?: string;
   panUrl?: string;
   rcUrl?: string;
+  photoUrl?: string | null;
   isOnline: boolean;
   isApproved: boolean;
   isActive: boolean;
@@ -42,6 +43,7 @@ interface RiderItem {
     name: string;
     email: string;
     phone: string;
+    avatar?: string | null;
     status?: string;
   };
   _count?: {
@@ -217,22 +219,38 @@ export const RegionalRiders: React.FC = () => {
                 key={rider.id}
                 className="bg-white border border-amber-200/90 rounded-2xl p-4 shadow-xs space-y-3"
               >
-                <div className="flex items-start justify-between">
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <h4 className="font-bold text-slate-900 text-base">{rider.user.name}</h4>
-                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 border border-slate-200 text-slate-700 capitalize">
-                        {rider.partnerType === 'both' ? '⚡ All-Rounder' : rider.partnerType === 'service' ? '🛠️ Service Pro' : '🚚 Delivery'}
-                      </span>
-                    </div>
-                    <p className="text-xs text-slate-500">{rider.user.email} • {rider.user.phone}</p>
-                    {rider.vehicleNumber ? (
-                      <p className="text-xs text-amber-700 font-mono mt-1 font-medium">
-                        Vehicle: {rider.vehicleType.toUpperCase()} ({rider.vehicleNumber})
-                      </p>
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-start gap-3 min-w-0">
+                    {rider.photoUrl || rider.user?.avatar ? (
+                      <button
+                        type="button"
+                        onClick={() => setPreviewDoc({ title: `${rider.user.name} • Profile Photo`, url: (rider.photoUrl || rider.user?.avatar)! })}
+                        className="w-11 h-11 rounded-full overflow-hidden border-2 border-amber-300 shrink-0 cursor-pointer hover:ring-2 hover:ring-blue-400"
+                        title="View partner photo"
+                      >
+                        <img src={(rider.photoUrl || rider.user?.avatar)!} alt={rider.user.name} className="w-full h-full object-cover" />
+                      </button>
                     ) : (
-                      <p className="text-xs text-slate-400 italic mt-1">No vehicle registered (Service Partner)</p>
+                      <div className="w-11 h-11 rounded-full bg-amber-100 text-amber-800 font-bold text-sm flex items-center justify-center shrink-0">
+                        {rider.user.name ? rider.user.name[0].toUpperCase() : 'R'}
+                      </div>
                     )}
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <h4 className="font-bold text-slate-900 text-base truncate">{rider.user.name}</h4>
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 border border-slate-200 text-slate-700 capitalize">
+                          {rider.partnerType === 'both' ? '⚡ All-Rounder' : rider.partnerType === 'service' ? '🛠️ Service Pro' : '🚚 Delivery'}
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-500 truncate">{rider.user.email} • {rider.user.phone}</p>
+                      {rider.vehicleNumber ? (
+                        <p className="text-xs text-amber-700 font-mono mt-1 font-medium">
+                          Vehicle: {rider.vehicleType.toUpperCase()} ({rider.vehicleNumber})
+                        </p>
+                      ) : (
+                        <p className="text-xs text-slate-400 italic mt-1">No vehicle registered (Service Partner)</p>
+                      )}
+                    </div>
                   </div>
                   <span className="text-[10px] bg-amber-100 text-amber-800 border border-amber-200 px-2 py-0.5 rounded-full font-bold shrink-0">
                     Awaiting Review
@@ -418,12 +436,28 @@ export const RegionalRiders: React.FC = () => {
                     </span>
                   </div>
 
-                  <div className="flex items-start justify-between">
-                    <div>
-                      <h4 className="font-bold text-slate-900 text-sm">{rider.user.name}</h4>
-                      <p className="text-xs text-slate-500">{rider.user.phone}</p>
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      {rider.photoUrl || rider.user?.avatar ? (
+                        <button
+                          type="button"
+                          onClick={() => setPreviewDoc({ title: `${rider.user.name} • Profile Photo`, url: (rider.photoUrl || rider.user?.avatar)! })}
+                          className="w-10 h-10 rounded-full overflow-hidden border border-blue-200 shrink-0 cursor-pointer hover:ring-2 hover:ring-blue-400"
+                          title="View partner photo"
+                        >
+                          <img src={(rider.photoUrl || rider.user?.avatar)!} alt={rider.user.name} className="w-full h-full object-cover" />
+                        </button>
+                      ) : (
+                        <div className="w-10 h-10 rounded-full bg-blue-50 text-blue-700 font-bold text-xs flex items-center justify-center shrink-0">
+                          {rider.user.name ? rider.user.name[0].toUpperCase() : 'R'}
+                        </div>
+                      )}
+                      <div className="min-w-0">
+                        <h4 className="font-bold text-slate-900 text-sm truncate">{rider.user.name}</h4>
+                        <p className="text-xs text-slate-500">{rider.user.phone}</p>
+                      </div>
                     </div>
-                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200/70">
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200/70 shrink-0">
                       {rider.partnerType === 'both' ? '⚡ All-Rounder' : rider.partnerType === 'service' ? '🛠️ Service' : '🚚 Delivery'}
                     </span>
                   </div>
@@ -479,9 +513,24 @@ export const RegionalRiders: React.FC = () => {
           <div className="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl border border-blue-100 space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-gray-100">
               <div className="flex items-center gap-2.5">
-                <div className="w-10 h-10 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center">
-                  <ShieldCheck className="w-5 h-5" />
-                </div>
+                {inspectRiderDocs.photoUrl || inspectRiderDocs.user?.avatar ? (
+                  <button
+                    type="button"
+                    onClick={() => setPreviewDoc({ title: `${inspectRiderDocs.user?.name} • Profile Photo`, url: (inspectRiderDocs.photoUrl || inspectRiderDocs.user?.avatar)! })}
+                    className="w-11 h-11 rounded-full overflow-hidden border-2 border-blue-200 shrink-0 cursor-pointer hover:ring-2 hover:ring-blue-400"
+                    title="Click to enlarge photo"
+                  >
+                    <img
+                      src={(inspectRiderDocs.photoUrl || inspectRiderDocs.user?.avatar)!}
+                      alt={inspectRiderDocs.user?.name}
+                      className="w-full h-full object-cover"
+                    />
+                  </button>
+                ) : (
+                  <div className="w-10 h-10 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
+                    <ShieldCheck className="w-5 h-5" />
+                  </div>
+                )}
                 <div>
                   <h3 className="font-bold text-gray-900 text-sm">Rider KYC & Vehicle Documents</h3>
                   <p className="text-xs text-gray-500">{inspectRiderDocs.user?.name} • {inspectRiderDocs.user?.phone || inspectRiderDocs.user?.email}</p>
