@@ -4,6 +4,7 @@ import { RiderMapRoute } from '../components/RiderMapRoute';
 import { SlideToConfirm } from '../components/SlideToConfirm';
 import { getSocket } from '../../lib/socket';
 import { api } from '../../lib/api';
+import { watchBrowserCoordinates } from '../../lib/mapbox';
 import {
   Store,
   MapPin,
@@ -144,7 +145,6 @@ export const ActiveDeliveryView: React.FC = () => {
 
     let lastPing = 0;
     let prevCoords: { lat: number; lng: number } | null = null;
-    let watchId: number | null = null;
     let wakeLockSentinel: any = null;
 
     // Keep rider screen awake during active delivery so GPS pings don't pause
@@ -154,44 +154,40 @@ export const ActiveDeliveryView: React.FC = () => {
       }).catch(() => {});
     }
 
-    if (typeof navigator !== 'undefined' && navigator.geolocation) {
-      setIsBroadcastingGps(true);
-      watchId = navigator.geolocation.watchPosition(
-        (pos) => {
-          const now = Date.now();
-          if (now - lastPing < 3000) return; // Throttle to 3s interval (battery protection)
-          lastPing = now;
+    setIsBroadcastingGps(true);
+    const stopWatch = watchBrowserCoordinates(
+      (pos) => {
+        const now = Date.now();
+        if (now - lastPing < 3000) return; // Throttle to 3s interval (battery protection)
+        lastPing = now;
 
-          const lat = pos.coords.latitude;
-          const lng = pos.coords.longitude;
-          const speed = pos.coords.speed || 0;
+        const lat = pos.latitude;
+        const lng = pos.longitude;
+        const speed = pos.speed || 0;
 
-          let bearing = 0;
-          if (prevCoords) {
-            const y = Math.sin(lng - prevCoords.lng) * Math.cos(lat);
-            const x = Math.cos(prevCoords.lat) * Math.sin(lat) - Math.sin(prevCoords.lat) * Math.cos(lat) * Math.cos(lng - prevCoords.lng);
-            bearing = (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
-          }
-          prevCoords = { lat, lng };
-          setCurrentRiderCoords({ lat, lng });
+        let bearing = 0;
+        if (prevCoords) {
+          const y = Math.sin(lng - prevCoords.lng) * Math.cos(lat);
+          const x = Math.cos(prevCoords.lat) * Math.sin(lat) - Math.sin(prevCoords.lat) * Math.cos(lat) * Math.cos(lng - prevCoords.lng);
+          bearing = (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
+        }
+        prevCoords = { lat, lng };
+        setCurrentRiderCoords({ lat, lng });
 
-          socket.emit('rider:location_ping', {
-            deliveryId: activeDelivery.id,
-            lat,
-            lng,
-            speed,
-            bearing,
-          });
-        },
-        (err) => console.warn('Live rider GPS stream error:', err.message),
-        { enableHighAccuracy: true, timeout: 5000, maximumAge: 2000 }
-      );
-    }
+        socket.emit('rider:location_ping', {
+          deliveryId: activeDelivery.id,
+          lat,
+          lng,
+          speed,
+          bearing,
+        });
+      },
+      (err) => console.warn('Live rider GPS stream error:', err.message)
+    );
 
     return () => {
-      if (watchId !== null && typeof navigator !== 'undefined' && navigator.geolocation) {
-        navigator.geolocation.clearWatch(watchId);
-      }
+      stopWatch();
+      setIsBroadcastingGps(false);
       if (wakeLockSentinel && typeof wakeLockSentinel.release === 'function') {
         wakeLockSentinel.release().catch(() => {});
       }

@@ -164,7 +164,12 @@ export const CheckoutDrawer: React.FC<CheckoutDrawerProps> = ({ isOpen, onClose,
         pincode: pincode || prev.pincode,
       }));
 
-      setLocationFeedback(`GPS Detected: ${city ? city + ', ' : ''}${state}${pincode ? ' - ' + pincode : ''}`);
+      const summaryLoc = `${city ? city + ', ' : ''}${state}${pincode ? ' - ' + pincode : ''}`;
+      setLocationFeedback(
+        coords.isApproximate
+          ? `Approximate area detected (${summaryLoc}) — please verify exact House/Street`
+          : `GPS Detected: ${summaryLoc}`
+      );
     } catch (err: any) {
       alert(err.message || 'Could not retrieve GPS location. Please allow browser location access or fill manually.');
     } finally {

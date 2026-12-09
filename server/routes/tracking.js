@@ -250,6 +250,125 @@ router.get('/search-address', async (req, res) => {
   }
 });
 
+function extractClientIp(req) {
+  const cfIp = req.headers['cf-connecting-ip'];
+  const xff = req.headers['x-forwarded-for'];
+  const realIp = req.headers['x-real-ip'];
+  const raw =
+    (typeof cfIp === 'string' && cfIp.trim()) ||
+    (typeof xff === 'string' && xff.split(',')[0].trim()) ||
+    (typeof realIp === 'string' && realIp.trim()) ||
+    req.socket?.remoteAddress ||
+    '';
+  const cleaned = String(raw).replace(/^::ffff:/i, '').trim();
+  if (
+    !cleaned ||
+    cleaned === '::1' ||
+    cleaned === 'localhost' ||
+    cleaned.startsWith('127.') ||
+    cleaned.startsWith('10.') ||
+    cleaned.startsWith('192.168.') ||
+    /^172\.(1[6-9]|2\d|3[0-1])\./.test(cleaned)
+  ) {
+    return '';
+  }
+  return cleaned;
+}
+
+/**
+ * GET /api/tracking/ip-location
+ * Resolves approximate city/area coordinates from client IP when device GPS/CoreLocation is unavailable.
+ */
+router.get('/ip-location', async (req, res) => {
+  try {
+    const publicIp = extractClientIp(req);
+    const reqOpts = {
+      headers: {
+        'User-Agent': 'ShopIndia-QuickCommerce/1.0',
+        Accept: 'application/json',
+      },
+    };
+
+    const providers = [
+      {
+        url: `https://ipwho.is/${publicIp}`,
+        parse: (data) => {
+          if (!data || data.success === false) return null;
+          const latitude = Number(data.latitude);
+          const longitude = Number(data.longitude);
+          if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return null;
+          return {
+            latitude,
+            longitude,
+            city: data.city || '',
+            state: data.region || '',
+            pincode: data.postal || '',
+            country: data.country || 'India',
+          };
+        },
+      },
+      {
+        url: `https://ipapi.co/${publicIp ? `${publicIp}/` : ''}json/`,
+        parse: (data) => {
+          if (!data || data.error) return null;
+          const latitude = Number(data.latitude);
+          const longitude = Number(data.longitude);
+          if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return null;
+          return {
+            latitude,
+            longitude,
+            city: data.city || '',
+            state: data.region || '',
+            pincode: data.postal || '',
+            country: data.country_name || 'India',
+          };
+        },
+      },
+      {
+        url: publicIp ? `https://get.geojs.io/v1/ip/geo/${publicIp}.json` : 'https://get.geojs.io/v1/ip/geo.json',
+        parse: (data) => {
+          if (!data) return null;
+          const latitude = Number(data.latitude);
+          const longitude = Number(data.longitude);
+          if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return null;
+          return {
+            latitude,
+            longitude,
+            city: data.city || '',
+            state: data.region || '',
+            pincode: '',
+            country: data.country || 'India',
+          };
+        },
+      },
+    ];
+
+    for (const provider of providers) {
+      const data = await fetchJson(provider.url, reqOpts, 3500);
+      const parsed = provider.parse(data);
+      if (parsed) {
+        return res.json({
+          success: true,
+          ...parsed,
+          source: 'ip',
+          isApproximate: true,
+        });
+      }
+    }
+
+    return res.status(503).json({
+      success: false,
+      error: 'Unable to determine approximate location from IP.',
+    });
+  } catch (err) {
+    console.error('IP location lookup error:', err);
+    return res.status(503).json({
+      success: false,
+      error: 'Unable to determine approximate location from IP.',
+    });
+  }
+});
+
 /**
  * GET /api/tracking/order/:orderId
  * Fetches real-time delivery status, route coordinates, and assigned rider for a customer/vendor order

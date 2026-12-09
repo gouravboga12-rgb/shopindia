@@ -212,7 +212,11 @@ export const AddressesPage: React.FC = () => {
     try {
       const geo = await detectCurrentLocationWithMapbox();
       applyGeocodedLocation(geo);
-      setGpsMessage('Current GPS location detected and hierarchical review applied!');
+      setGpsMessage(
+        geo.isApproximate
+          ? 'Approximate area detected via network — please enter your exact House/Flat No. & Street.'
+          : 'Current GPS location detected and hierarchical review applied!'
+      );
       setTimeout(() => setGpsMessage(null), 4000);
     } catch (err: unknown) {
       alert(err instanceof Error ? err.message : 'Unable to detect GPS location. Please allow location permissions in your browser.');

@@ -110,7 +110,12 @@ export const RegionalDashboard: React.FC = () => {
           formattedAddress: addrStr,
           coords: { lat: geo.latitude, lng: geo.longitude },
         });
-        setLocFeedback({ type: 'success', text: `Hub GPS Calibrated: ${geo.latitude.toFixed(5)}°N, ${geo.longitude.toFixed(5)}°E via Mapbox` });
+        setLocFeedback({
+          type: 'success',
+          text: geo.isApproximate
+            ? 'Hub Approximate Area Calibrated via Network (refine via Search if needed)'
+            : `Hub GPS Calibrated: ${geo.latitude.toFixed(5)}°N, ${geo.longitude.toFixed(5)}°E via Mapbox`,
+        });
         setTimeout(() => setLocFeedback(null), 6000);
       }
     } catch (err: any) {

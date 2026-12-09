@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { api } from '../../lib/api';
-import { reverseGeocodeMapbox } from '../../lib/mapbox';
+import { detectCurrentLocationWithMapbox } from '../../lib/mapbox';
 import {
   Store, MapPin, Navigation, Landmark, ShieldCheck,
   Save, AlertTriangle, CheckCircle2, RefreshCw, Zap,
@@ -115,80 +115,44 @@ export const VendorSettings: React.FC = () => {
     loadSettings();
   }, []);
 
-  const handleDetectGps = () => {
-    if (!navigator.geolocation) {
-      setErrorMsg('Geolocation is not supported by your browser. Please use the Address Search bar below.');
-      return;
-    }
-
+  const handleDetectGps = async () => {
     setDetectingGps(true);
     setErrorMsg(null);
-
-    const onSuccess = async (pos: GeolocationPosition) => {
-      const { latitude, longitude } = pos.coords;
-      const roundedLat = Math.round(latitude * 1000000) / 1000000;
-      const roundedLng = Math.round(longitude * 1000000) / 1000000;
+    try {
+      const geo = await detectCurrentLocationWithMapbox();
+      const roundedLat = Math.round(geo.latitude * 1000000) / 1000000;
+      const roundedLng = Math.round(geo.longitude * 1000000) / 1000000;
+      const roadPart = [geo.houseNumber, geo.road].filter(Boolean).join(' ');
+      const areaParts = [geo.colony, geo.neighborhood, geo.village, geo.mandal].filter(Boolean);
+      const detectedStreet = [roadPart, ...areaParts].filter(Boolean).join(', ') || geo.line1 || '';
+      const detectedCity = geo.city || geo.district || '';
+      const detectedState = geo.state || '';
+      const detectedPincode = geo.pincode || '';
 
       setForm(prev => ({
         ...prev,
         lat: roundedLat,
         lng: roundedLng,
+        street: detectedStreet || prev.street || '',
+        city: detectedCity || prev.city || '',
+        state: detectedState || prev.state || '',
+        pincode: detectedPincode || prev.pincode || '',
       }));
 
-      try {
-        const geo = await reverseGeocodeMapbox(longitude, latitude);
-        const roadPart = [geo.houseNumber, geo.road].filter(Boolean).join(' ');
-        const areaParts = [geo.colony, geo.neighborhood, geo.village, geo.mandal].filter(Boolean);
-        const detectedStreet = [roadPart, ...areaParts].filter(Boolean).join(', ') || geo.line1 || '';
-        const detectedCity = geo.city || geo.district || '';
-        const detectedState = geo.state || '';
-        const detectedPincode = geo.pincode || '';
-
-        setForm(prev => ({
-          ...prev,
-          lat: roundedLat,
-          lng: roundedLng,
-          street: detectedStreet || prev.street || '',
-          city: detectedCity || prev.city || '',
-          state: detectedState || prev.state || '',
-          pincode: detectedPincode || prev.pincode || '',
-        }));
-        setSuccessMsg('GPS coordinates and address detected successfully! You can refine the address fields below.');
-      } catch {
-        setSuccessMsg(`GPS Coordinates detected: ${latitude.toFixed(5)}, ${longitude.toFixed(5)}`);
-      } finally {
-        setDetectingGps(false);
-        setTimeout(() => setSuccessMsg(null), 4000);
-      }
-    };
-
-    const onFinalError = (err: GeolocationPositionError) => {
+      setSuccessMsg(
+        geo.isApproximate
+          ? 'Approximate store area detected via network! Please refine exact address using "Search Store Address / Area" below.'
+          : 'GPS coordinates and address detected successfully! You can refine the address fields below.'
+      );
+      setTimeout(() => setSuccessMsg(null), 4000);
+    } catch (err: any) {
+      setErrorMsg(
+        err?.message ||
+          'Unable to detect location. Click the lock/location icon in your browser address bar to allow access, OR use "Search Store Address / Area" below.'
+      );
+    } finally {
       setDetectingGps(false);
-      if (err.code === err.PERMISSION_DENIED) {
-        setErrorMsg(
-          'Browser location permission is blocked (common in Incognito or denied sites). Click the lock/location icon in your browser address bar to Allow Location, OR simply use "Search Store Address / Area" below.'
-        );
-      } else {
-        setErrorMsg(`Unable to lock GPS (${err.message}). Please use "Search Store Address / Area" below to set your coordinates.`);
-      }
-    };
-
-    // 2-Step Retry: Try high-accuracy GPS first; if timeout/unavailable, fall back to Wi-Fi/network triangulation
-    navigator.geolocation.getCurrentPosition(
-      onSuccess,
-      (err) => {
-        if (err.code === err.PERMISSION_DENIED) {
-          onFinalError(err);
-          return;
-        }
-        navigator.geolocation.getCurrentPosition(
-          onSuccess,
-          onFinalError,
-          { enableHighAccuracy: false, timeout: 10000, maximumAge: 60000 }
-        );
-      },
-      { enableHighAccuracy: true, timeout: 8000, maximumAge: 60000 }
-    );
+    }
   };
 
   const handleSearchAddress = async (queryText: string) => {

@@ -6,6 +6,7 @@ import {
 import { motion, AnimatePresence } from 'framer-motion';
 import { useApp } from '../../context/AppContext';
 import { useCustomer } from '../../context/CustomerContext';
+import { detectCurrentLocationWithMapbox, type LocationSource } from '../../lib/mapbox';
 
 export interface DetectedLocation {
   formatted: string;
@@ -13,48 +14,29 @@ export interface DetectedLocation {
   pincode?: string;
   lat?: number;
   lng?: number;
+  isApproximate?: boolean;
+  source?: LocationSource;
 }
 
 export const detectCurrentLocation = async (): Promise<DetectedLocation> => {
-  return new Promise((resolve, reject) => {
-    if (!navigator.geolocation) {
-      reject(new Error('Geolocation is not supported by your browser.'));
-      return;
-    }
+  const geo = await detectCurrentLocationWithMapbox();
+  const area = geo.area || geo.colony || geo.neighborhood || geo.road || '';
+  const city = geo.city || geo.district || 'Bengaluru';
+  const state = geo.state || '';
+  const postcode = geo.pincode || '';
 
-    navigator.geolocation.getCurrentPosition(
-      async (pos) => {
-        const { latitude, longitude } = pos.coords;
-        try {
-          const res = await fetch(
-            `https://nominatim.openstreetmap.org/reverse?format=json&lat=${latitude}&lon=${longitude}&addressdetails=1`,
-            { headers: { 'Accept-Language': 'en' } }
-          );
-          const data = await res.json();
-          const addr = data.address || {};
-          const area = addr.suburb || addr.neighbourhood || addr.road || addr.residential || addr.hamlet || '';
-          const city = addr.city || addr.town || addr.village || addr.city_district || addr.state_district || 'Bengaluru';
-          const state = addr.state || '';
-          const postcode = addr.postcode || '';
+  const parts = [area, city, postcode].filter(Boolean);
+  const formatted = parts.length > 0 ? parts.join(', ') : [city, state].filter(Boolean).join(', ') || geo.fullAddress;
 
-          const parts = [area, city, postcode].filter(Boolean);
-          const formatted = parts.length > 0 ? parts.join(', ') : `${city}, ${state}`;
-
-          resolve({ formatted: `📍 ${formatted}`, city, pincode: postcode, lat: latitude, lng: longitude });
-        } catch {
-          resolve({ formatted: `📍 Location (${latitude.toFixed(3)}°N, ${longitude.toFixed(3)}°E)`, lat: latitude, lng: longitude });
-        }
-      },
-      (err) => {
-        let msg = 'Unable to retrieve your location.';
-        if (err.code === err.PERMISSION_DENIED) msg = 'Location permission was denied. Please allow location access or type manually.';
-        else if (err.code === err.POSITION_UNAVAILABLE) msg = 'Location information is unavailable.';
-        else if (err.code === err.TIMEOUT) msg = 'Location request timed out.';
-        reject(new Error(msg));
-      },
-      { enableHighAccuracy: true, timeout: 9000, maximumAge: 30000 }
-    );
-  });
+  return {
+    formatted: `📍 ${formatted}`,
+    city,
+    pincode: postcode,
+    lat: geo.latitude,
+    lng: geo.longitude,
+    isApproximate: Boolean(geo.isApproximate),
+    source: geo.source,
+  };
 };
 
 export interface PopularCityConfig {
@@ -117,10 +99,14 @@ export const LocationModal: React.FC<{ isOpen: boolean; onClose: () => void }> =
       });
       setManualInput(loc.formatted.replace(/^📍\s*/, ''));
       saveToRecent(loc.formatted);
-      setSuccessMsg('Live location captured successfully!');
+      setSuccessMsg(
+        loc.isApproximate
+          ? 'Approximate area detected via network! You can refine your city/area anytime.'
+          : 'Live location captured successfully!'
+      );
       setTimeout(() => {
         onClose();
-      }, 700);
+      }, loc.isApproximate ? 1100 : 700);
     } catch (err: any) {
       setErrorMsg(err.message || 'Could not fetch live location.');
     } finally {

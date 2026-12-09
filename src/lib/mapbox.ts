@@ -5,6 +5,25 @@
  * Road Number / Street, Colony / Village, Mandal, District / City, State, Pincode, and Country.
  */
 
+const RAW_API_BASE = import.meta.env.VITE_API_URL || '';
+const API_BASE = RAW_API_BASE.replace(/\/api\/?$/, '').replace(/\/$/, '');
+
+export type LocationSource = 'gps' | 'network' | 'ip';
+
+export interface BrowserCoordinates {
+  latitude: number;
+  longitude: number;
+  accuracy?: number;
+  source: LocationSource;
+  isApproximate?: boolean;
+  ipMeta?: {
+    city?: string;
+    state?: string;
+    pincode?: string;
+    country?: string;
+  };
+}
+
 export interface AddressHierarchy {
   houseNumber: string | null;
   roadNumber: string | null;
@@ -40,43 +59,269 @@ export interface GeocodedAddress {
   longitude: number;
   formattedAddress?: string;
   hierarchy?: AddressHierarchy;
+  source?: LocationSource;
+  isApproximate?: boolean;
+}
+
+const PERMISSION_DENIED_MESSAGE =
+  'Location permission is blocked in your browser settings. Please click the location/lock icon in your address bar to allow location access, or search your area manually.';
+
+async function fetchWithTimeout(url: string, timeoutMs = 4500): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function requestPosition(options: PositionOptions): Promise<GeolocationPosition> {
+  return new Promise((resolve, reject) => {
+    navigator.geolocation.getCurrentPosition(resolve, reject, options);
+  });
+}
+
+async function getIpLocationFallback(): Promise<BrowserCoordinates> {
+  const providers: Array<{
+    url: string;
+    timeoutMs: number;
+    parse: (data: any) => BrowserCoordinates | null;
+  }> = [
+    {
+      url: `${API_BASE}/api/tracking/ip-location`,
+      timeoutMs: 5000,
+      parse: (data) => {
+        if (!data || !data.success) return null;
+        const latitude = Number(data.latitude);
+        const longitude = Number(data.longitude);
+        if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return null;
+        return {
+          latitude,
+          longitude,
+          source: 'ip',
+          isApproximate: true,
+          ipMeta: {
+            city: data.city || undefined,
+            state: data.state || undefined,
+            pincode: data.pincode || undefined,
+            country: data.country || 'India',
+          },
+        };
+      },
+    },
+    {
+      url: 'https://ipwho.is/',
+      timeoutMs: 4000,
+      parse: (data) => {
+        if (!data || data.success === false) return null;
+        const latitude = Number(data.latitude);
+        const longitude = Number(data.longitude);
+        if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return null;
+        return {
+          latitude,
+          longitude,
+          source: 'ip',
+          isApproximate: true,
+          ipMeta: {
+            city: data.city || undefined,
+            state: data.region || undefined,
+            pincode: data.postal || undefined,
+            country: data.country || 'India',
+          },
+        };
+      },
+    },
+    {
+      url: 'https://get.geojs.io/v1/ip/geo.json',
+      timeoutMs: 4000,
+      parse: (data) => {
+        if (!data) return null;
+        const latitude = Number(data.latitude);
+        const longitude = Number(data.longitude);
+        if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return null;
+        return {
+          latitude,
+          longitude,
+          source: 'ip',
+          isApproximate: true,
+          ipMeta: {
+            city: data.city || undefined,
+            state: data.region || undefined,
+            country: data.country || 'India',
+          },
+        };
+      },
+    },
+  ];
+
+  for (const provider of providers) {
+    try {
+      const res = await fetchWithTimeout(provider.url, provider.timeoutMs);
+      if (!res.ok) continue;
+      const data = await res.json();
+      const parsed = provider.parse(data);
+      if (parsed) return parsed;
+    } catch {
+      // Try next IP geolocation provider
+    }
+  }
+
+  throw new Error('Location information is unavailable on this device. Please search or enter your area manually.');
 }
 
 /**
- * Request browser GPS coordinates via Geolocation API
+ * Request browser coordinates via 3-tier cascade:
+ * 1) High-accuracy GPS -> 2) Low-accuracy/network retry -> 3) IP geolocation fallback.
  */
-export function getBrowserCoordinates(): Promise<{ latitude: number; longitude: number }> {
-  return new Promise((resolve, reject) => {
-    if (!navigator.geolocation) {
-      reject(new Error('Geolocation is not supported by your browser.'));
+export async function getBrowserCoordinates(options?: { allowIpFallback?: boolean }): Promise<BrowserCoordinates> {
+  const allowIpFallback = options?.allowIpFallback !== false;
+
+  if (typeof navigator === 'undefined' || !navigator.geolocation) {
+    if (allowIpFallback) {
+      return await getIpLocationFallback();
+    }
+    throw new Error('Geolocation is not supported by your browser.');
+  }
+
+  // Tier 1: High-accuracy GPS
+  try {
+    const pos = await requestPosition({
+      enableHighAccuracy: true,
+      timeout: 7000,
+      maximumAge: 15000,
+    });
+    return {
+      latitude: pos.coords.latitude,
+      longitude: pos.coords.longitude,
+      accuracy: pos.coords.accuracy,
+      source: 'gps',
+      isApproximate: false,
+    };
+  } catch (err: any) {
+    if (err?.code === 1) {
+      throw new Error(PERMISSION_DENIED_MESSAGE);
+    }
+  }
+
+  // Tier 2: Low-accuracy / Wi-Fi / cached fix (handles macOS kCLErrorLocationUnknown & desktops)
+  try {
+    const pos = await requestPosition({
+      enableHighAccuracy: false,
+      timeout: 9000,
+      maximumAge: 300000,
+    });
+    return {
+      latitude: pos.coords.latitude,
+      longitude: pos.coords.longitude,
+      accuracy: pos.coords.accuracy,
+      source: 'network',
+      isApproximate: false,
+    };
+  } catch (err: any) {
+    if (err?.code === 1) {
+      throw new Error(PERMISSION_DENIED_MESSAGE);
+    }
+  }
+
+  // Tier 3: Approximate IP geolocation fallback
+  if (allowIpFallback) {
+    return await getIpLocationFallback();
+  }
+
+  throw new Error('Location information is unavailable on this device. Please search or enter your area manually.');
+}
+
+/**
+ * Resilient GPS watcher that downgrades from high-accuracy to network watch and triggers an initial fallback fix if needed.
+ */
+export function watchBrowserCoordinates(
+  onPosition: (pos: { latitude: number; longitude: number; speed: number; heading: number | null; source: LocationSource }) => void,
+  onError?: (err: Error) => void
+): () => void {
+  let stopped = false;
+  let activeWatchId: number | null = null;
+  let downgraded = false;
+  let hasReceivedFix = false;
+
+  const clearActiveWatch = () => {
+    if (activeWatchId !== null && typeof navigator !== 'undefined' && navigator.geolocation) {
+      navigator.geolocation.clearWatch(activeWatchId);
+      activeWatchId = null;
+    }
+  };
+
+  const emitInitialFallback = async () => {
+    try {
+      const coords = await getBrowserCoordinates();
+      if (!stopped && !hasReceivedFix) {
+        hasReceivedFix = true;
+        onPosition({
+          latitude: coords.latitude,
+          longitude: coords.longitude,
+          speed: 0,
+          heading: null,
+          source: coords.source,
+        });
+      }
+    } catch (err: any) {
+      if (!stopped && onError) {
+        onError(err instanceof Error ? err : new Error('Unable to detect location.'));
+      }
+    }
+  };
+
+  const startWatch = (highAccuracy: boolean) => {
+    if (stopped || typeof navigator === 'undefined' || !navigator.geolocation) {
+      void emitInitialFallback();
       return;
     }
 
-    navigator.geolocation.getCurrentPosition(
-      (position) => {
-        resolve({
-          latitude: position.coords.latitude,
-          longitude: position.coords.longitude,
+    clearActiveWatch();
+    activeWatchId = navigator.geolocation.watchPosition(
+      (pos) => {
+        if (stopped) return;
+        hasReceivedFix = true;
+        onPosition({
+          latitude: pos.coords.latitude,
+          longitude: pos.coords.longitude,
+          speed: pos.coords.speed || 0,
+          heading: pos.coords.heading ?? null,
+          source: highAccuracy ? 'gps' : 'network',
         });
       },
-      (error) => {
-        let msg = 'Failed to retrieve location.';
-        if (error.code === error.PERMISSION_DENIED) {
-          msg = 'Location permission denied. Please allow location access in your browser settings.';
-        } else if (error.code === error.POSITION_UNAVAILABLE) {
-          msg = 'Location information is unavailable on your device.';
-        } else if (error.code === error.TIMEOUT) {
-          msg = 'Location request timed out.';
+      (err) => {
+        if (stopped) return;
+        if (err.code === 1) {
+          if (onError) onError(new Error(PERMISSION_DENIED_MESSAGE));
+          return;
         }
-        reject(new Error(msg));
+        if ((err.code === 2 || err.code === 3) && !downgraded) {
+          downgraded = true;
+          startWatch(false);
+          if (!hasReceivedFix) {
+            void emitInitialFallback();
+          }
+          return;
+        }
+        if (!hasReceivedFix) {
+          void emitInitialFallback();
+        } else if (onError) {
+          onError(new Error(err.message || 'Location watch interrupted.'));
+        }
       },
-      {
-        enableHighAccuracy: true,
-        timeout: 10000,
-        maximumAge: 0,
-      }
+      highAccuracy
+        ? { enableHighAccuracy: true, timeout: 10000, maximumAge: 3000 }
+        : { enableHighAccuracy: false, timeout: 15000, maximumAge: 10000 }
     );
-  });
+  };
+
+  startWatch(true);
+
+  return () => {
+    stopped = true;
+    clearActiveWatch();
+  };
 }
 
 /**
@@ -90,7 +335,7 @@ export async function reverseGeocodeMapbox(
 ): Promise<GeocodedAddress> {
   // 1. Try Backend Proxy with Mapbox Access Token + Nominatim
   try {
-    const res = await fetch(`/api/tracking/reverse-geocode?lat=${latitude}&lng=${longitude}`);
+    const res = await fetch(`${API_BASE}/api/tracking/reverse-geocode?lat=${latitude}&lng=${longitude}`);
     if (res.ok) {
       const data = await res.json();
       if (data && data.success) {
@@ -195,11 +440,27 @@ export async function reverseGeocodeMapbox(
 }
 
 /**
- * Combined helper: Get current GPS coordinates + Reverse Geocode
+ * Combined helper: Get current coordinates (GPS -> Network -> IP fallback) + Reverse Geocode
  */
-export async function detectCurrentLocationWithMapbox(): Promise<GeocodedAddress> {
-  const coords = await getBrowserCoordinates();
-  return await reverseGeocodeMapbox(coords.longitude, coords.latitude);
+export async function detectCurrentLocationWithMapbox(
+  options?: { allowIpFallback?: boolean }
+): Promise<GeocodedAddress> {
+  const coords = await getBrowserCoordinates(options);
+  const geo = await reverseGeocodeMapbox(coords.longitude, coords.latitude);
+  const city = geo.city || coords.ipMeta?.city;
+  const state = geo.state || coords.ipMeta?.state;
+  const pincode = geo.pincode || coords.ipMeta?.pincode;
+  const country = geo.country || coords.ipMeta?.country || 'India';
+
+  return {
+    ...geo,
+    city,
+    state,
+    pincode,
+    country,
+    source: coords.source,
+    isApproximate: Boolean(coords.isApproximate),
+  };
 }
 
 /**
@@ -210,7 +471,7 @@ export async function searchAddressesMapbox(query: string): Promise<GeocodedAddr
 
   // 1. Primary: Server-side Mapbox Geocoding Proxy (Avoids CORS and missing frontend env keys)
   try {
-    const srvRes = await fetch(`/api/tracking/search-address?q=${encodeURIComponent(query.trim())}`);
+    const srvRes = await fetch(`${API_BASE}/api/tracking/search-address?q=${encodeURIComponent(query.trim())}`);
     if (srvRes.ok) {
       const srvData = await srvRes.json();
       if (srvData && Array.isArray(srvData.results) && srvData.results.length > 0) {

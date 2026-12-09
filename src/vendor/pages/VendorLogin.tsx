@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { api } from '../../lib/api';
-import { reverseGeocodeMapbox } from '../../lib/mapbox';
+import { detectCurrentLocationWithMapbox } from '../../lib/mapbox';
 import { Store, Eye, EyeOff, Loader2, MapPin, Navigation, Upload, CheckCircle2, ShieldCheck } from 'lucide-react';
 import { ForgotPasswordModal } from '../../components/auth/ForgotPasswordModal';
 
@@ -76,38 +76,27 @@ export const VendorLogin: React.FC<{ initialRegister?: boolean }> = ({ initialRe
     }
   };
 
-  const handleDetectGps = () => {
-    if (!navigator.geolocation) {
-      setError('Geolocation is not supported by your browser.');
-      return;
-    }
+  const handleDetectGps = async () => {
+    setError('');
     setDetectingGps(true);
-    navigator.geolocation.getCurrentPosition(
-      async (pos) => {
-        const { latitude, longitude } = pos.coords;
-        const roundedLat = Math.round(latitude * 1000000) / 1000000;
-        const roundedLng = Math.round(longitude * 1000000) / 1000000;
-        setLat(roundedLat);
-        setLng(roundedLng);
-        try {
-          // Multi-provider reverse geocode (Mapbox API -> backend proxy -> Nominatim fallback)
-          const geo = await reverseGeocodeMapbox(longitude, latitude);
-          const roadPart = [geo.houseNumber, geo.road].filter(Boolean).join(' ');
-          const areaParts = [geo.colony, geo.neighborhood, geo.village, geo.mandal].filter(Boolean);
-          const detectedStreet = [roadPart, ...areaParts].filter(Boolean).join(', ') || geo.line1 || '';
-          if (detectedStreet) setStreet(detectedStreet);
-          if (geo.city || geo.district) setCity(geo.city || geo.district || '');
-          if (geo.state) setState(geo.state);
-          if (geo.pincode) setPincode(geo.pincode);
-        } catch {}
-        setDetectingGps(false);
-      },
-      () => {
-        setError('Location permission denied. Please enter your city and pincode manually.');
-        setDetectingGps(false);
-      },
-      { enableHighAccuracy: true, timeout: 8000 }
-    );
+    try {
+      const geo = await detectCurrentLocationWithMapbox();
+      const roundedLat = Math.round(geo.latitude * 1000000) / 1000000;
+      const roundedLng = Math.round(geo.longitude * 1000000) / 1000000;
+      setLat(roundedLat);
+      setLng(roundedLng);
+      const roadPart = [geo.houseNumber, geo.road].filter(Boolean).join(' ');
+      const areaParts = [geo.colony, geo.neighborhood, geo.village, geo.mandal].filter(Boolean);
+      const detectedStreet = [roadPart, ...areaParts].filter(Boolean).join(', ') || geo.line1 || '';
+      if (detectedStreet) setStreet(detectedStreet);
+      if (geo.city || geo.district) setCity(geo.city || geo.district || '');
+      if (geo.state) setState(geo.state);
+      if (geo.pincode) setPincode(geo.pincode);
+    } catch (err: any) {
+      setError(err?.message || 'Unable to detect location. Please enter your city and pincode manually.');
+    } finally {
+      setDetectingGps(false);
+    }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
