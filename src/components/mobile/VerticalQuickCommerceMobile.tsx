@@ -33,6 +33,7 @@ export const VerticalQuickCommerceMobile: React.FC = () => {
   const [customizingProduct, setCustomizingProduct] = useState<Product | null>(null);
   const [rxModalOpen, setRxModalOpen] = useState(false);
   const [selectedRxProduct, setSelectedRxProduct] = useState<Product | null>(null);
+  const [pendingBuyAfterRx, setPendingBuyAfterRx] = useState(false);
 
   // Operating Hours (Midnight Blackout & Friday Prayer Break)
   const [operatingStatus, setOperatingStatus] = useState<any>(null);
@@ -105,18 +106,22 @@ export const VerticalQuickCommerceMobile: React.FC = () => {
     customerToggleWishlist(productId);
   };
 
-  const handleAddToCartWithCustomization = (product: Product, e: React.MouseEvent) => {
+  const handleAddToCartWithCustomization = (product: Product, e: React.MouseEvent, redirectToCart = false) => {
     e.stopPropagation();
     if (isShuttersDown) {
       setOperatingModalOpen(true);
       return;
     }
-    if (!requireCustomerAuth('add quick commerce items to your cart')) return;
+    if (!requireCustomerAuth(redirectToCart ? 'buy this item' : 'add quick commerce items to your cart')) return;
     if ((product.requiresPrescription || (product as any).prescriptionOptional) && !product.specs?.['Prescription URL']) {
+      setPendingBuyAfterRx(redirectToCart);
       setSelectedRxProduct(product);
       setRxModalOpen(true);
     } else {
-      addToCart(product);
+      const added = addToCart(product);
+      if (redirectToCart && added) {
+        navigateTo('cart');
+      }
     }
   };
 
@@ -405,58 +410,101 @@ export const VerticalQuickCommerceMobile: React.FC = () => {
                 {product.title}
               </h4>
 
-              {/* Price & Add */}
-              <div className="flex items-center justify-between mt-auto pt-1.5 border-t border-slate-100" onClick={(e) => e.stopPropagation()}>
-                <div>
-                  <span className="text-xs font-black text-slate-900">₹{product.price}</span>
-                  {product.originalPrice > product.price && (
-                    <span className="text-[9px] text-slate-400 line-through block">₹{product.originalPrice}</span>
-                  )}
-                </div>
+              {/* Price */}
+              <div className="flex items-baseline gap-1.5 mt-auto pt-1.5 border-t border-slate-100">
+                <span className="text-xs font-black text-slate-900">₹{product.price}</span>
+                {product.originalPrice > product.price && (
+                  <span className="text-[9.5px] text-slate-400 line-through">₹{product.originalPrice}</span>
+                )}
+              </div>
 
+              {/* Action Buttons: Add & Buy Now */}
+              <div className="mt-2 pt-2 border-t border-slate-100" onClick={(e) => e.stopPropagation()}>
                 {outOfStock ? (
                   <button
                     type="button"
                     disabled
                     onClick={(e) => e.stopPropagation()}
-                    className="px-2 py-1 border border-red-200 bg-slate-100 text-red-600 text-[9.5px] font-black rounded-lg uppercase tracking-wider cursor-not-allowed"
+                    className="w-full py-1.5 border border-red-200 bg-slate-100 text-red-600 text-[10px] font-black rounded-lg uppercase tracking-wider cursor-not-allowed"
                   >
                     Out of Stock
                   </button>
                 ) : qty === 0 ? (
-                  <button
-                    onClick={(e) => handleAddToCartWithCustomization(product, e)}
-                    className={`px-3 py-1 border text-[11px] font-black rounded-lg uppercase ${
-                      activeSubVertical === 'pharmacy'
-                        ? 'bg-blue-50 text-blue-700 border-blue-200'
-                        : activeSubVertical === 'food'
-                        ? 'bg-orange-50 text-orange-700 border-orange-200'
-                        : 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                    }`}
-                  >
-                    Add
-                  </button>
-                ) : (
-                  <div className={`flex items-center text-white rounded-lg overflow-hidden text-xs font-bold ${
-                    activeSubVertical === 'pharmacy' ? 'bg-blue-600' : activeSubVertical === 'food' ? 'bg-orange-600' : 'bg-emerald-600'
-                  }`}>
+                  <div className="grid grid-cols-2 gap-1.5">
                     <button
-                      onClick={() => updateQuantity(product.id, qty - 1)}
-                      className={`px-1.5 py-1 ${
-                        activeSubVertical === 'pharmacy' ? 'hover:bg-blue-700' : activeSubVertical === 'food' ? 'hover:bg-orange-700' : 'hover:bg-emerald-700'
+                      type="button"
+                      onClick={(e) => handleAddToCartWithCustomization(product, e, false)}
+                      className={`py-1.5 px-1 border text-[10px] font-black rounded-lg uppercase cursor-pointer transition-colors ${
+                        activeSubVertical === 'pharmacy'
+                          ? 'bg-blue-50 text-blue-700 border-blue-200 hover:bg-blue-100'
+                          : activeSubVertical === 'food'
+                          ? 'bg-orange-50 text-orange-700 border-orange-200 hover:bg-orange-100'
+                          : 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
                       }`}
                     >
-                      <Minus size={10} strokeWidth={3} />
+                      Add
                     </button>
-                    <span className="px-1.5 text-[11px]">{qty}</span>
                     <button
-                      disabled={atMaxStock}
-                      onClick={() => updateQuantity(product.id, qty + 1)}
-                      className={`px-1.5 py-1 disabled:opacity-40 disabled:cursor-not-allowed ${
-                        activeSubVertical === 'pharmacy' ? 'hover:bg-blue-700' : activeSubVertical === 'food' ? 'hover:bg-orange-700' : 'hover:bg-emerald-700'
+                      type="button"
+                      onClick={(e) => handleAddToCartWithCustomization(product, e, true)}
+                      className={`py-1.5 px-1 text-white text-[10px] font-black rounded-lg uppercase cursor-pointer flex items-center justify-center gap-0.5 transition-colors shadow-2xs ${
+                        activeSubVertical === 'pharmacy'
+                          ? 'bg-blue-600 hover:bg-blue-700'
+                          : activeSubVertical === 'food'
+                          ? 'bg-orange-600 hover:bg-orange-700'
+                          : 'bg-emerald-600 hover:bg-emerald-700'
                       }`}
                     >
-                      <Plus size={10} strokeWidth={3} />
+                      <Zap size={10} className="fill-amber-300 text-amber-300 shrink-0" />
+                      <span className="truncate">Buy Now</span>
+                    </button>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <div className={`flex items-center justify-between text-white rounded-lg overflow-hidden text-xs font-bold ${
+                      activeSubVertical === 'pharmacy' ? 'bg-blue-600' : activeSubVertical === 'food' ? 'bg-orange-600' : 'bg-emerald-600'
+                    }`}>
+                      <button
+                        type="button"
+                        onClick={() => updateQuantity(product.id, qty - 1)}
+                        className={`px-2 py-1.5 cursor-pointer ${
+                          activeSubVertical === 'pharmacy' ? 'hover:bg-blue-700' : activeSubVertical === 'food' ? 'hover:bg-orange-700' : 'hover:bg-emerald-700'
+                        }`}
+                      >
+                        <Minus size={10} strokeWidth={3} />
+                      </button>
+                      <span className="px-1 text-[11px]">{qty}</span>
+                      <button
+                        type="button"
+                        disabled={atMaxStock}
+                        onClick={() => updateQuantity(product.id, qty + 1)}
+                        className={`px-2 py-1.5 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+                          activeSubVertical === 'pharmacy' ? 'hover:bg-blue-700' : activeSubVertical === 'food' ? 'hover:bg-orange-700' : 'hover:bg-emerald-700'
+                        }`}
+                      >
+                        <Plus size={10} strokeWidth={3} />
+                      </button>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (isShuttersDown) {
+                          setOperatingModalOpen(true);
+                          return;
+                        }
+                        navigateTo('cart');
+                      }}
+                      className={`py-1.5 px-1 text-white text-[10px] font-black rounded-lg uppercase cursor-pointer flex items-center justify-center gap-0.5 transition-colors shadow-2xs ${
+                        activeSubVertical === 'pharmacy'
+                          ? 'bg-blue-700 hover:bg-blue-800'
+                          : activeSubVertical === 'food'
+                          ? 'bg-orange-700 hover:bg-orange-800'
+                          : 'bg-emerald-700 hover:bg-emerald-800'
+                      }`}
+                    >
+                      <Zap size={10} className="fill-amber-300 text-amber-300 shrink-0" />
+                      <span className="truncate">Buy Now</span>
                     </button>
                   </div>
                 )}
@@ -479,7 +527,10 @@ export const VerticalQuickCommerceMobile: React.FC = () => {
 
       <PrescriptionUploadModal
         isOpen={rxModalOpen}
-        onClose={() => setRxModalOpen(false)}
+        onClose={() => {
+          setRxModalOpen(false);
+          setPendingBuyAfterRx(false);
+        }}
         productName={selectedRxProduct?.title}
         isRequired={selectedRxProduct?.requiresPrescription}
         onUploadSuccess={(data) => {
@@ -495,11 +546,21 @@ export const VerticalQuickCommerceMobile: React.FC = () => {
                 'Doctor Note': data.notes || '',
               },
             };
-            addToCart(rxProduct);
+            const added = addToCart(rxProduct);
+            if (pendingBuyAfterRx && added) {
+              setPendingBuyAfterRx(false);
+              navigateTo('cart');
+            }
           }
         }}
         onSkip={() => {
-          if (selectedRxProduct) addToCart(selectedRxProduct);
+          if (selectedRxProduct) {
+            const added = addToCart(selectedRxProduct);
+            if (pendingBuyAfterRx && added) {
+              setPendingBuyAfterRx(false);
+              navigateTo('cart');
+            }
+          }
         }}
       />
 
