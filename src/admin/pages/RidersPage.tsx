@@ -1,8 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { api } from '../../lib/api';
+import { useAdminConfirm } from '../context/AdminConfirmContext';
 import { Search, CheckCircle, Ban, Truck, Trash2, AlertTriangle, X, MapPin, Banknote, ShieldAlert, Wrench, Bike, RefreshCw, Download, ShieldCheck, FileText, ExternalLink, Copy, Check, CreditCard, Smartphone, CheckCircle2 } from 'lucide-react';
 
 export const RidersPage: React.FC = () => {
+  const { confirmAction } = useAdminConfirm();
   const [riders, setRiders] = useState<any[]>([]);
   const [q, setQ] = useState('');
   const [cityFilter, setCityFilter] = useState('all');
@@ -65,6 +67,37 @@ export const RidersPage: React.FC = () => {
     }
   };
 
+  const handleApproveKyc = async (rider: any) => {
+    const ok = await confirmAction({
+      title: 'Approve Rider KYC',
+      message: `Approve KYC & activate "${rider.name}" to receive delivery/service dispatches? This will clear them from the pending alert count.`,
+      confirmText: 'OK, Approve KYC',
+      tone: 'success',
+      details: [
+        { label: 'Partner', value: rider.name || '—' },
+        { label: 'Phone', value: rider.phone || '—' },
+        {
+          label: 'Vehicle',
+          value: `${rider.riderProfile?.vehicleType || 'Bike'}${rider.riderProfile?.vehicleNumber ? ` • ${rider.riderProfile.vehicleNumber}` : ''}`,
+        },
+      ],
+    });
+    if (!ok) return;
+    try {
+      await api.patch(`/api/admin/riders/${rider.id}`, {
+        isApproved: true,
+        isActive: true,
+      });
+      if (inspectRiderDocs?.id === rider.id) {
+        setInspectRiderDocs(null);
+      }
+      showFeedback('success', `KYC approved for ${rider.name}.`);
+      load();
+    } catch (err: any) {
+      showFeedback('error', err.message || 'Failed to approve rider KYC.');
+    }
+  };
+
   const handleConfirmClearDues = async () => {
     if (!payoutTarget) return;
     const amount = Number(payoutTarget.riderProfile?.walletBalance || 0);
@@ -118,7 +151,9 @@ export const RidersPage: React.FC = () => {
     const matchesRole = roleFilter === 'all' || pType === roleFilter;
 
     const rStatus = r.status || r.riderProfile?.status || 'active';
-    const matchesStatus = statusFilter === 'all' || rStatus === statusFilter;
+    const matchesStatus =
+      statusFilter === 'all' ||
+      (statusFilter === 'pending_kyc' ? (!r.riderProfile?.isApproved && rStatus === 'active') : rStatus === statusFilter);
 
     return matchesQ && matchesCity && matchesRole && matchesStatus;
   });
@@ -261,6 +296,7 @@ export const RidersPage: React.FC = () => {
           className="px-3 py-2 border border-gray-200 rounded-xl text-xs font-semibold bg-gray-50 focus:outline-none focus:ring-2 focus:ring-[#0F2C59]/20 cursor-pointer"
         >
           <option value="all">🛡️ All Statuses</option>
+          <option value="pending_kyc">KYC Pending</option>
           <option value="active">Active</option>
           <option value="suspended">Suspended</option>
         </select>
@@ -397,6 +433,13 @@ export const RidersPage: React.FC = () => {
                         }`}>
                         {r.status}
                       </span>
+
+                      <span className={`block text-[10px] font-bold px-2 py-0.5 rounded border ${profile?.isApproved
+                          ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                          : 'bg-amber-50 text-amber-800 border-amber-200'
+                        }`}>
+                        {profile?.isApproved ? 'KYC Approved' : 'KYC Pending'}
+                      </span>
                     </div>
                   </td>
 
@@ -415,6 +458,18 @@ export const RidersPage: React.FC = () => {
                         <ShieldCheck className="w-3.5 h-3.5 text-blue-600" />
                         <span>KYC</span>
                       </button>
+
+                      {!profile?.isApproved && r.status === 'active' && (
+                        <button
+                          type="button"
+                          title="Approve Rider KYC"
+                          onClick={() => handleApproveKyc(r)}
+                          className="px-2 py-1.5 text-[11px] font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg transition-colors cursor-pointer flex items-center gap-1"
+                        >
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          <span>Approve</span>
+                        </button>
+                      )}
 
                       {r.status !== 'active' && (
                         <button title="Activate Rider" onClick={() => setSuspendTarget({ id: r.id, name: r.name, currentStatus: r.status })} className="p-1.5 text-emerald-600 bg-emerald-50 rounded-lg hover:bg-emerald-100 transition-colors cursor-pointer">
@@ -641,11 +696,21 @@ export const RidersPage: React.FC = () => {
               </div>
             </div>
 
-            <div className="pt-2 flex justify-end">
+            <div className="pt-2 flex items-center justify-end gap-2">
+              {!inspectRiderDocs.riderProfile?.isApproved && inspectRiderDocs.status === 'active' && (
+                <button
+                  type="button"
+                  onClick={() => handleApproveKyc(inspectRiderDocs)}
+                  className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition-colors cursor-pointer flex items-center gap-1.5 shadow-sm"
+                >
+                  <CheckCircle2 className="w-4 h-4" />
+                  <span>Approve KYC</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setInspectRiderDocs(null)}
-                className="px-4 py-2 border border-gray-200 rounded-xl text-xs font-bold text-gray-600 hover:bg-gray-100 transition-colors"
+                className="px-4 py-2 border border-gray-200 rounded-xl text-xs font-bold text-gray-600 hover:bg-gray-100 transition-colors cursor-pointer"
               >
                 Close
               </button>

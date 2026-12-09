@@ -13,7 +13,13 @@ async function fetchAdminBadgeCounts() {
     pendingRefunds,
   ] = await Promise.all([
     prisma.vendor.count({ where: { approvalStatus: 'pending' } }),
-    prisma.riderProfile.count({ where: { isApproved: false } }),
+    prisma.riderProfile.count({
+      where: {
+        isApproved: false,
+        isActive: true,
+        user: { status: 'active' },
+      },
+    }),
     prisma.regionalAdminProfile.count({ where: { status: 'pending_approval' } }),
     prisma.ticket.count({ where: { status: { in: ['open', 'in_progress'] } } }),
     prisma.ticket.count({ where: { refundStatus: 'pending' } }),

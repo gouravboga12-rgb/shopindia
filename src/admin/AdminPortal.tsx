@@ -147,6 +147,7 @@ const AdminContent: React.FC = () => {
     setManagedVendor(null);
     setTab(newTab);
     setSidebarOpen(false);
+    loadBadgeCounts();
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 

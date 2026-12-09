@@ -43,7 +43,7 @@ router.get('/', async (req, res) => {
 router.patch('/:id', async (req, res) => {
   try {
     const { id } = req.params;
-    const { status, isActive, payoutAmount } = req.body;
+    const { status, isActive, isApproved, payoutAmount } = req.body;
 
     // Update user status
     if (status) {
@@ -55,9 +55,15 @@ router.patch('/:id', async (req, res) => {
 
     // Update rider profile
     let updatedProfile = null;
-    if (isActive !== undefined || payoutAmount !== undefined) {
+    if (isApproved !== undefined || isActive !== undefined || payoutAmount !== undefined) {
       const data = {};
-      if (isActive !== undefined) data.isActive = isActive;
+      if (isApproved !== undefined) {
+        data.isApproved = Boolean(isApproved);
+        if (Boolean(isApproved) && isActive === undefined) {
+          data.isActive = true;
+        }
+      }
+      if (isActive !== undefined) data.isActive = Boolean(isActive);
       if (payoutAmount !== undefined) {
         const amount = Number(payoutAmount);
         if (!Number.isFinite(amount) || amount <= 0) {
@@ -78,6 +84,11 @@ router.patch('/:id', async (req, res) => {
         data
       });
     }
+
+    try {
+      const { broadcastAdminBadgeCounts } = require('../../lib/adminBadges');
+      broadcastAdminBadgeCounts();
+    } catch (e) {}
 
     res.json({ message: 'Rider updated successfully', profile: updatedProfile });
   } catch (error) {
@@ -121,6 +132,11 @@ router.delete('/:id', async (req, res) => {
       await tx.userActivity.deleteMany({ where: { userId: id } });
       await tx.user.delete({ where: { id } });
     });
+
+    try {
+      const { broadcastAdminBadgeCounts } = require('../../lib/adminBadges');
+      broadcastAdminBadgeCounts();
+    } catch (e) {}
 
     res.json({
       success: true,
