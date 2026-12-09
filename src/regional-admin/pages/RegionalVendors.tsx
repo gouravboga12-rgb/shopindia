@@ -26,6 +26,8 @@ interface VendorItem {
   supportsQuick?: boolean;
   deliveryRadiusKm?: number;
   category?: string;
+  logo?: string | null;
+  user?: { avatar?: string | null };
   approvalStatus: string;
   documents?: VendorDoc[];
   orders?: {
@@ -105,6 +107,7 @@ export const RegionalVendors: React.FC<RegionalVendorsProps> = ({ onOpenStatemen
             const cleanPhone = (vendor.phone || '').replace(/[^0-9]/g, '');
             const phoneWith91 = cleanPhone.startsWith('91') ? cleanPhone : `91${cleanPhone}`;
             const hasGps = vendor.lat != null && vendor.lng != null;
+            const photoUrl = vendor.logo || vendor.user?.avatar || null;
 
             return (
               <div
@@ -114,9 +117,20 @@ export const RegionalVendors: React.FC<RegionalVendorsProps> = ({ onOpenStatemen
                 <div>
                   <div className="flex items-start justify-between">
                     <div className="flex items-center gap-3">
-                      <div className="p-3 bg-blue-50 text-blue-600 rounded-2xl border border-blue-100 shadow-2xs">
-                        <Store className="w-5 h-5 sm:w-6 sm:h-6" />
-                      </div>
+                      {photoUrl ? (
+                        <button
+                          type="button"
+                          onClick={() => setPreviewDoc({ title: `Profile Photo • ${vendor.businessName}`, url: photoUrl })}
+                          className="w-12 h-12 rounded-2xl overflow-hidden border border-blue-200 hover:border-blue-400 shadow-2xs shrink-0 cursor-pointer bg-white"
+                          title="Click to view vendor photo"
+                        >
+                          <img src={photoUrl} alt={vendor.businessName} className="w-full h-full object-cover" />
+                        </button>
+                      ) : (
+                        <div className="p-3 bg-blue-50 text-blue-600 rounded-2xl border border-blue-100 shadow-2xs shrink-0">
+                          <Store className="w-5 h-5 sm:w-6 sm:h-6" />
+                        </div>
+                      )}
                       <div>
                         <h3 className="text-base font-bold text-slate-900">{vendor.businessName}</h3>
                         <p className="text-xs text-slate-500">Contact: {vendor.contactName || 'Store Manager'}</p>
@@ -244,10 +258,18 @@ export const RegionalVendors: React.FC<RegionalVendorsProps> = ({ onOpenStatemen
         <div className="fixed inset-0 bg-black/50 backdrop-blur-xs flex items-center justify-center z-50 p-4">
           <div className="bg-white rounded-2xl p-6 w-full max-w-lg shadow-2xl space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-gray-100">
-              <div className="flex items-center gap-2">
-                <ShieldCheck className="w-5 h-5 text-emerald-600" />
+              <div className="flex items-center gap-2.5">
+                {(inspectVendorDocs.logo || inspectVendorDocs.user?.avatar) ? (
+                  <img
+                    src={inspectVendorDocs.logo || inspectVendorDocs.user?.avatar || undefined}
+                    alt={inspectVendorDocs.businessName}
+                    className="w-9 h-9 rounded-xl object-cover border border-slate-200 shrink-0"
+                  />
+                ) : (
+                  <ShieldCheck className="w-5 h-5 text-emerald-600" />
+                )}
                 <div>
-                  <h3 className="font-bold text-gray-900 text-sm">KYC & Business Verification Documents</h3>
+                  <h3 className="font-bold text-gray-900 text-sm">KYC &amp; Business Verification Documents</h3>
                   <p className="text-xs text-gray-500">{inspectVendorDocs.businessName} ({inspectVendorDocs.contactName})</p>
                 </div>
               </div>

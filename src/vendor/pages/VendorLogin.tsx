@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { api } from '../../lib/api';
 import { detectCurrentLocationWithMapbox } from '../../lib/mapbox';
-import { Store, Eye, EyeOff, Loader2, MapPin, Navigation, Upload, CheckCircle2, ShieldCheck, ArrowLeft, ArrowRight } from 'lucide-react';
+import { Store, Eye, EyeOff, Loader2, MapPin, Navigation, Upload, CheckCircle2, ShieldCheck, ArrowLeft, ArrowRight, Camera } from 'lucide-react';
 import { ForgotPasswordModal } from '../../components/auth/ForgotPasswordModal';
 
 export const VendorLogin: React.FC<{ initialRegister?: boolean }> = ({ initialRegister = false }) => {
@@ -42,7 +42,16 @@ export const VendorLogin: React.FC<{ initialRegister?: boolean }> = ({ initialRe
   const [businessProofUploading, setBusinessProofUploading] = useState(false);
   const [businessProofFileName, setBusinessProofFileName] = useState('');
 
-  const handleUploadDoc = async (file: File, docType: 'aadhaar' | 'business_proof') => {
+  const [profilePhotoUrl, setProfilePhotoUrl] = useState('');
+  const [profilePhotoUploading, setProfilePhotoUploading] = useState(false);
+  const [profilePhotoFileName, setProfilePhotoFileName] = useState('');
+
+  const handleUploadDoc = async (file: File, docType: 'aadhaar' | 'business_proof' | 'profile_photo') => {
+    if (docType === 'profile_photo' && !file.type.startsWith('image/')) {
+      setError('Please select a valid image file (JPG, PNG, WebP) for your profile photo.');
+      return;
+    }
+
     const formData = new FormData();
     formData.append('file', file);
     formData.append('docType', docType);
@@ -50,9 +59,12 @@ export const VendorLogin: React.FC<{ initialRegister?: boolean }> = ({ initialRe
     if (docType === 'aadhaar') {
       setAadhaarUploading(true);
       setAadhaarFileName(file.name);
-    } else {
+    } else if (docType === 'business_proof') {
       setBusinessProofUploading(true);
       setBusinessProofFileName(file.name);
+    } else {
+      setProfilePhotoUploading(true);
+      setProfilePhotoFileName(file.name);
     }
 
     try {
@@ -64,16 +76,21 @@ export const VendorLogin: React.FC<{ initialRegister?: boolean }> = ({ initialRe
       if (!res.ok) throw new Error(data.error || 'Upload failed');
       if (docType === 'aadhaar') {
         setAadhaarUrl(data.url);
-      } else {
+      } else if (docType === 'business_proof') {
         setBusinessProofUrl(data.url);
+      } else {
+        setProfilePhotoUrl(data.url);
       }
     } catch (err: any) {
-      setError(`Failed to upload ${docType === 'aadhaar' ? 'Aadhaar' : 'Business Proof'}: ${err.message}`);
+      const label = docType === 'aadhaar' ? 'Aadhaar' : docType === 'business_proof' ? 'Business Proof' : 'Profile Photo';
+      setError(`Failed to upload ${label}: ${err.message}`);
       if (docType === 'aadhaar') setAadhaarFileName('');
-      else setBusinessProofFileName('');
+      else if (docType === 'business_proof') setBusinessProofFileName('');
+      else setProfilePhotoFileName('');
     } finally {
       if (docType === 'aadhaar') setAadhaarUploading(false);
-      else setBusinessProofUploading(false);
+      else if (docType === 'business_proof') setBusinessProofUploading(false);
+      else setProfilePhotoUploading(false);
     }
   };
 
@@ -163,6 +180,7 @@ export const VendorLogin: React.FC<{ initialRegister?: boolean }> = ({ initialRe
           deliveryRadiusKm: 10, // Default 5-10 km in background
           supportsQuick, category,
           aadhaarUrl, businessProofUrl,
+          profilePhotoUrl: profilePhotoUrl || undefined,
         });
         setSuccess(res.message || 'Registration submitted! Please wait for admin approval.');
         setRegisterStep(1);
@@ -443,7 +461,58 @@ export const VendorLogin: React.FC<{ initialRegister?: boolean }> = ({ initialRe
                     </span>
                   </div>
 
-                  {/* 1. Aadhaar Card (Mandatory) */}
+                  {/* 1. Vendor Profile / Store Photo (Optional) */}
+                  <div className="p-3 bg-white rounded-xl border border-gray-200 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <label className="text-xs font-bold text-gray-800 flex items-center gap-1.5">
+                        <Camera className="w-3.5 h-3.5 text-emerald-600" />
+                        <span>Profile / Store Photo</span>
+                        <span className="text-gray-400 font-normal">(Optional)</span>
+                      </label>
+                      {profilePhotoUrl && (
+                        <span className="text-[10.5px] font-bold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-full flex items-center gap-1 border border-emerald-200">
+                          <CheckCircle2 className="w-3 h-3" /> Uploaded
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-[10.5px] text-gray-500">
+                      Clear photo of store owner or storefront for Admin &amp; Regional verification
+                    </p>
+                    <div className="flex items-center gap-3 pt-1">
+                      {profilePhotoUrl ? (
+                        <img
+                          src={profilePhotoUrl}
+                          alt="Vendor profile preview"
+                          className="w-12 h-12 rounded-xl object-cover border border-emerald-200 shrink-0"
+                        />
+                      ) : (
+                        <div className="w-12 h-12 rounded-xl bg-gray-100 border border-dashed border-gray-300 flex items-center justify-center text-gray-400 shrink-0">
+                          <Camera className="w-5 h-5" />
+                        </div>
+                      )}
+                      <div className="flex flex-col gap-1 min-w-0">
+                        <label className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg text-xs font-semibold transition-colors w-fit">
+                          <Upload className="w-3.5 h-3.5" />
+                          <span>{profilePhotoUploading ? 'Uploading...' : profilePhotoUrl ? 'Change Photo' : 'Upload Photo'}</span>
+                          <input
+                            type="file"
+                            accept="image/*"
+                            className="hidden"
+                            disabled={profilePhotoUploading}
+                            onChange={e => {
+                              const file = e.target.files?.[0];
+                              if (file) handleUploadDoc(file, 'profile_photo');
+                            }}
+                          />
+                        </label>
+                        <span className="text-[11px] text-gray-500 truncate max-w-[200px]">
+                          {profilePhotoFileName || (profilePhotoUrl ? 'Photo Attached' : 'JPG, PNG, WebP (Optional)')}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* 2. Aadhaar Card (Mandatory) */}
                   <div className="p-3 bg-white rounded-xl border border-gray-200 space-y-1.5">
                     <div className="flex items-center justify-between">
                       <label className="text-xs font-bold text-gray-800 flex items-center gap-1">
@@ -527,7 +596,7 @@ export const VendorLogin: React.FC<{ initialRegister?: boolean }> = ({ initialRe
                   </button>
                   <button
                     type="submit"
-                    disabled={loading || aadhaarUploading || businessProofUploading}
+                    disabled={loading || aadhaarUploading || businessProofUploading || profilePhotoUploading}
                     className="col-span-2 py-3 bg-[#10B981] text-white rounded-xl font-semibold text-sm hover:bg-[#059669] flex items-center justify-center gap-2 transition-all shadow-md cursor-pointer disabled:opacity-60"
                   >
                     {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Submit Application'}

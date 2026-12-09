@@ -50,17 +50,21 @@ router.get('/', async (req, res) => {
   }
 });
 
-/** POST /api/vendor/settings/upload-doc — Upload KYC Document */
+/** POST /api/vendor/settings/upload-doc — Upload KYC Document or Profile Photo */
 router.post('/upload-doc', upload.single('file'), async (req, res) => {
   try {
     if (!req.file) return res.status(400).json({ error: 'No file uploaded.' });
     const docType = req.body.docType || 'kyc';
     const cleanName = req.file.originalname.replace(/[^a-zA-Z0-9.-]/g, '_');
-    const key = `vendors/docs/${Date.now()}_${docType}_${cleanName}`;
+    const isProfilePhoto = docType === 'profile_photo';
+    const key = isProfilePhoto
+      ? `vendors/profiles/${Date.now()}_${cleanName}`
+      : `vendors/docs/${Date.now()}_${docType}_${cleanName}`;
     const result = await uploadToS3({
       key,
       body: req.file.buffer,
       contentType: req.file.mimetype,
+      isPrivate: isProfilePhoto ? false : undefined,
     });
     res.json({ url: result.url, key: result.key, name: req.file.originalname });
   } catch (err) {
@@ -191,6 +195,13 @@ router.put('/', async (req, res) => {
       where: { id: vendorId },
       data: updateData,
     });
+
+    if (logo !== undefined && currentVendor.userId) {
+      await prisma.user.update({
+        where: { id: currentVendor.userId },
+        data: { avatar: updateData.logo },
+      }).catch(() => {});
+    }
 
     // Auto-sync vendor store address as Shiprocket 3PL pickup location
     if (updatedVendor.street && updatedVendor.city && updatedVendor.pincode) {

@@ -154,6 +154,7 @@ router.get('/vendors', async (req, res) => {
         isActive: true,
       },
       include: {
+        user: { select: { avatar: true } },
         documents: true,
         orders: {
           where: {

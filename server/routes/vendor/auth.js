@@ -14,17 +14,21 @@ const upload = multer({
   limits: { fileSize: 10 * 1024 * 1024 }, // 10MB
 });
 
-/** POST /api/vendor/auth/upload-doc — Upload Aadhaar or Business Proof to S3 */
+/** POST /api/vendor/auth/upload-doc — Upload Aadhaar, Business Proof, or Profile Photo to S3 */
 router.post('/upload-doc', upload.single('file'), async (req, res) => {
   try {
     if (!req.file) return res.status(400).json({ error: 'No file uploaded.' });
     const docType = req.body.docType || 'kyc';
     const cleanName = req.file.originalname.replace(/[^a-zA-Z0-9.-]/g, '_');
-    const key = `vendors/docs/${Date.now()}_${docType}_${cleanName}`;
+    const isProfilePhoto = docType === 'profile_photo';
+    const key = isProfilePhoto
+      ? `vendors/profiles/${Date.now()}_${cleanName}`
+      : `vendors/docs/${Date.now()}_${docType}_${cleanName}`;
     const result = await uploadToS3({
       key,
       body: req.file.buffer,
       contentType: req.file.mimetype,
+      isPrivate: !isProfilePhoto ? undefined : false,
     });
     res.json({ url: result.url, key: result.key, name: req.file.originalname });
   } catch (err) {
@@ -40,8 +44,10 @@ router.post('/register', async (req, res) => {
       name, email, phone, password,
       businessName, contactName, gstNumber, panNumber,
       address, description, category,
-      aadhaarUrl, businessProofUrl,
+      aadhaarUrl, businessProofUrl, profilePhotoUrl, logo,
     } = req.body;
+
+    const vendorLogo = (profilePhotoUrl || logo || '').trim() || null;
 
     if (!email || !password || !businessName) {
       return res.status(400).json({ error: 'name, email, password, and businessName are required.' });
@@ -63,6 +69,7 @@ router.post('/register', async (req, res) => {
         phone,
         password: hashedPassword,
         role: 'vendor',
+        avatar: vendorLogo,
       },
     });
 
@@ -95,6 +102,7 @@ router.post('/register', async (req, res) => {
         supportsQuick,
         description,
         category,
+        logo: vendorLogo,
       },
     });
 
@@ -140,6 +148,7 @@ router.post('/register', async (req, res) => {
             category: vendor.category,
             city: vendor.city,
             pincode: vendor.pincode,
+            logo: vendor.logo,
             createdAt: vendor.createdAt,
           },
         });
@@ -194,10 +203,11 @@ router.post('/login', loginRateLimiter, async (req, res) => {
 
     res.json({
       token,
-      user: { id: user.id, name: user.name, email: user.email, role: 'vendor' },
+      user: { id: user.id, name: user.name, email: user.email, role: 'vendor', avatar: user.avatar || vendor.logo || null },
       vendor: {
         id:             vendor.id,
         businessName:   vendor.businessName,
+        logo:           vendor.logo || null,
         approvalStatus: vendor.approvalStatus,
         commissionRate: vendor.commissionRate,
         walletBalance:  vendor.walletBalance,

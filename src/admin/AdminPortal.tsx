@@ -29,7 +29,7 @@ import { CODSettingsPage } from './pages/CODSettingsPage';
 import { ServicesManagementPage } from './pages/ServicesManagementPage';
 import { CanceledOrdersPage } from './pages/CanceledOrdersPage';
 
-export interface ManagedVendor { id: string; name: string; }
+export interface ManagedVendor { id: string; name: string; logo?: string | null; }
 
 const TAB_TITLES: Record<string, string> = {
   dashboard: 'Admin Dashboard',

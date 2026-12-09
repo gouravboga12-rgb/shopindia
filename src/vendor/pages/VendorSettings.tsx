@@ -1,11 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import { api } from '../../lib/api';
+import { useVendor } from '../context/VendorContext';
 import { detectCurrentLocationWithMapbox } from '../../lib/mapbox';
 import {
   Store, MapPin, Navigation, Landmark, ShieldCheck,
   Save, AlertTriangle, CheckCircle2, RefreshCw, Zap,
   Compass, Clock, Building2, Phone, Mail, FileText, Power,
-  Upload, ExternalLink, Search
+  Upload, ExternalLink, Search, Camera, Trash2
 } from 'lucide-react';
 
 interface VendorDoc {
@@ -41,12 +42,14 @@ interface VendorSettingsData {
   supportsQuick: boolean;
   description: string | null;
   category: string | null;
+  logo?: string | null;
   isActive: boolean;
   isOnline: boolean;
   documents?: VendorDoc[];
 }
 
 export const VendorSettings: React.FC = () => {
+  const { refreshVendor } = useVendor();
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -58,6 +61,7 @@ export const VendorSettings: React.FC = () => {
 
   const [activeTab, setActiveTab] = useState<'store' | 'location' | 'banking'>('store');
   const [uploadingDoc, setUploadingDoc] = useState(false);
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
 
   const [form, setForm] = useState<VendorSettingsData>({
     id: '',
@@ -85,6 +89,7 @@ export const VendorSettings: React.FC = () => {
     supportsQuick: true,
     description: '',
     category: '',
+    logo: null,
     isActive: true,
     isOnline: true,
   });
@@ -213,6 +218,57 @@ export const VendorSettings: React.FC = () => {
     }
   };
 
+  const handleProfilePhotoUpload = async (file: File) => {
+    if (!file.type.startsWith('image/')) {
+      setErrorMsg('Please select a valid image file (JPG, PNG, WebP).');
+      return;
+    }
+    setUploadingPhoto(true);
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    try {
+      const formData = new FormData();
+      formData.append('file', file);
+      formData.append('docType', 'profile_photo');
+      const uploadRes: any = await api.post('/api/vendor/settings/upload-doc', formData);
+      if (!uploadRes?.url) throw new Error('Photo upload failed');
+
+      const saveRes: any = await api.put('/api/vendor/settings', { logo: uploadRes.url });
+      if (saveRes?.settings) {
+        setForm(prev => ({ ...prev, ...saveRes.settings }));
+      } else {
+        setForm(prev => ({ ...prev, logo: uploadRes.url }));
+      }
+      await refreshVendor();
+      setSuccessMsg('Vendor profile photo updated successfully!');
+      setTimeout(() => setSuccessMsg(null), 4000);
+    } catch (err: any) {
+      setErrorMsg(`Failed to upload profile photo: ${err.message}`);
+    } finally {
+      setUploadingPhoto(false);
+    }
+  };
+
+  const handleRemoveProfilePhoto = async () => {
+    setUploadingPhoto(true);
+    setErrorMsg(null);
+    try {
+      const saveRes: any = await api.put('/api/vendor/settings', { logo: '' });
+      if (saveRes?.settings) {
+        setForm(prev => ({ ...prev, ...saveRes.settings }));
+      } else {
+        setForm(prev => ({ ...prev, logo: null }));
+      }
+      await refreshVendor();
+      setSuccessMsg('Profile photo removed.');
+      setTimeout(() => setSuccessMsg(null), 3000);
+    } catch (err: any) {
+      setErrorMsg(err.message || 'Failed to remove profile photo.');
+    } finally {
+      setUploadingPhoto(false);
+    }
+  };
+
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
@@ -220,12 +276,13 @@ export const VendorSettings: React.FC = () => {
     setSuccessMsg(null);
 
     try {
-      const res: any = await api.put('/api/vendor/settings', form);
+      const res: any = await api.put('/api/vendor/settings', { ...form, logo: form.logo ?? null });
       if (res?.success) {
         setSuccessMsg('Store settings and location successfully saved!');
         if (res.settings) {
           setForm(prev => ({ ...prev, ...res.settings }));
         }
+        await refreshVendor();
         setTimeout(() => setSuccessMsg(null), 4000);
       }
     } catch (err: any) {
@@ -332,6 +389,55 @@ export const VendorSettings: React.FC = () => {
                 <Store className="w-4 h-4 text-emerald-600" />
                 Storefront Information
               </h3>
+
+              {/* Profile / Store Photo Editor */}
+              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 flex items-center gap-4">
+                {form.logo ? (
+                  <img
+                    src={form.logo}
+                    alt={form.businessName || 'Vendor profile photo'}
+                    className="w-16 h-16 rounded-2xl object-cover border-2 border-emerald-200 shadow-xs shrink-0 bg-white"
+                  />
+                ) : (
+                  <div className="w-16 h-16 rounded-2xl bg-emerald-50 border border-dashed border-emerald-300 flex items-center justify-center text-emerald-600 shrink-0">
+                    <Camera className="w-6 h-6" />
+                  </div>
+                )}
+                <div className="flex-1 min-w-0 space-y-1.5">
+                  <div>
+                    <p className="text-xs font-bold text-gray-800">Profile / Store Photo</p>
+                    <p className="text-[11px] text-gray-500">Visible in Admin &amp; Regional portals and your vendor sidebar.</p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <label className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition-colors shadow-2xs">
+                      {uploadingPhoto ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
+                      <span>{uploadingPhoto ? 'Uploading...' : form.logo ? 'Change Photo' : 'Upload Photo'}</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        disabled={uploadingPhoto}
+                        onChange={e => {
+                          const file = e.target.files?.[0];
+                          if (file) handleProfilePhotoUpload(file);
+                          e.target.value = '';
+                        }}
+                      />
+                    </label>
+                    {form.logo && (
+                      <button
+                        type="button"
+                        disabled={uploadingPhoto}
+                        onClick={handleRemoveProfilePhoto}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white hover:bg-red-50 text-red-600 border border-red-200 text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Remove</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
 
               <div>
                 <label className="block text-xs font-bold text-gray-700 mb-1">Business / Store Name *</label>

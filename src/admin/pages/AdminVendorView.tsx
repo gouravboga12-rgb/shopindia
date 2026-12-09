@@ -430,7 +430,13 @@ export const AdminVendorView: React.FC<Props> = ({ vendor, onBack }) => {
 
         {/* Admin view badge */}
         <div className="flex items-center gap-2 px-3 py-1.5 bg-[#0F2C59] text-white rounded-xl text-xs font-bold shadow-lg">
-          <ShieldAlert className="w-3.5 h-3.5" />
+          {vendor.logo ? (
+            <a href={vendor.logo} target="_blank" rel="noreferrer" title="View Vendor Profile Photo" className="shrink-0">
+              <img src={vendor.logo} alt={vendor.name} className="w-6 h-6 rounded-md object-cover border border-white/30" />
+            </a>
+          ) : (
+            <ShieldAlert className="w-3.5 h-3.5" />
+          )}
           ADMIN VIEW — {vendor.name}
         </div>
       </div>

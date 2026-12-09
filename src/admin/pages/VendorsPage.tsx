@@ -52,6 +52,7 @@ export const VendorsPage: React.FC<Props> = ({ onManage, initialFilter }) => {
     }
   }, [initialFilter]);
   const [inspectDocsVendor, setInspectDocsVendor] = useState<any | null>(null);
+  const [photoPreview, setPhotoPreview] = useState<{ title: string; url: string } | null>(null);
 
   const load = () => {
     setLoading(true);
@@ -270,22 +271,39 @@ export const VendorsPage: React.FC<Props> = ({ onManage, initialFilter }) => {
                     : `91${cleanPhone}`;
 
                   const hasGps = v.lat != null && v.lng != null;
-                  const fullAddress = [v.street, v.city, v.state, v.pincode]
-                    .filter(Boolean)
-                    .join(', ');
+                  const fullAddress = [v.street, v.city, v.state, v.pincode].filter(Boolean).join(', ');
+                  const photoUrl = v.logo || v.user?.avatar || null;
 
                   return (
                     <tr key={v.id || v._id} className="hover:bg-gray-50/60 transition-colors">
                       {/* 1. Business & Contact Person */}
                       <td className="py-4 px-5">
-                        <div className="font-bold text-gray-900 text-sm">
-                          {v.businessName}
-                        </div>
-                        <div className="text-xs text-gray-600 font-medium mt-0.5">
-                          Owner: <span className="text-gray-800 font-semibold">{v.contactName || v.user?.name || 'Store Manager'}</span>
-                        </div>
-                        <div className="text-[10px] text-gray-400 mt-1">
-                          Joined: {v.createdAt ? new Date(v.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—'}
+                        <div className="flex items-start gap-3">
+                          {photoUrl ? (
+                            <button
+                              type="button"
+                              onClick={() => setPhotoPreview({ title: v.businessName, url: photoUrl })}
+                              className="shrink-0 rounded-xl overflow-hidden border border-gray-200 hover:border-blue-400 transition-colors cursor-pointer shadow-2xs"
+                              title="Click to view full vendor photo"
+                            >
+                              <img src={photoUrl} alt={v.businessName} className="w-11 h-11 object-cover bg-white" />
+                            </button>
+                          ) : (
+                            <div className="w-11 h-11 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 flex items-center justify-center shrink-0 font-bold text-sm">
+                              {(v.businessName || 'V').charAt(0).toUpperCase()}
+                            </div>
+                          )}
+                          <div className="min-w-0">
+                            <div className="font-bold text-gray-900 text-sm">
+                              {v.businessName}
+                            </div>
+                            <div className="text-xs text-gray-600 font-medium mt-0.5">
+                              Owner: <span className="text-gray-800 font-semibold">{v.contactName || v.user?.name || 'Store Manager'}</span>
+                            </div>
+                            <div className="text-[10px] text-gray-400 mt-1">
+                              Joined: {v.createdAt ? new Date(v.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—'}
+                            </div>
+                          </div>
                         </div>
                       </td>
 
@@ -503,7 +521,7 @@ export const VendorsPage: React.FC<Props> = ({ onManage, initialFilter }) => {
                           {/* Manage Panel Button */}
                           {onManage && (
                             <button
-                              onClick={() => onManage({ id: v.id || v._id, name: v.businessName })}
+                              onClick={() => onManage({ id: v.id || v._id, name: v.businessName, logo: photoUrl })}
                               className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#0F2C59] text-white text-xs font-semibold hover:bg-[#0F2C59]/90 transition-colors shadow-xs cursor-pointer whitespace-nowrap"
                               title={`Manage ${v.businessName}'s store panel`}
                             >
@@ -558,10 +576,18 @@ export const VendorsPage: React.FC<Props> = ({ onManage, initialFilter }) => {
         <div className="fixed inset-0 bg-black/50 backdrop-blur-xs flex items-center justify-center z-50 p-4">
           <div className="bg-white rounded-2xl p-6 w-full max-w-lg shadow-2xl space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-gray-100">
-              <div className="flex items-center gap-2">
-                <ShieldCheck className="w-5 h-5 text-emerald-600" />
+              <div className="flex items-center gap-2.5">
+                {(inspectDocsVendor.logo || inspectDocsVendor.user?.avatar) ? (
+                  <img
+                    src={inspectDocsVendor.logo || inspectDocsVendor.user?.avatar}
+                    alt={inspectDocsVendor.businessName}
+                    className="w-9 h-9 rounded-xl object-cover border border-gray-200 shrink-0"
+                  />
+                ) : (
+                  <ShieldCheck className="w-5 h-5 text-emerald-600" />
+                )}
                 <div>
-                  <h3 className="font-bold text-gray-900 text-sm">KYC & Verification Documents</h3>
+                  <h3 className="font-bold text-gray-900 text-sm">KYC &amp; Verification Documents</h3>
                   <p className="text-xs text-gray-500">{inspectDocsVendor.businessName} ({inspectDocsVendor.contactName})</p>
                 </div>
               </div>
@@ -615,6 +641,32 @@ export const VendorsPage: React.FC<Props> = ({ onManage, initialFilter }) => {
               >
                 Close
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ─── Vendor Profile Photo Lightbox ──────────────────────── */}
+      {photoPreview && (
+        <div
+          className="fixed inset-0 bg-black/75 backdrop-blur-xs flex items-center justify-center z-50 p-4"
+          onClick={() => setPhotoPreview(null)}
+        >
+          <div
+            className="bg-white rounded-2xl p-4 w-full max-w-md shadow-2xl space-y-3"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-gray-100 pb-2.5">
+              <h3 className="font-bold text-sm text-gray-900 truncate">{photoPreview.title} — Profile Photo</h3>
+              <button
+                onClick={() => setPhotoPreview(null)}
+                className="p-1 rounded-lg text-gray-400 hover:text-gray-600 hover:bg-gray-100"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="bg-gray-50 rounded-xl overflow-hidden flex items-center justify-center p-2 max-h-[65vh]">
+              <img src={photoPreview.url} alt={photoPreview.title} className="max-h-[60vh] max-w-full object-contain rounded-lg" />
             </div>
           </div>
         </div>

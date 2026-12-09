@@ -42,7 +42,7 @@ router.get('/', restrictView, async (req, res) => {
       prisma.vendor.findMany({
         where,
         include: {
-          user: { select: { name: true, email: true, phone: true } },
+          user: { select: { name: true, email: true, phone: true, avatar: true } },
           documents: true,
           products: {
             select: { fulfillmentType: true },
@@ -92,7 +92,7 @@ router.get('/:id', restrictView, async (req, res) => {
     const vendor = await prisma.vendor.findUnique({
       where: { id: req.params.id },
       include: {
-        user: { select: { name: true, email: true, phone: true } },
+        user: { select: { name: true, email: true, phone: true, avatar: true } },
         documents: true,
       },
     });

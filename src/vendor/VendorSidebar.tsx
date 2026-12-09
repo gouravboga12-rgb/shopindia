@@ -34,9 +34,17 @@ export const VendorSidebar: React.FC<SidebarProps> = ({
       <div>
         <div className="p-5 sm:p-6 border-b border-gray-100 flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-emerald-500 text-white flex items-center justify-center font-bold shadow-xs">
-              <Store className="w-5 h-5" />
-            </div>
+            {vendor?.logo ? (
+              <img
+                src={vendor.logo}
+                alt={vendor.businessName || 'Vendor'}
+                className="w-9 h-9 rounded-xl object-cover border border-emerald-200 shadow-xs shrink-0 bg-white"
+              />
+            ) : (
+              <div className="w-9 h-9 rounded-xl bg-emerald-500 text-white flex items-center justify-center font-bold shadow-xs shrink-0">
+                <Store className="w-5 h-5" />
+              </div>
+            )}
             <div>
               <h2 className="font-bold text-base font-heading truncate max-w-[140px]">{vendor?.businessName || 'Vendor Hub'}</h2>
               <div className="flex items-center gap-1.5 mt-0.5">
