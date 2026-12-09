@@ -22,9 +22,13 @@ import {
 
 interface RiderLoginProps {
   initialRegister?: boolean;
+  initialPartnerType?: PartnerType;
 }
 
-export const RiderLogin: React.FC<RiderLoginProps> = ({ initialRegister = false }) => {
+export const RiderLogin: React.FC<RiderLoginProps> = ({
+  initialRegister = false,
+  initialPartnerType = 'delivery',
+}) => {
   const { login } = useAuth();
   const [isRegister, setIsRegister] = useState(initialRegister);
   const [showPassword, setShowPassword] = useState(false);
@@ -41,7 +45,7 @@ export const RiderLogin: React.FC<RiderLoginProps> = ({ initialRegister = false 
     password: '',
     name: '',
     phone: '',
-    partnerType: 'delivery' as PartnerType,
+    partnerType: initialPartnerType,
     skills: [] as string[],
     experienceYears: 1,
     vehicleType: 'bike',

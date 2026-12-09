@@ -76,7 +76,7 @@ export const CareersPage: React.FC = () => {
 
             <div className="pt-8">
               <a
-                href="/rider"
+                href="/rider/register?type=delivery"
                 className="w-full inline-flex items-center justify-center gap-2 px-6 py-4 rounded-2xl bg-amber-500 hover:bg-amber-600 text-white font-bold text-sm shadow-md transition-all active:scale-95"
               >
                 <span>Register as Delivery Rider</span>
@@ -113,7 +113,7 @@ export const CareersPage: React.FC = () => {
                   <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
                   <div>
                     <h4 className="text-xs font-bold text-slate-900">Zero Marketing Costs</h4>
-                    <p className="text-xs text-slate-500">Shop India connects you directly with verified neighborhood customers.</p>
+                    <p className="text-xs text-slate-500">ShopIndia connects you directly with verified neighborhood customers.</p>
                   </div>
                 </div>
                 <div className="flex items-start gap-3">
@@ -138,7 +138,7 @@ export const CareersPage: React.FC = () => {
 
             <div className="pt-8">
               <a
-                href="/rider"
+                href="/rider/register?type=service"
                 className="w-full inline-flex items-center justify-center gap-2 px-6 py-4 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-sm shadow-md transition-all active:scale-95"
               >
                 <span>Join as Service Professional</span>

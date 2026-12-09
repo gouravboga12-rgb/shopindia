@@ -26,7 +26,7 @@ const ABOUT_FAQS = [
     q: 'How can a local shop join ShopIndia?',
     a: 'Local sellers can express interest through ShopIndia’s official channels when seller onboarding is available in their area. Onboarding is subject to eligibility, verification and local availability.',
     ctaLabel: 'Register as a Seller →',
-    ctaHref: '/vendor',
+    ctaHref: '/vendor/register',
   },
 ];
 

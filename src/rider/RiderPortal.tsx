@@ -19,7 +19,15 @@ const RiderContent: React.FC = () => {
   if (!isAuthenticated) {
     const registerRequested =
       window.location.pathname.includes('/register') || window.location.hash.includes('/register');
-    return <RiderLogin initialRegister={registerRequested} />;
+    const params = new URLSearchParams(window.location.search);
+    const rawType = params.get('type');
+    const initialPartnerType = rawType === 'service' || rawType === 'both' ? rawType : 'delivery';
+    return (
+      <RiderLogin
+        initialRegister={registerRequested || params.get('mode') === 'register'}
+        initialPartnerType={initialPartnerType}
+      />
+    );
   }
 
   const handleNavigate = (targetTab: string, subTab?: 'trips' | 'cod_history' | 'scheduled_services') => {
