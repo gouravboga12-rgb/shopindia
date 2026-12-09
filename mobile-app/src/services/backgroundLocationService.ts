@@ -12,6 +12,45 @@ export interface ActiveTrackingJob {
   stage?: string;
 }
 
+export function computeBearingDegrees(
+  lat1: number,
+  lon1: number,
+  lat2: number,
+  lon2: number
+): number {
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const toDeg = (rad: number) => (rad * 180) / Math.PI;
+  const phi1 = toRad(lat1);
+  const phi2 = toRad(lat2);
+  const dLambda = toRad(lon2 - lon1);
+  const y = Math.sin(dLambda) * Math.cos(phi2);
+  const x =
+    Math.cos(phi1) * Math.sin(phi2) -
+    Math.sin(phi1) * Math.cos(phi2) * Math.cos(dLambda);
+  const theta = Math.atan2(y, x);
+  return Math.round((toDeg(theta) + 360) % 360);
+}
+
+export function approxDistanceMeters(
+  lat1: number,
+  lon1: number,
+  lat2: number,
+  lon2: number
+): number {
+  const R = 6371000;
+  const dLat = ((lat2 - lat1) * Math.PI) / 180;
+  const dLon = ((lon2 - lon1) * Math.PI) / 180;
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos((lat1 * Math.PI) / 180) *
+      Math.cos((lat2 * Math.PI) / 180) *
+      Math.sin(dLon / 2) *
+      Math.sin(dLon / 2);
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+let lastBgCoords: { lat: number; lon: number; heading: number } | null = null;
+
 // Register background task at module top-level so Android can wake it reliably
 TaskManager.defineTask(BACKGROUND_LOCATION_TASK, async ({ data, error }) => {
   if (error || !data) return;
@@ -32,10 +71,16 @@ TaskManager.defineTask(BACKGROUND_LOCATION_TASK, async ({ data, error }) => {
 
     const lat = latest.coords.latitude;
     const lon = latest.coords.longitude;
-    const heading =
-      typeof latest.coords.heading === 'number' && latest.coords.heading >= 0
-        ? latest.coords.heading
-        : 0;
+    const rawHd = latest.coords.heading;
+    let heading = lastBgCoords?.heading ?? 0;
+
+    if (typeof rawHd === 'number' && !isNaN(rawHd) && rawHd >= 0) {
+      heading = Math.round(rawHd);
+    } else if (lastBgCoords && approxDistanceMeters(lastBgCoords.lat, lastBgCoords.lon, lat, lon) > 3) {
+      heading = computeBearingDegrees(lastBgCoords.lat, lastBgCoords.lon, lat, lon);
+    }
+    lastBgCoords = { lat, lon, heading };
+
     const speedKmh =
       typeof latest.coords.speed === 'number' && latest.coords.speed > 0
         ? Math.round(latest.coords.speed * 3.6)
@@ -70,19 +115,24 @@ export async function requestRiderLocationPermissions(): Promise<{
   servicesEnabled: boolean;
 }> {
   try {
+    // 1. Request foreground permission first so Android permits location provider dialogs
+    const fg = await Location.requestForegroundPermissionsAsync();
+    if (!fg.granted) {
+      return { foregroundGranted: false, backgroundGranted: false, servicesEnabled: false };
+    }
+
+    // 2. Check GPS hardware switch and trigger Android "Turn on device location?" dialog if off
     let servicesEnabled = await Location.hasServicesEnabledAsync().catch(() => true);
     if (!servicesEnabled) {
       await Location.enableNetworkProviderAsync().catch(() => {});
       servicesEnabled = await Location.hasServicesEnabledAsync().catch(() => true);
     }
 
-    const fg = await Location.requestForegroundPermissionsAsync();
-    if (!fg.granted) {
-      return { foregroundGranted: false, backgroundGranted: false, servicesEnabled };
-    }
-    const bg = await Location.requestBackgroundPermissionsAsync().catch(() => ({
+    // 3. Read current background permission state without silent auto-prompting
+    const bg = await Location.getBackgroundPermissionsAsync().catch(() => ({
       granted: false,
     }));
+
     return {
       foregroundGranted: true,
       backgroundGranted: Boolean(bg?.granted),
@@ -90,6 +140,15 @@ export async function requestRiderLocationPermissions(): Promise<{
     };
   } catch {
     return { foregroundGranted: false, backgroundGranted: false, servicesEnabled: false };
+  }
+}
+
+export async function requestBackgroundLocationPermissionOnly(): Promise<boolean> {
+  try {
+    const bg = await Location.requestBackgroundPermissionsAsync();
+    return Boolean(bg?.granted);
+  } catch {
+    return false;
   }
 }
 
@@ -133,6 +192,7 @@ export async function startBackgroundLocationTracking(
 
 export async function stopBackgroundLocationTracking(): Promise<void> {
   try {
+    lastBgCoords = null;
     await AsyncStorage.removeItem(ACTIVE_TRACKING_ORDERS_KEY);
     const started = await Location.hasStartedLocationUpdatesAsync(
       BACKGROUND_LOCATION_TASK

@@ -6,51 +6,196 @@ import {
   TouchableOpacity,
   ScrollView,
   Alert,
+  ActivityIndicator,
   StyleSheet,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as ImagePicker from 'expo-image-picker';
-import { Bell, Upload, LogOut, CheckCircle2, Clock } from 'lucide-react-native';
+import {
+  User,
+  Bike,
+  ShieldCheck,
+  CreditCard,
+  Wrench,
+  Upload,
+  LogOut,
+  CheckCircle2,
+  Clock,
+  Navigation,
+  MapPin,
+  Phone,
+  Mail,
+  Save,
+  Check,
+} from 'lucide-react-native';
 import { API_BASE, api, getStoredToken } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
 import { useRider } from '../../context/RiderContext';
 import { useNotifications } from '../../context/NotificationContext';
 import { COLORS } from '../../constants/theme';
 
+type ProfileTab = 'identity' | 'vehicle' | 'kyc' | 'bank' | 'skills';
+
 const RADIUS_CHOICES = [5, 10, 15, 25, 40];
+const VEHICLE_TYPES = ['bike', 'scooter', 'cycle', 'van'] as const;
+const PARTNER_TYPES = [
+  { id: 'delivery', label: 'Delivery Partner', sub: 'Quick & Local Orders' },
+  { id: 'service', label: 'Service Technician', sub: 'Home & Auto Repairs' },
+  { id: 'both', label: 'All-Rounder', sub: 'Delivery + Services' },
+] as const;
+
+const FALLBACK_SKILLS = [
+  { id: 'electrician', name: 'Electrician & Wiring' },
+  { id: 'plumbing', name: 'Plumber & Sanitary' },
+  { id: 'ac_service', name: 'AC Repair & Servicing' },
+  { id: 'cleaning', name: 'Deep Cleaning & Pest' },
+  { id: 'appliance_repair', name: 'Appliance Repair' },
+  { id: 'carpentry', name: 'Carpentry & Locks' },
+  { id: 'vehicle_care', name: 'Vehicle Periodic Care' },
+  { id: 'vehicle_breakdown', name: 'Roadside Towing (24x7)' },
+];
 
 export const RiderProfileScreen: React.FC = () => {
   const { user, logout } = useAuth();
-  const { profile, refreshData, locationGranted, requestLocationPrompt } = useRider();
-  const { expoPushToken, sendTestPush, showInAppBanner } = useNotifications();
+  const { profile, currentCoords, refreshData, syncGpsLocation, locationGranted, requestLocationPrompt } =
+    useRider();
+  const { showInAppBanner } = useNotifications();
 
+  const [activeTab, setActiveTab] = useState<ProfileTab>('identity');
+
+  // 1. Identity & Contact
   const [name, setName] = useState(user?.name || '');
   const [phone, setPhone] = useState(user?.phone || '');
+  const [address, setAddress] = useState('');
+  const [gpsDetecting, setGpsDetecting] = useState(false);
+
+  // 2. Vehicle Details
+  const [vehicleType, setVehicleType] = useState<string>('scooter');
   const [vehicleNumber, setVehicleNumber] = useState('');
+  const [rcUrl, setRcUrl] = useState('');
+
+  // 3. KYC Documents
+  const [licenseNumber, setLicenseNumber] = useState('');
+  const [licenseUrl, setLicenseUrl] = useState('');
+  const [aadhaarNumber, setAadhaarNumber] = useState('');
+  const [aadhaarUrl, setAadhaarUrl] = useState('');
+  const [panNumber, setPanNumber] = useState('');
+  const [panUrl, setPanUrl] = useState('');
+
+  // 4. Bank & UPI
   const [upiId, setUpiId] = useState('');
+  const [accountHolder, setAccountHolder] = useState('');
+  const [accountNumber, setAccountNumber] = useState('');
+  const [ifsc, setIfsc] = useState('');
+  const [bankName, setBankName] = useState('');
+
+  // 5. Skills & Radius
+  const [partnerType, setPartnerType] = useState<'delivery' | 'service' | 'both'>('delivery');
   const [radius, setRadius] = useState(25);
+  const [experienceYears, setExperienceYears] = useState('1');
+  const [skills, setSkills] = useState<string[]>([]);
+  const [dynamicSkills, setDynamicSkills] = useState<Array<{ id: string; name: string }>>([]);
+
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState<string | null>(null);
 
   useEffect(() => {
+    api
+      .get<any>('/api/categories?vertical=services')
+      .then((res) => {
+        const list = Array.isArray(res) ? res : res?.categories || [];
+        if (list.length > 0) {
+          setDynamicSkills(list.map((c: any) => ({ id: c.id, name: c.name })));
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (user) {
+      if (user.name) setName(user.name);
+      if (user.phone) setPhone(user.phone);
+    }
     if (!profile) return;
-    setVehicleNumber(profile.vehicleNumber || '');
-    setUpiId(profile.upiId || '');
-    setRadius(profile.serviceRadiusKm || 25);
-  }, [profile]);
+    if (profile.address) setAddress(profile.address);
+    if (profile.vehicleType) setVehicleType(profile.vehicleType);
+    if (profile.vehicleNumber) setVehicleNumber(profile.vehicleNumber);
+    if (profile.rcUrl) setRcUrl(profile.rcUrl);
+
+    if (profile.licenseNumber) setLicenseNumber(profile.licenseNumber);
+    if (profile.licenseUrl) setLicenseUrl(profile.licenseUrl);
+    if (profile.aadhaarNumber) setAadhaarNumber(profile.aadhaarNumber);
+    if (profile.aadhaarUrl) setAadhaarUrl(profile.aadhaarUrl);
+    if (profile.panNumber) setPanNumber(profile.panNumber);
+    if (profile.panUrl) setPanUrl(profile.panUrl);
+
+    if (profile.upiId) setUpiId(profile.upiId);
+    if (profile.accountHolder) setAccountHolder(profile.accountHolder);
+    if (profile.accountNumber) setAccountNumber(profile.accountNumber);
+    if (profile.ifsc) setIfsc(profile.ifsc);
+    if (profile.bankName) setBankName(profile.bankName);
+
+    if (profile.partnerType) setPartnerType(profile.partnerType);
+    if (profile.serviceRadiusKm) setRadius(profile.serviceRadiusKm);
+    if (profile.experienceYears) setExperienceYears(String(profile.experienceYears));
+    if (Array.isArray(profile.skills)) setSkills(profile.skills);
+  }, [profile, user]);
+
+  const handleAutoDetectAddress = async () => {
+    setGpsDetecting(true);
+    try {
+      const gpsRes = await syncGpsLocation();
+      if (!gpsRes.success) {
+        Alert.alert('GPS Required', gpsRes.error || 'Enable phone GPS to detect base address.');
+        return;
+      }
+      const lat = gpsRes.lat ?? currentCoords?.lat;
+      const lng = gpsRes.lng ?? currentCoords?.lng;
+      if (lat && lng) {
+        const rev = await api
+          .get<any>(`/api/tracking/reverse-geocode?lat=${lat}&lng=${lng}`)
+          .catch(() => null);
+        if (rev?.formattedAddress) {
+          setAddress(rev.formattedAddress);
+        }
+      }
+      showInAppBanner({ title: 'GPS Synchronized', body: 'Base station location updated.' });
+    } finally {
+      setGpsDetecting(false);
+    }
+  };
 
   const handleSave = async () => {
     setSaving(true);
     try {
-      await api.put('/api/rider/profile', {
+      await api.patch('/api/rider/profile', {
         name: name.trim(),
         phone: phone.trim(),
-        vehicleNumber: vehicleNumber.trim(),
+        address: address.trim(),
+        vehicleType,
+        vehicleNumber: vehicleNumber.trim().toUpperCase(),
+        rcUrl,
+        licenseNumber: licenseNumber.trim().toUpperCase(),
+        licenseUrl,
+        aadhaarNumber: aadhaarNumber.trim(),
+        aadhaarUrl,
+        panNumber: panNumber.trim().toUpperCase(),
+        panUrl,
         upiId: upiId.trim(),
+        accountHolder: accountHolder.trim(),
+        accountNumber: accountNumber.trim(),
+        ifsc: ifsc.trim().toUpperCase(),
+        bankName: bankName.trim(),
+        partnerType,
         serviceRadiusKm: radius,
+        experienceYears: parseInt(experienceYears, 10) || 1,
+        skills,
       });
       await refreshData();
-      showInAppBanner({ title: 'Profile Saved', body: 'Rider preferences updated.' });
+      showInAppBanner({
+        title: 'Profile & KYC Saved',
+        body: 'All partner details updated cleanly.',
+      });
     } catch (err: any) {
       Alert.alert('Save Error', err?.message || 'Unable to update rider profile.');
     } finally {
@@ -58,10 +203,16 @@ export const RiderProfileScreen: React.FC = () => {
     }
   };
 
-  const handleUploadDoc = async (docType: 'aadhaar' | 'rc' | 'dl' | 'pan') => {
+  const handleUploadDoc = async (docType: 'aadhaar' | 'rc' | 'license' | 'pan') => {
     const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (!perm.granted) return;
-    const pick = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.8 });
+    if (!perm.granted) {
+      Alert.alert('Permission Needed', 'Allow photo library access to upload KYC documents.');
+      return;
+    }
+    const pick = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['images'],
+      quality: 0.8,
+    });
     if (pick.canceled || !pick.assets?.[0]) return;
 
     setUploading(docType);
@@ -81,9 +232,19 @@ export const RiderProfileScreen: React.FC = () => {
         headers: token ? { Authorization: `Bearer ${token}` } : undefined,
         body: form,
       });
-      if (!res.ok) throw new Error('Upload failed');
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json?.url) throw new Error(json?.error || 'Upload failed');
+
+      if (docType === 'rc') setRcUrl(json.url);
+      if (docType === 'license') setLicenseUrl(json.url);
+      if (docType === 'aadhaar') setAadhaarUrl(json.url);
+      if (docType === 'pan') setPanUrl(json.url);
+
       await refreshData();
-      showInAppBanner({ title: `${docType.toUpperCase()} Uploaded`, body: 'Saved to KYC profile.' });
+      showInAppBanner({
+        title: `${docType.toUpperCase()} Uploaded`,
+        body: 'Document saved to your KYC profile.',
+      });
     } catch (err: any) {
       Alert.alert('Upload Failed', err?.message || 'Could not upload document.');
     } finally {
@@ -91,96 +252,420 @@ export const RiderProfileScreen: React.FC = () => {
     }
   };
 
+  const toggleSkill = (id: string) => {
+    setSkills((prev) => (prev.includes(id) ? prev.filter((s) => s !== id) : [...prev, id]));
+  };
+
+  const TABS: Array<{ id: ProfileTab; label: string; icon: React.ComponentType<any> }> = [
+    { id: 'identity', label: 'Identity & Contact', icon: User },
+    { id: 'vehicle', label: 'Vehicle Details', icon: Bike },
+    { id: 'kyc', label: 'KYC Documents', icon: ShieldCheck },
+    { id: 'bank', label: 'Bank & UPI', icon: CreditCard },
+    { id: 'skills', label: 'Skills & Radius', icon: Wrench },
+  ];
+
+  const skillOptions = dynamicSkills.length > 0 ? dynamicSkills : FALLBACK_SKILLS;
+
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
       <View style={styles.header}>
         <Text style={styles.headerTitle}>Partner Profile & KYC</Text>
         <TouchableOpacity onPress={logout} style={styles.logoutBtn}>
-          <LogOut size={15} color={COLORS.danger} />
+          <LogOut size={14} color={COLORS.danger} />
           <Text style={styles.logoutText}>Switch</Text>
         </TouchableOpacity>
       </View>
 
       <ScrollView contentContainerStyle={styles.body}>
-        <View style={styles.card}>
-          <View style={styles.rowGap}>
-            {profile?.isApproved !== false ? (
-              <CheckCircle2 size={18} color={COLORS.success} />
-            ) : (
-              <Clock size={18} color={COLORS.warning} />
-            )}
-            <Text style={styles.cardTitle}>
-              {profile?.isApproved !== false ? 'KYC Approved & Active' : 'KYC Verification Pending'}
+        {/* Header Profile Summary Card Matching Website RiderProfile.tsx */}
+        <View style={styles.summaryCard}>
+          <View style={styles.avatarCircle}>
+            <Text style={styles.avatarInitial}>
+              {name ? name.charAt(0).toUpperCase() : 'R'}
             </Text>
           </View>
-          <Text style={styles.metaText}>{user?.email}</Text>
-          <Text style={styles.metaText}>
-            GPS Location: {locationGranted ? 'Granted ✓' : 'Not Granted (Tap below)'}
-          </Text>
-          {!locationGranted && (
-            <TouchableOpacity onPress={requestLocationPrompt} style={styles.gpsBtn}>
-              <Text style={styles.gpsBtnText}>Enable GPS Location Now</Text>
-            </TouchableOpacity>
-          )}
-        </View>
-
-        <View style={styles.card}>
-          <Text style={styles.cardTitle}>Details & Vehicle</Text>
-          <TextInput value={name} onChangeText={setName} placeholder="Full Name" style={styles.input} />
-          <TextInput value={phone} onChangeText={setPhone} placeholder="Phone" keyboardType="phone-pad" style={styles.input} />
-          <TextInput value={vehicleNumber} onChangeText={setVehicleNumber} placeholder="Vehicle Number" autoCapitalize="characters" style={styles.input} />
-          <TextInput value={upiId} onChangeText={setUpiId} placeholder="Payout UPI ID" autoCapitalize="none" style={styles.input} />
-
-          <Text style={styles.lbl}>Service Radius (km)</Text>
-          <View style={styles.radiusRow}>
-            {RADIUS_CHOICES.map((r) => (
-              <TouchableOpacity
-                key={r}
-                onPress={() => setRadius(r)}
-                style={[styles.radPill, radius === r && styles.radPillActive]}
-              >
-                <Text style={[styles.radText, radius === r && { color: COLORS.white }]}>{r} km</Text>
-              </TouchableOpacity>
-            ))}
+          <View style={{ flex: 1 }}>
+            <Text style={styles.summaryName} numberOfLines={1}>
+              {name || 'Partner Profile'}
+            </Text>
+            <View style={styles.badgeRow}>
+              {profile?.isApproved !== false ? (
+                <View style={styles.badgeOk}>
+                  <CheckCircle2 size={11} color={COLORS.success} />
+                  <Text style={styles.badgeOkText}>KYC Verified</Text>
+                </View>
+              ) : (
+                <View style={styles.badgeWarn}>
+                  <Clock size={11} color={COLORS.warning} />
+                  <Text style={styles.badgeWarnText}>KYC Under Review</Text>
+                </View>
+              )}
+              <View style={styles.badgeVehicle}>
+                <Text style={styles.badgeVehicleText}>
+                  {vehicleType.toUpperCase()} • {vehicleNumber || 'PLATE PENDING'}
+                </Text>
+              </View>
+            </View>
+            <View style={styles.metaLine}>
+              <Mail size={11} color={COLORS.slate} />
+              <Text style={styles.metaTxt} numberOfLines={1}>
+                {user?.email}
+              </Text>
+            </View>
+            {phone ? (
+              <View style={styles.metaLine}>
+                <Phone size={11} color={COLORS.slate} />
+                <Text style={styles.metaTxt}>{phone}</Text>
+              </View>
+            ) : null}
+            <View style={styles.metaLine}>
+              <MapPin size={11} color={COLORS.slate} />
+              <Text style={styles.metaTxt} numberOfLines={1}>
+                {address || 'No base address configured'}
+              </Text>
+            </View>
           </View>
-
-          <TouchableOpacity disabled={saving} onPress={handleSave} style={styles.saveBtn}>
-            <Text style={styles.saveBtnText}>{saving ? 'Saving...' : 'Save Profile'}</Text>
-          </TouchableOpacity>
         </View>
 
-        <View style={styles.card}>
-          <Text style={styles.cardTitle}>KYC Documents</Text>
-          {(['aadhaar', 'rc', 'dl', 'pan'] as const).map((doc) => (
+        {!locationGranted && (
+          <TouchableOpacity onPress={() => requestLocationPrompt(false)} style={styles.gpsAlert}>
+            <Navigation size={15} color="#B45309" />
+            <Text style={styles.gpsAlertTxt}>
+              Phone GPS is off or denied — tap here to enable live location sharing.
+            </Text>
+          </TouchableOpacity>
+        )}
+
+        {/* 5 Website Profile Section Tabs */}
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.tabRow}
+        >
+          {TABS.map((t) => {
+            const Icon = t.icon;
+            const active = activeTab === t.id;
+            return (
+              <TouchableOpacity
+                key={t.id}
+                onPress={() => setActiveTab(t.id)}
+                style={[styles.tabPill, active && styles.tabPillActive]}
+              >
+                <Icon size={14} color={active ? COLORS.white : COLORS.slate} />
+                <Text style={[styles.tabTxt, active && { color: COLORS.white }]}>{t.label}</Text>
+              </TouchableOpacity>
+            );
+          })}
+        </ScrollView>
+
+        {/* TAB 1: IDENTITY & CONTACT */}
+        {activeTab === 'identity' && (
+          <View style={styles.card}>
+            <Text style={styles.cardTitle}>Rider Personal Identity & Contact</Text>
+            <Text style={styles.fieldLbl}>Full Name (As per Aadhaar/DL)</Text>
+            <TextInput value={name} onChangeText={setName} placeholder="Full Name" style={styles.input} />
+
+            <Text style={styles.fieldLbl}>Contact Phone Number</Text>
+            <TextInput
+              value={phone}
+              onChangeText={setPhone}
+              placeholder="10-digit mobile"
+              keyboardType="phone-pad"
+              style={styles.input}
+            />
+
+            <Text style={styles.fieldLbl}>Registered Email</Text>
+            <TextInput
+              value={user?.email || ''}
+              editable={false}
+              style={[styles.input, { color: COLORS.slate, backgroundColor: '#F1F5F9' }]}
+            />
+
+            <View style={styles.addrHeadRow}>
+              <Text style={styles.fieldLbl}>Operational Base Address</Text>
+              <TouchableOpacity
+                disabled={gpsDetecting}
+                onPress={handleAutoDetectAddress}
+                style={styles.detectBtn}
+              >
+                {gpsDetecting ? (
+                  <ActivityIndicator size="small" color={COLORS.quickOrange} />
+                ) : (
+                  <>
+                    <Navigation size={12} color={COLORS.quickOrange} />
+                    <Text style={styles.detectBtnTxt}>Detect GPS</Text>
+                  </>
+                )}
+              </TouchableOpacity>
+            </View>
+            <TextInput
+              value={address}
+              onChangeText={setAddress}
+              placeholder="Street, Area, City"
+              multiline
+              style={[styles.input, { minHeight: 62, textAlignVertical: 'top' }]}
+            />
+          </View>
+        )}
+
+        {/* TAB 2: VEHICLE DETAILS */}
+        {activeTab === 'vehicle' && (
+          <View style={styles.card}>
+            <Text style={styles.cardTitle}>Vehicle Registration Details</Text>
+            <Text style={styles.fieldLbl}>Vehicle Type</Text>
+            <View style={styles.chipRow}>
+              {VEHICLE_TYPES.map((vt) => (
+                <TouchableOpacity
+                  key={vt}
+                  onPress={() => setVehicleType(vt)}
+                  style={[styles.chip, vehicleType === vt && styles.chipActive]}
+                >
+                  <Text style={[styles.chipTxt, vehicleType === vt && { color: COLORS.white }]}>
+                    {vt.toUpperCase()}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+
+            <Text style={styles.fieldLbl}>Registration Plate Number</Text>
+            <TextInput
+              value={vehicleNumber}
+              onChangeText={setVehicleNumber}
+              placeholder="e.g. TS09AB1234"
+              autoCapitalize="characters"
+              style={styles.input}
+            />
+
+            <Text style={styles.fieldLbl}>Vehicle RC Document</Text>
             <TouchableOpacity
-              key={doc}
-              onPress={() => handleUploadDoc(doc)}
+              onPress={() => handleUploadDoc('rc')}
               disabled={uploading !== null}
               style={styles.docRow}
             >
               <Upload size={15} color={COLORS.quickOrange} />
               <Text style={styles.docText}>
-                {uploading === doc ? 'Uploading...' : `Upload / Update ${doc.toUpperCase()}`}
+                {uploading === 'rc'
+                  ? 'Uploading RC...'
+                  : rcUrl
+                  ? 'Update Vehicle RC (Uploaded ✓)'
+                  : 'Upload Vehicle RC Photo'}
               </Text>
             </TouchableOpacity>
-          ))}
-        </View>
-
-        <View style={styles.card}>
-          <View style={styles.rowGap}>
-            <Bell size={16} color={COLORS.quickOrange} />
-            <Text style={styles.cardTitle}>External Push Notifications</Text>
           </View>
-          <Text style={styles.metaText}>
-            Push Token: {expoPushToken ? 'Registered ✓' : 'Emulator / Pending'}
-          </Text>
-          <TouchableOpacity
-            onPress={() => sendTestPush().catch((e) => Alert.alert('Push Info', e?.message || 'Test on phone.'))}
-            style={[styles.saveBtn, { backgroundColor: COLORS.quickOrange }]}
-          >
-            <Text style={styles.saveBtnText}>Send Test Push</Text>
-          </TouchableOpacity>
-        </View>
+        )}
+
+        {/* TAB 3: KYC DOCUMENTS */}
+        {activeTab === 'kyc' && (
+          <View style={styles.card}>
+            <Text style={styles.cardTitle}>KYC Verification Documents</Text>
+
+            <Text style={styles.fieldLbl}>Driving License Number</Text>
+            <TextInput
+              value={licenseNumber}
+              onChangeText={setLicenseNumber}
+              placeholder="Driving License Number"
+              autoCapitalize="characters"
+              style={styles.input}
+            />
+            <TouchableOpacity
+              onPress={() => handleUploadDoc('license')}
+              disabled={uploading !== null}
+              style={styles.docRow}
+            >
+              <Upload size={15} color={COLORS.quickOrange} />
+              <Text style={styles.docText}>
+                {uploading === 'license'
+                  ? 'Uploading DL...'
+                  : licenseUrl
+                  ? 'Update Driving License (Uploaded ✓)'
+                  : 'Upload Driving License Photo'}
+              </Text>
+            </TouchableOpacity>
+
+            <Text style={styles.fieldLbl}>Aadhaar Number</Text>
+            <TextInput
+              value={aadhaarNumber}
+              onChangeText={setAadhaarNumber}
+              placeholder="12-digit Aadhaar"
+              keyboardType="number-pad"
+              maxLength={12}
+              style={styles.input}
+            />
+            <TouchableOpacity
+              onPress={() => handleUploadDoc('aadhaar')}
+              disabled={uploading !== null}
+              style={styles.docRow}
+            >
+              <Upload size={15} color={COLORS.quickOrange} />
+              <Text style={styles.docText}>
+                {uploading === 'aadhaar'
+                  ? 'Uploading Aadhaar...'
+                  : aadhaarUrl
+                  ? 'Update Aadhaar Card (Uploaded ✓)'
+                  : 'Upload Aadhaar Photo'}
+              </Text>
+            </TouchableOpacity>
+
+            <Text style={styles.fieldLbl}>PAN Number</Text>
+            <TextInput
+              value={panNumber}
+              onChangeText={setPanNumber}
+              placeholder="ABCDE1234F"
+              autoCapitalize="characters"
+              maxLength={10}
+              style={styles.input}
+            />
+            <TouchableOpacity
+              onPress={() => handleUploadDoc('pan')}
+              disabled={uploading !== null}
+              style={styles.docRow}
+            >
+              <Upload size={15} color={COLORS.quickOrange} />
+              <Text style={styles.docText}>
+                {uploading === 'pan'
+                  ? 'Uploading PAN...'
+                  : panUrl
+                  ? 'Update PAN Card (Uploaded ✓)'
+                  : 'Upload PAN Card Photo'}
+              </Text>
+            </TouchableOpacity>
+          </View>
+        )}
+
+        {/* TAB 4: BANK & UPI */}
+        {activeTab === 'bank' && (
+          <View style={styles.card}>
+            <Text style={styles.cardTitle}>Payout Bank Account & UPI</Text>
+
+            <Text style={styles.fieldLbl}>Verified UPI ID (Instant Settlements)</Text>
+            <TextInput
+              value={upiId}
+              onChangeText={setUpiId}
+              placeholder="name@okicici"
+              autoCapitalize="none"
+              style={styles.input}
+            />
+
+            <Text style={styles.fieldLbl}>Account Holder Name</Text>
+            <TextInput
+              value={accountHolder}
+              onChangeText={setAccountHolder}
+              placeholder="Name on Bank Account"
+              style={styles.input}
+            />
+
+            <Text style={styles.fieldLbl}>Bank Account Number</Text>
+            <TextInput
+              value={accountNumber}
+              onChangeText={setAccountNumber}
+              placeholder="Account Number"
+              keyboardType="number-pad"
+              style={styles.input}
+            />
+
+            <Text style={styles.fieldLbl}>IFSC Code</Text>
+            <TextInput
+              value={ifsc}
+              onChangeText={setIfsc}
+              placeholder="e.g. HDFC0001234"
+              autoCapitalize="characters"
+              style={styles.input}
+            />
+
+            <Text style={styles.fieldLbl}>Bank Name</Text>
+            <TextInput
+              value={bankName}
+              onChangeText={setBankName}
+              placeholder="Bank & Branch Name"
+              style={styles.input}
+            />
+          </View>
+        )}
+
+        {/* TAB 5: SKILLS & RADIUS */}
+        {activeTab === 'skills' && (
+          <View style={styles.card}>
+            <Text style={styles.cardTitle}>Partner Role, Radius & Skills</Text>
+
+            <Text style={styles.fieldLbl}>Partner Mode</Text>
+            <View style={{ gap: 8 }}>
+              {PARTNER_TYPES.map((pt) => {
+                const active = partnerType === pt.id;
+                return (
+                  <TouchableOpacity
+                    key={pt.id}
+                    onPress={() => setPartnerType(pt.id)}
+                    style={[styles.roleRow, active && styles.roleRowActive]}
+                  >
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.roleTitle}>{pt.label}</Text>
+                      <Text style={styles.roleSub}>{pt.sub}</Text>
+                    </View>
+                    {active && <Check size={16} color={COLORS.quickOrange} />}
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+
+            <Text style={styles.fieldLbl}>Service Radius (km)</Text>
+            <View style={styles.radiusRow}>
+              {RADIUS_CHOICES.map((r) => (
+                <TouchableOpacity
+                  key={r}
+                  onPress={() => setRadius(r)}
+                  style={[styles.radPill, radius === r && styles.radPillActive]}
+                >
+                  <Text style={[styles.radText, radius === r && { color: COLORS.white }]}>
+                    {r} km
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+
+            <Text style={styles.fieldLbl}>Experience (Years)</Text>
+            <TextInput
+              value={experienceYears}
+              onChangeText={setExperienceYears}
+              keyboardType="number-pad"
+              placeholder="1"
+              style={styles.input}
+            />
+
+            {(partnerType === 'service' || partnerType === 'both') && (
+              <>
+                <Text style={styles.fieldLbl}>Service Skills (Select applicable)</Text>
+                <View style={styles.skillWrap}>
+                  {skillOptions.map((sk) => {
+                    const checked = skills.includes(sk.id) || skills.includes(sk.name);
+                    return (
+                      <TouchableOpacity
+                        key={sk.id}
+                        onPress={() => toggleSkill(sk.id)}
+                        style={[styles.skillPill, checked && styles.skillPillActive]}
+                      >
+                        <Text style={[styles.skillTxt, checked && { color: COLORS.quickOrange }]}>
+                          {checked ? '✓ ' : ''}
+                          {sk.name}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              </>
+            )}
+          </View>
+        )}
+
+        <TouchableOpacity disabled={saving} onPress={handleSave} style={styles.saveBtn}>
+          {saving ? (
+            <ActivityIndicator color={COLORS.white} />
+          ) : (
+            <>
+              <Save size={16} color={COLORS.white} />
+              <Text style={styles.saveBtnText}>Save Profile & KYC</Text>
+            </>
+          )}
+        </TouchableOpacity>
       </ScrollView>
     </SafeAreaView>
   );
@@ -194,11 +679,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     backgroundColor: COLORS.white,
     paddingHorizontal: 16,
-    paddingVertical: 14,
+    paddingVertical: 12,
     borderBottomWidth: 1,
     borderBottomColor: COLORS.border,
   },
-  headerTitle: { fontSize: 18, fontWeight: '900', color: COLORS.graphite },
+  headerTitle: { fontSize: 17, fontWeight: '900', color: COLORS.graphite },
   logoutBtn: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -208,26 +693,96 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
     borderRadius: 10,
   },
-  logoutText: { fontSize: 12, fontWeight: '800', color: COLORS.danger },
+  logoutText: { fontSize: 11.5, fontWeight: '800', color: COLORS.danger },
   body: { padding: 14, gap: 12, paddingBottom: 30 },
+  summaryCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: COLORS.white,
+    borderRadius: 18,
+    padding: 14,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+  avatarCircle: {
+    width: 54,
+    height: 54,
+    borderRadius: 16,
+    backgroundColor: COLORS.quickOrange,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  avatarInitial: { color: COLORS.white, fontSize: 22, fontWeight: '900' },
+  summaryName: { fontSize: 16, fontWeight: '900', color: COLORS.graphite },
+  badgeRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 4, marginBottom: 4 },
+  badgeOk: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#ECFDF5',
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 99,
+  },
+  badgeOkText: { fontSize: 10, fontWeight: '800', color: COLORS.success },
+  badgeWarn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#FFFBEB',
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 99,
+  },
+  badgeWarnText: { fontSize: 10, fontWeight: '800', color: '#B45309' },
+  badgeVehicle: {
+    backgroundColor: '#FFF7ED',
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 99,
+  },
+  badgeVehicleText: { fontSize: 10, fontWeight: '800', color: COLORS.quickOrange },
+  metaLine: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 2 },
+  metaTxt: { fontSize: 11.5, color: COLORS.slate, flex: 1 },
+  gpsAlert: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: '#FFFBEB',
+    borderColor: '#FDE68A',
+    borderWidth: 1,
+    borderRadius: 12,
+    padding: 10,
+  },
+  gpsAlertTxt: { flex: 1, fontSize: 11.5, fontWeight: '700', color: '#92400E' },
+  tabRow: { gap: 8, paddingVertical: 2 },
+  tabPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: COLORS.white,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    paddingHorizontal: 13,
+    paddingVertical: 8,
+    borderRadius: 14,
+  },
+  tabPillActive: { backgroundColor: COLORS.quickOrange, borderColor: COLORS.quickOrange },
+  tabTxt: { fontSize: 12, fontWeight: '800', color: COLORS.slate },
   card: {
     backgroundColor: COLORS.white,
     borderRadius: 16,
     padding: 14,
     borderWidth: 1,
     borderColor: COLORS.border,
-    gap: 8,
+    gap: 6,
   },
-  rowGap: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  cardTitle: { fontSize: 14.5, fontWeight: '800', color: COLORS.graphite },
-  metaText: { fontSize: 12, color: COLORS.slate },
-  gpsBtn: {
-    backgroundColor: COLORS.quickOrange,
-    borderRadius: 10,
-    paddingVertical: 9,
-    alignItems: 'center',
-  },
-  gpsBtnText: { color: COLORS.white, fontWeight: '800', fontSize: 12.5 },
+  cardTitle: { fontSize: 14.5, fontWeight: '900', color: COLORS.graphite, marginBottom: 4 },
+  fieldLbl: { fontSize: 11.5, fontWeight: '800', color: COLORS.slate, marginTop: 6 },
+  addrHeadRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 6 },
+  detectBtn: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingVertical: 2 },
+  detectBtnTxt: { fontSize: 11.5, fontWeight: '800', color: COLORS.quickOrange },
   input: {
     borderWidth: 1,
     borderColor: COLORS.border,
@@ -235,27 +790,19 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     paddingHorizontal: 12,
     paddingVertical: 9,
-    fontSize: 13.5,
+    fontSize: 13,
+    color: COLORS.graphite,
   },
-  lbl: { fontSize: 12, fontWeight: '800', color: COLORS.graphite, marginTop: 4 },
-  radiusRow: { flexDirection: 'row', gap: 8 },
-  radPill: {
+  chipRow: { flexDirection: 'row', gap: 8, marginTop: 2 },
+  chip: {
     flex: 1,
-    paddingVertical: 7,
-    borderRadius: 8,
+    paddingVertical: 8,
+    borderRadius: 10,
     backgroundColor: '#F1F5F9',
     alignItems: 'center',
   },
-  radPillActive: { backgroundColor: COLORS.quickOrange },
-  radText: { fontSize: 11.5, fontWeight: '800', color: COLORS.graphite },
-  saveBtn: {
-    backgroundColor: COLORS.navy,
-    borderRadius: 12,
-    paddingVertical: 11,
-    alignItems: 'center',
-    marginTop: 4,
-  },
-  saveBtnText: { color: COLORS.white, fontSize: 13.5, fontWeight: '800' },
+  chipActive: { backgroundColor: COLORS.navy },
+  chipTxt: { fontSize: 11.5, fontWeight: '800', color: COLORS.graphite },
   docRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -266,6 +813,50 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     padding: 11,
     backgroundColor: '#F8FAFC',
+    marginTop: 4,
   },
-  docText: { fontSize: 12.5, fontWeight: '700', color: COLORS.graphite },
+  docText: { fontSize: 12, fontWeight: '700', color: COLORS.graphite },
+  roleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: 12,
+    padding: 10,
+    backgroundColor: '#F8FAFC',
+  },
+  roleRowActive: { borderColor: COLORS.quickOrange, backgroundColor: '#FFF7ED' },
+  roleTitle: { fontSize: 12.5, fontWeight: '800', color: COLORS.graphite },
+  roleSub: { fontSize: 11, color: COLORS.slate },
+  radiusRow: { flexDirection: 'row', gap: 8, marginTop: 2 },
+  radPill: {
+    flex: 1,
+    paddingVertical: 8,
+    borderRadius: 8,
+    backgroundColor: '#F1F5F9',
+    alignItems: 'center',
+  },
+  radPillActive: { backgroundColor: COLORS.quickOrange },
+  radText: { fontSize: 11.5, fontWeight: '800', color: COLORS.graphite },
+  skillWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 4 },
+  skillPill: {
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    backgroundColor: '#F8FAFC',
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    borderRadius: 10,
+  },
+  skillPillActive: { borderColor: COLORS.quickOrange, backgroundColor: '#FFF7ED' },
+  skillTxt: { fontSize: 11.5, fontWeight: '700', color: COLORS.graphite },
+  saveBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    backgroundColor: COLORS.quickOrange,
+    borderRadius: 14,
+    paddingVertical: 14,
+  },
+  saveBtnText: { color: COLORS.white, fontSize: 14, fontWeight: '900' },
 });

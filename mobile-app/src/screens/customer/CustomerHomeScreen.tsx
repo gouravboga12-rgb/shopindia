@@ -17,6 +17,8 @@ import {
   MapPin,
   Search,
   Bell,
+  Heart,
+  ChevronDown,
   ShoppingCart,
   Zap,
   Wrench,
@@ -42,8 +44,8 @@ const STORE_MODES: Array<{
   icon: React.ComponentType<any>;
 }> = [
   { id: 'shop', label: 'ShopIndia', sub: 'National', accent: COLORS.navy, icon: ShoppingBag },
-  { id: 'quick', label: 'Quick', sub: '10 mins', accent: COLORS.quickOrange, icon: Zap },
-  { id: 'services', label: 'Services', sub: 'Home & Auto', accent: COLORS.quickGreen, icon: Wrench },
+  { id: 'quick', label: 'Quick', sub: '10 Min', accent: COLORS.quickOrange, icon: Zap },
+  { id: 'services', label: 'Services', sub: 'Repairs', accent: '#0D9488', icon: Wrench },
 ];
 
 export const CustomerHomeScreen: React.FC = () => {
@@ -170,90 +172,118 @@ export const CustomerHomeScreen: React.FC = () => {
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
-      {/* Sticky Top Header */}
-      <View style={styles.topHeader}>
-        <View style={styles.brandRow}>
-          <View style={styles.logoChip}>
-            <Image
-              source={require('../../../assets/icon.png')}
-              style={styles.logoImg}
-              resizeMode="contain"
-            />
-          </View>
+      {/* Top Header Matching Website MobileApp.tsx (3-Card Deck + Location/Icons + Blue Search Pill) */}
+      <View style={styles.headerShell}>
+        {/* Row 1: 3-Card Multi-Vertical Switcher Deck */}
+        <View style={styles.modeDeck}>
+          {STORE_MODES.map((m) => {
+            const Icon = m.icon;
+            const active = activeVertical === m.id;
+            return (
+              <TouchableOpacity
+                key={m.id}
+                activeOpacity={0.85}
+                onPress={() => {
+                  setActiveVertical(m.id);
+                  setSelectedCategory('ALL');
+                  setSearchQuery('');
+                }}
+                style={[
+                  styles.modePill,
+                  active && {
+                    backgroundColor: m.accent,
+                    borderColor: m.accent,
+                    shadowColor: m.accent,
+                    shadowOpacity: 0.25,
+                    shadowRadius: 6,
+                    elevation: 3,
+                  },
+                ]}
+              >
+                <View style={[styles.modeIconWrap, active && { backgroundColor: COLORS.white }]}>
+                  <Icon size={12} color={active ? m.accent : m.accent} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.modeTitle, active && { color: COLORS.white }]} numberOfLines={1}>
+                    {m.label}
+                  </Text>
+                  <Text
+                    style={[
+                      styles.modeSub,
+                      active && { color: 'rgba(255,255,255,0.88)' },
+                    ]}
+                    numberOfLines={1}
+                  >
+                    {m.sub}
+                  </Text>
+                </View>
+                {active && <View style={styles.activeDeckBar} />}
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+
+        {/* Row 2: Location Dropdown + Wishlist / Alerts / Cart Icons */}
+        <View style={styles.topUtilityRow}>
           <TouchableOpacity onPress={() => setLocModalOpen(true)} style={styles.locBtn}>
-            <MapPin size={14} color={COLORS.shopBlue} />
-            <View>
-              <Text style={styles.locTiny}>DELIVERING TO</Text>
-              <Text style={styles.locText} numberOfLines={1}>
-                {selectedLocation.label}
-              </Text>
-            </View>
+            <MapPin size={14} color={COLORS.graphite} />
+            <Text style={styles.locText} numberOfLines={1}>
+              {selectedLocation.label}
+            </Text>
+            <ChevronDown size={13} color={COLORS.graphite} />
           </TouchableOpacity>
-        </View>
 
-        <View style={styles.topIcons}>
-          <TouchableOpacity onPress={() => navigation.navigate('Account')} style={styles.iconPill}>
-            <Bell size={18} color={COLORS.navy} />
-            {unreadCount > 0 && (
-              <View style={styles.badge}>
-                <Text style={styles.badgeText}>{unreadCount > 9 ? '9+' : unreadCount}</Text>
-              </View>
-            )}
-          </TouchableOpacity>
-          <TouchableOpacity onPress={() => navigation.navigate('Cart')} style={styles.iconPill}>
-            <ShoppingCart size={18} color={COLORS.navy} />
-            {itemCount > 0 && (
-              <View style={[styles.badge, { backgroundColor: COLORS.quickOrange }]}>
-                <Text style={styles.badgeText}>{itemCount}</Text>
-              </View>
-            )}
-          </TouchableOpacity>
-        </View>
-      </View>
-
-      {/* 3 Separate Storefront Mode Tabs */}
-      <View style={styles.modeRow}>
-        {STORE_MODES.map((m) => {
-          const Icon = m.icon;
-          const active = activeVertical === m.id;
-          return (
+          <View style={styles.topIcons}>
             <TouchableOpacity
-              key={m.id}
-              activeOpacity={0.85}
-              onPress={() => {
-                setActiveVertical(m.id);
-                setSelectedCategory('ALL');
-                setSearchQuery('');
-              }}
-              style={[
-                styles.modePill,
-                active && { backgroundColor: m.accent, borderColor: m.accent },
-              ]}
+              onPress={() => navigation.navigate('Account', { initialSection: 'wishlist' })}
+              style={styles.utilityIconBtn}
             >
-              <Icon size={14} color={active ? COLORS.white : m.accent} />
-              <View>
-                <Text style={[styles.modeTitle, active && { color: COLORS.white }]}>
-                  {m.label}
-                </Text>
-                <Text style={[styles.modeSub, active && { color: 'rgba(255,255,255,0.85)' }]}>
-                  {m.sub}
-                </Text>
-              </View>
+              <Heart size={18} color="#EF4444" fill="#FEF2F2" />
+              {wishlistIds.length > 0 && (
+                <View style={styles.badge}>
+                  <Text style={styles.badgeText}>{wishlistIds.length}</Text>
+                </View>
+              )}
             </TouchableOpacity>
-          );
-        })}
-      </View>
+            <TouchableOpacity
+              onPress={() => navigation.navigate('Account', { initialSection: 'notifications' })}
+              style={styles.utilityIconBtn}
+            >
+              <Bell size={18} color={COLORS.graphite} />
+              {unreadCount > 0 && (
+                <View style={styles.badge}>
+                  <Text style={styles.badgeText}>{unreadCount > 9 ? '9+' : unreadCount}</Text>
+                </View>
+              )}
+            </TouchableOpacity>
+            <TouchableOpacity onPress={() => navigation.navigate('Cart')} style={styles.utilityIconBtn}>
+              <ShoppingCart size={18} color={COLORS.graphite} />
+              {itemCount > 0 && (
+                <View style={[styles.badge, { backgroundColor: COLORS.quickOrange }]}>
+                  <Text style={styles.badgeText}>{itemCount}</Text>
+                </View>
+              )}
+            </TouchableOpacity>
+          </View>
+        </View>
 
-      {/* Search Bar */}
-      <View style={styles.searchWrap}>
-        <Search size={16} color={COLORS.slate} />
-        <TextInput
-          value={searchQuery}
-          onChangeText={setSearchQuery}
-          placeholder={`Search inside ${activeVertical === 'quick' ? 'Quick 10-Min' : activeVertical === 'services' ? 'Glacons Services' : 'ShopIndia'}...`}
-          placeholderTextColor={COLORS.slate}
-          style={styles.searchInput}
-        />
+        {/* Row 3: Website Blue-Bordered Pill Search Bar */}
+        <View style={styles.searchWrap}>
+          <Search size={16} color={COLORS.shopBlue} />
+          <TextInput
+            value={searchQuery}
+            onChangeText={setSearchQuery}
+            placeholder={
+              activeVertical === 'quick'
+                ? 'Search groceries, food & medicines...'
+                : activeVertical === 'services'
+                ? 'Search AC repair, cleaning & vehicle care...'
+                : 'Search ShopIndia products & brands...'
+            }
+            placeholderTextColor={COLORS.slate}
+            style={styles.searchInput}
+          />
+        </View>
       </View>
 
       <ScrollView
@@ -360,81 +390,100 @@ export const CustomerHomeScreen: React.FC = () => {
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: COLORS.bg },
-  topHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 14,
-    paddingVertical: 10,
+  headerShell: {
     backgroundColor: COLORS.white,
+    paddingHorizontal: 12,
+    paddingTop: 10,
+    paddingBottom: 10,
     borderBottomWidth: 1,
     borderBottomColor: COLORS.border,
+    gap: 9,
   },
-  brandRow: { flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 },
-  logoChip: {
-    width: 38,
-    height: 38,
-    borderRadius: 10,
-    backgroundColor: '#000',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  logoImg: { width: 32, height: 32 },
-  locBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1 },
-  locTiny: { fontSize: 9, fontWeight: '800', color: COLORS.slate },
-  locText: { fontSize: 12.5, fontWeight: '800', color: COLORS.graphite },
-  topIcons: { flexDirection: 'row', gap: 8 },
-  iconPill: {
-    width: 38,
-    height: 38,
-    borderRadius: 12,
+  modeDeck: {
+    flexDirection: 'row',
+    gap: 6,
+    padding: 4,
     backgroundColor: '#F1F5F9',
-    alignItems: 'center',
-    justifyContent: 'center',
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
   },
-  badge: {
-    position: 'absolute',
-    top: -4,
-    right: -4,
-    minWidth: 17,
-    height: 17,
-    borderRadius: 9,
-    backgroundColor: COLORS.danger,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 3,
-  },
-  badgeText: { color: COLORS.white, fontSize: 9.5, fontWeight: '900' },
-  modeRow: { flexDirection: 'row', gap: 8, paddingHorizontal: 14, paddingTop: 10, paddingBottom: 6 },
   modePill: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    paddingHorizontal: 10,
+    paddingHorizontal: 8,
     paddingVertical: 8,
     borderRadius: 12,
     backgroundColor: COLORS.white,
     borderWidth: 1,
-    borderColor: COLORS.border,
+    borderColor: '#E2E8F0',
+    overflow: 'hidden',
   },
-  modeTitle: { fontSize: 12, fontWeight: '800', color: COLORS.graphite },
-  modeSub: { fontSize: 9.5, color: COLORS.slate, fontWeight: '600' },
+  modeIconWrap: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: '#F8FAFC',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modeTitle: { fontSize: 11.5, fontWeight: '900', color: COLORS.graphite },
+  modeSub: { fontSize: 8.5, color: COLORS.slate, fontWeight: '800', textTransform: 'uppercase' },
+  activeDeckBar: {
+    position: 'absolute',
+    bottom: 2,
+    alignSelf: 'center',
+    left: '30%',
+    right: '30%',
+    height: 2.5,
+    borderRadius: 2,
+    backgroundColor: 'rgba(255,255,255,0.8)',
+  },
+  topUtilityRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 2,
+  },
+  locBtn: { flexDirection: 'row', alignItems: 'center', gap: 5, flex: 1, paddingRight: 8 },
+  locText: { fontSize: 12.5, fontWeight: '800', color: COLORS.graphite },
+  topIcons: { flexDirection: 'row', alignItems: 'center', gap: 14 },
+  utilityIconBtn: {
+    width: 32,
+    height: 32,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  badge: {
+    position: 'absolute',
+    top: -2,
+    right: -4,
+    minWidth: 16,
+    height: 16,
+    borderRadius: 8,
+    backgroundColor: COLORS.danger,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 3,
+    borderWidth: 1.5,
+    borderColor: COLORS.white,
+  },
+  badgeText: { color: COLORS.white, fontSize: 9, fontWeight: '900' },
   searchWrap: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    marginHorizontal: 14,
-    marginVertical: 8,
-    paddingHorizontal: 12,
+    paddingHorizontal: 14,
     paddingVertical: 9,
-    borderRadius: 12,
+    borderRadius: 99,
     backgroundColor: COLORS.white,
-    borderWidth: 1,
-    borderColor: COLORS.border,
+    borderWidth: 2,
+    borderColor: '#2874F0',
   },
-  searchInput: { flex: 1, fontSize: 13.5, color: COLORS.graphite, padding: 0 },
-  scrollBody: { paddingHorizontal: 14, paddingBottom: 26 },
+  searchInput: { flex: 1, fontSize: 13, fontWeight: '600', color: COLORS.graphite, padding: 0 },
+  scrollBody: { paddingHorizontal: 14, paddingTop: 10, paddingBottom: 26 },
   modalBackdrop: { flex: 1, backgroundColor: 'rgba(15, 23, 42, 0.5)', justifyContent: 'center', padding: 20 },
   modalCard: { backgroundColor: COLORS.white, borderRadius: 20, padding: 20 },
   modalTitle: { fontSize: 17, fontWeight: '900', color: COLORS.graphite, marginBottom: 12 },

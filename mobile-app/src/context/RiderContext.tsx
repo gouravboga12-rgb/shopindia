@@ -1,11 +1,14 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
-import { Alert, Linking } from 'react-native';
+import { Alert, AppState, Linking } from 'react-native';
 import * as Location from 'expo-location';
 import * as Haptics from 'expo-haptics';
 import { io, type Socket } from 'socket.io-client';
 import { API_BASE, api } from '../api/client';
 import { useAuth } from './AuthContext';
 import {
+  approxDistanceMeters,
+  computeBearingDegrees,
+  requestBackgroundLocationPermissionOnly,
   requestRiderLocationPermissions,
   startBackgroundLocationTracking,
   stopBackgroundLocationTracking,
@@ -22,9 +25,9 @@ interface RiderContextValue {
   broadcasts: any[];
   incomingBroadcast: any | null;
   loading: boolean;
-  requestLocationPrompt: () => Promise<boolean>;
+  requestLocationPrompt: (silentIfBlocked?: boolean) => Promise<boolean>;
   toggleOnline: () => Promise<void>;
-  syncGpsLocation: () => Promise<{ success: boolean; error?: string }>;
+  syncGpsLocation: () => Promise<{ success: boolean; error?: string; lat?: number; lng?: number }>;
   refreshData: () => Promise<void>;
   acceptOrder: (deliveryId: string) => Promise<{ success: boolean; isScheduledFuture?: boolean }>;
   declineOrder: (deliveryId: string) => Promise<void>;
@@ -52,21 +55,50 @@ export const RiderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [currentCoords, setCurrentCoords] = useState<{ lat: number; lng: number; heading: number; speed: number } | null>(null);
   const socketRef = useRef<Socket | null>(null);
   const lastCoordsRef = useRef<{ lat: number; lng: number; heading: number; speed: number } | null>(null);
+  const promptInFlightRef = useRef(false);
+  const bgPromptedRef = useRef(false);
+  const servicesEnabledRef = useRef(true);
 
-  const syncGpsLocation = useCallback(async (): Promise<{ success: boolean; error?: string }> => {
+  const syncGpsLocation = useCallback(async (): Promise<{
+    success: boolean;
+    error?: string;
+    lat?: number;
+    lng?: number;
+  }> => {
     try {
       const fg = await Location.requestForegroundPermissionsAsync();
       if (!fg.granted) {
         setLocationGranted(false);
         return { success: false, error: 'Location permission denied.' };
       }
+      const services = await Location.hasServicesEnabledAsync().catch(() => true);
+      servicesEnabledRef.current = services;
+      if (!services) {
+        setLocationGranted(false);
+        return { success: false, error: 'Phone GPS is turned off.' };
+      }
       setLocationGranted(true);
       const pos = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High });
       const { latitude, longitude } = pos.coords;
+      const rawHd = pos.coords.heading;
+      let heading = lastCoordsRef.current?.heading ?? 0;
+      if (typeof rawHd === 'number' && !isNaN(rawHd) && rawHd >= 0) {
+        heading = Math.round(rawHd);
+      } else if (
+        lastCoordsRef.current &&
+        approxDistanceMeters(lastCoordsRef.current.lat, lastCoordsRef.current.lng, latitude, longitude) > 3
+      ) {
+        heading = computeBearingDegrees(
+          lastCoordsRef.current.lat,
+          lastCoordsRef.current.lng,
+          latitude,
+          longitude
+        );
+      }
       const coordsObj = {
         lat: latitude,
         lng: longitude,
-        heading: pos.coords.heading && pos.coords.heading >= 0 ? pos.coords.heading : 0,
+        heading,
         speed: pos.coords.speed && pos.coords.speed > 0 ? Math.round(pos.coords.speed * 3.6) : 0,
       };
       lastCoordsRef.current = coordsObj;
@@ -75,49 +107,90 @@ export const RiderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         currentLat: latitude,
         currentLng: longitude,
       });
-      return { success: true };
+      return { success: true, lat: latitude, lng: longitude };
     } catch (err: any) {
       return { success: false, error: err?.message || 'Unable to get GPS coordinates.' };
     }
   }, []);
 
-  const requestLocationPrompt = useCallback(async () => {
-    const perms = await requestRiderLocationPermissions();
-    setLocationGranted(perms.foregroundGranted);
-    setBackgroundLocationGranted(perms.backgroundGranted);
+  const requestLocationPrompt = useCallback(
+    async (silentIfBlocked = false): Promise<boolean> => {
+      if (promptInFlightRef.current) return false;
+      promptInFlightRef.current = true;
+      try {
+        const perms = await requestRiderLocationPermissions();
+        servicesEnabledRef.current = perms.servicesEnabled;
+        setLocationGranted(perms.foregroundGranted && perms.servicesEnabled);
+        setBackgroundLocationGranted(perms.backgroundGranted);
 
-    if (!perms.servicesEnabled) {
-      Alert.alert(
-        'Turn On Phone GPS',
-        'Your device Location (GPS) is turned off. Turn it on so live tracking works during deliveries.',
-        [
-          { text: 'Later', style: 'cancel' },
-          { text: 'Open Settings', onPress: () => Linking.openSettings() },
-        ]
-      );
-      return false;
-    }
+        if (!perms.foregroundGranted) {
+          if (!silentIfBlocked) {
+            Alert.alert(
+              'Location Permission Required',
+              'Please allow Location access so stores and customers receive live bike tracking.',
+              [
+                { text: 'Cancel', style: 'cancel' },
+                { text: 'Open Settings', onPress: () => Linking.openSettings() },
+              ]
+            );
+          }
+          return false;
+        }
 
-    if (perms.foregroundGranted) {
-      await syncGpsLocation();
-    } else {
-      Alert.alert(
-        'Location Permission Required',
-        'Please allow Location access (choose "Allow all the time" for background Google Maps tracking).',
-        [
-          { text: 'Cancel', style: 'cancel' },
-          { text: 'Open Settings', onPress: () => Linking.openSettings() },
-        ]
-      );
-    }
-    return perms.foregroundGranted;
-  }, [syncGpsLocation]);
+        if (!perms.servicesEnabled) {
+          if (!silentIfBlocked) {
+            Alert.alert(
+              'Turn On Phone GPS',
+              'Your device Location (GPS) is turned off. Turn it on so live delivery tracking works.',
+              [
+                { text: 'Retry', onPress: () => void requestLocationPrompt(false) },
+                { text: 'Open Settings', onPress: () => Linking.openSettings() },
+              ]
+            );
+          }
+          return false;
+        }
 
-  // Immediately ask Rider to turn on Location on portal open
+        await syncGpsLocation();
+
+        if (!perms.backgroundGranted && !bgPromptedRef.current && !silentIfBlocked) {
+          bgPromptedRef.current = true;
+          Alert.alert(
+            'Enable Background Live Tracking',
+            'Choose "Allow all the time" so live bike tracking keeps working when you switch to Google Maps or lock your phone.',
+            [
+              { text: 'Later', style: 'cancel' },
+              {
+                text: 'Allow Always',
+                onPress: async () => {
+                  const granted = await requestBackgroundLocationPermissionOnly();
+                  setBackgroundLocationGranted(granted);
+                },
+              },
+            ]
+          );
+        }
+
+        return true;
+      } finally {
+        promptInFlightRef.current = false;
+      }
+    },
+    [syncGpsLocation]
+  );
+
+  // Immediately ask Rider to turn on Location on portal open & re-check when returning from Settings
   useEffect(() => {
     if (activePortal !== 'rider') return;
-    requestLocationPrompt();
-  }, [activePortal, requestLocationPrompt]);
+    requestLocationPrompt(false);
+
+    const sub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active' && (!locationGranted || !servicesEnabledRef.current)) {
+        requestLocationPrompt(true);
+      }
+    });
+    return () => sub.remove();
+  }, [activePortal, locationGranted, requestLocationPrompt]);
 
   const refreshData = useCallback(async () => {
     if (activePortal !== 'rider') return;
@@ -207,6 +280,10 @@ export const RiderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       return;
     }
 
+    if (!locationGranted) {
+      return;
+    }
+
     startBackgroundLocationTracking([
       { orderId, deliveryId, stage: activeDelivery.status },
     ]);
@@ -214,7 +291,23 @@ export const RiderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     let sub: Location.LocationSubscription | null = null;
     let cancelled = false;
 
-    const pushCoord = (lat: number, lon: number, heading: number, speed: number) => {
+    const pushCoord = (lat: number, lon: number, rawHd: number | null | undefined, rawSpd: number | null | undefined) => {
+      let heading = lastCoordsRef.current?.heading ?? 0;
+      if (typeof rawHd === 'number' && !isNaN(rawHd) && rawHd >= 0) {
+        heading = Math.round(rawHd);
+      } else if (
+        lastCoordsRef.current &&
+        approxDistanceMeters(lastCoordsRef.current.lat, lastCoordsRef.current.lng, lat, lon) > 3
+      ) {
+        heading = computeBearingDegrees(
+          lastCoordsRef.current.lat,
+          lastCoordsRef.current.lng,
+          lat,
+          lon
+        );
+      }
+      const speed = typeof rawSpd === 'number' && rawSpd > 0 ? Math.round(rawSpd * 3.6) : 0;
+
       const nextCoord = { lat, lng: lon, heading, speed };
       lastCoordsRef.current = nextCoord;
       setCurrentCoords(nextCoord);
@@ -245,6 +338,19 @@ export const RiderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         const perm = await Location.getForegroundPermissionsAsync();
         if (!perm.granted || cancelled) return;
 
+        // Immediate initial GPS fix push when active delivery begins
+        const initialPos = await Location.getCurrentPositionAsync({
+          accuracy: Location.Accuracy.High,
+        }).catch(() => null);
+        if (initialPos?.coords && !cancelled) {
+          pushCoord(
+            initialPos.coords.latitude,
+            initialPos.coords.longitude,
+            initialPos.coords.heading,
+            initialPos.coords.speed
+          );
+        }
+
         sub = await Location.watchPositionAsync(
           {
             accuracy: Location.Accuracy.BestForNavigation,
@@ -253,15 +359,12 @@ export const RiderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           },
           (pos) => {
             if (cancelled) return;
-            const hd =
-              typeof pos.coords.heading === 'number' && pos.coords.heading >= 0
-                ? pos.coords.heading
-                : 0;
-            const spd =
-              typeof pos.coords.speed === 'number' && pos.coords.speed > 0
-                ? Math.round(pos.coords.speed * 3.6)
-                : 0;
-            pushCoord(pos.coords.latitude, pos.coords.longitude, hd, spd);
+            pushCoord(
+              pos.coords.latitude,
+              pos.coords.longitude,
+              pos.coords.heading,
+              pos.coords.speed
+            );
           }
         );
       } catch {
@@ -274,7 +377,26 @@ export const RiderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       try {
         if (lastCoordsRef.current) {
           const { lat, lng, heading, speed } = lastCoordsRef.current;
-          pushCoord(lat, lng, heading, speed);
+          socketRef.current?.emit('rider:location_ping', {
+            deliveryId,
+            orderId,
+            lat,
+            lng,
+            lon: lng,
+            bearing: heading,
+            heading,
+            speed,
+            stage: activeDelivery.status,
+          });
+          api
+            .post(`/api/orders/${orderId}/location`, {
+              lat,
+              lon: lng,
+              heading,
+              speed,
+              stage: activeDelivery.status,
+            })
+            .catch(() => {});
           return;
         }
         const pos = await Location.getLastKnownPositionAsync();
@@ -282,8 +404,8 @@ export const RiderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           pushCoord(
             pos.coords.latitude,
             pos.coords.longitude,
-            pos.coords.heading && pos.coords.heading >= 0 ? pos.coords.heading : 0,
-            pos.coords.speed && pos.coords.speed > 0 ? Math.round(pos.coords.speed * 3.6) : 0
+            pos.coords.heading,
+            pos.coords.speed
           );
         }
       } catch {
@@ -296,7 +418,14 @@ export const RiderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       sub?.remove();
       clearInterval(heartbeat);
     };
-  }, [activePortal, activeDelivery?.id, activeDelivery?.orderId, activeDelivery?.order?.id, activeDelivery?.status]);
+  }, [
+    activePortal,
+    locationGranted,
+    activeDelivery?.id,
+    activeDelivery?.orderId,
+    activeDelivery?.order?.id,
+    activeDelivery?.status,
+  ]);
 
   const ensureBackgroundTrackingForNavigation = useCallback(async () => {
     const orderId = activeDelivery?.orderId || activeDelivery?.order?.id;

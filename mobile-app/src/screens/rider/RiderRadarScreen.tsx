@@ -117,7 +117,7 @@ export const RiderRadarScreen: React.FC = () => {
       >
         {/* Mandatory Location Prompt Banner if Denied */}
         {!locationGranted && (
-          <TouchableOpacity onPress={requestLocationPrompt} style={styles.locAlertBanner}>
+          <TouchableOpacity onPress={() => requestLocationPrompt(false)} style={styles.locAlertBanner}>
             <AlertTriangle size={18} color="#B45309" />
             <View style={{ flex: 1 }}>
               <Text style={styles.locAlertTitle}>Turn On Location Required</Text>

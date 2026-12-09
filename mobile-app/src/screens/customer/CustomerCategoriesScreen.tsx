@@ -12,37 +12,100 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
-import { Search, Star, Plus, Minus } from 'lucide-react-native';
+import {
+  Search,
+  Star,
+  Plus,
+  Minus,
+  ArrowLeft,
+  ShoppingCart,
+  ChevronRight,
+  ShoppingBag,
+  Zap,
+  Wrench,
+  X,
+} from 'lucide-react-native';
 import { api } from '../../api/client';
 import { useCart } from '../../context/CartContext';
 import { COLORS } from '../../constants/theme';
 import { ProductDetailModal, resolveImageUrl } from '../../components/ProductDetailModal';
 import type { Product, VerticalType } from '../../types';
 
-const FILTER_TABS: Array<{ id: 'all' | VerticalType; label: string }> = [
-  { id: 'all', label: 'All' },
-  { id: 'shop', label: 'ShopIndia' },
-  { id: 'quick', label: 'Quick 10-Min' },
-  { id: 'services', label: 'Services' },
-];
+function normalizeVertical(v?: string): VerticalType {
+  if (!v) return 'shop';
+  const lower = String(v).toLowerCase();
+  if (lower.startsWith('quick')) return 'quick';
+  if (lower.startsWith('service')) return 'services';
+  return 'shop';
+}
+
+const MODULE_INFO: Record<
+  VerticalType,
+  {
+    title: string;
+    subtitle: string;
+    searchPlaceholder: string;
+    productSearchPlaceholder: string;
+    emptyText: string;
+    accent: string;
+    icon: React.ComponentType<any>;
+  }
+> = {
+  shop: {
+    title: 'Shop Categories',
+    subtitle: 'Mobiles, Electronics, Fashion, Home & Living',
+    searchPlaceholder: 'Search in Shop categories...',
+    productSearchPlaceholder: 'Search Shop products in this category...',
+    emptyText: 'No shop categories found',
+    accent: COLORS.shopBlue,
+    icon: ShoppingBag,
+  },
+  quick: {
+    title: 'Quick Categories',
+    subtitle: '10-15 Min Groceries, Food, Dairy & Pharmacy',
+    searchPlaceholder: 'Search grocery, food & pharmacy categories...',
+    productSearchPlaceholder: 'Search Quick 10-Min items in this category...',
+    emptyText: 'No quick categories found',
+    accent: COLORS.quickOrange,
+    icon: Zap,
+  },
+  services: {
+    title: 'Services Categories',
+    subtitle: 'AC Repair, Deep Cleaning, Plumber & Vehicle Care',
+    searchPlaceholder: 'Search appliance, home & vehicle services...',
+    productSearchPlaceholder: 'Search services in this category...',
+    emptyText: 'No service categories found',
+    accent: COLORS.quickGreen,
+    icon: Wrench,
+  },
+};
 
 export const CustomerCategoriesScreen: React.FC = () => {
   const navigation = useNavigation<any>();
-  const { selectedLocation, addToCart, updateQty, getItemQty } = useCart();
+  const { activeVertical, itemCount, selectedLocation, addToCart, updateQty, getItemQty } =
+    useCart();
 
   const [products, setProducts] = useState<Product[]>([]);
   const [categories, setCategories] = useState<any[]>([]);
-  const [verticalFilter, setVerticalFilter] = useState<'all' | VerticalType>('all');
-  const [categoryFilter, setCategoryFilter] = useState<string>('ALL');
+  const [selectedCategory, setSelectedCategory] = useState<{ id: string; name: string } | null>(
+    null
+  );
   const [query, setQuery] = useState('');
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [detailProduct, setDetailProduct] = useState<Product | null>(null);
 
+  // Reset selected category & query whenever active storefront vertical switches
+  useEffect(() => {
+    setSelectedCategory(null);
+    setQuery('');
+  }, [activeVertical]);
+
   const loadData = useCallback(async () => {
     try {
       const qs = new URLSearchParams();
       if (selectedLocation.pincode) qs.set('pincode', selectedLocation.pincode);
+      if (selectedLocation.city) qs.set('city', selectedLocation.city);
       const [prodsRes, catsRes] = await Promise.all([
         api.get<Product[]>(`/api/products?${qs.toString()}`),
         api.get<any[]>('/api/categories'),
@@ -55,36 +118,64 @@ export const CustomerCategoriesScreen: React.FC = () => {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [selectedLocation.pincode]);
+  }, [selectedLocation.pincode, selectedLocation.city]);
 
   useEffect(() => {
     loadData();
   }, [loadData]);
 
-  const filteredCategories = useMemo(() => {
-    if (verticalFilter === 'all') return categories;
-    return categories.filter((c) => {
-      const v = String(c.vertical || 'shop').toLowerCase();
-      if (verticalFilter === 'shop') return v === 'shop' || v === 'traditional' || !v;
-      if (verticalFilter === 'quick') return v.includes('quick');
-      return v.includes('service');
-    });
-  }, [categories, verticalFilter]);
+  const currentModule = MODULE_INFO[activeVertical] || MODULE_INFO.shop;
+  const ModuleIcon = currentModule.icon;
 
-  const filteredProducts = useMemo(() => {
+  // Products scoped strictly to the active vertical
+  const verticalProducts = useMemo(
+    () => products.filter((p) => normalizeVertical(p.vertical) === activeVertical),
+    [products, activeVertical]
+  );
+
+  // Categories scoped strictly to the active vertical
+  const activeVerticalCategories = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return products.filter((p) => {
-      if (verticalFilter !== 'all' && p.vertical !== verticalFilter) return false;
-      if (categoryFilter !== 'ALL' && p.category !== categoryFilter && p.categoryId !== categoryFilter) {
-        return false;
-      }
+    return categories.filter((c) => {
+      if (c.isActive === false) return false;
+      if (normalizeVertical(c.vertical) !== activeVertical) return false;
+      if (!q || selectedCategory) return true;
+      return (
+        String(c.name || '').toLowerCase().includes(q) ||
+        String(c.slug || '').toLowerCase().includes(q)
+      );
+    });
+  }, [categories, activeVertical, query, selectedCategory]);
+
+  const getProductCount = useCallback(
+    (cat: any) =>
+      verticalProducts.filter(
+        (p) =>
+          p.categoryId === cat.id ||
+          (p.category && String(p.category).toLowerCase() === String(cat.name || '').toLowerCase()) ||
+          (Array.isArray(p.tags) && p.tags.includes(cat.name))
+      ).length,
+    [verticalProducts]
+  );
+
+  const categoryProducts = useMemo(() => {
+    if (!selectedCategory) return [];
+    const q = query.trim().toLowerCase();
+    const selNameLower = selectedCategory.name.toLowerCase();
+    return verticalProducts.filter((p) => {
+      const matchesCat =
+        p.categoryId === selectedCategory.id ||
+        (p.category && String(p.category).toLowerCase() === selNameLower) ||
+        (Array.isArray(p.tags) && p.tags.includes(selectedCategory.name));
+      if (!matchesCat) return false;
       if (!q) return true;
       return (
         String(p.title || '').toLowerCase().includes(q) ||
-        String(p.category || '').toLowerCase().includes(q)
+        String(p.category || '').toLowerCase().includes(q) ||
+        String(p.description || '').toLowerCase().includes(q)
       );
     });
-  }, [products, verticalFilter, categoryFilter, query]);
+  }, [verticalProducts, selectedCategory, query]);
 
   const handleBuyNow = (p: Product) => {
     if (getItemQty(p.id) === 0) addToCart(p, 1);
@@ -94,60 +185,74 @@ export const CustomerCategoriesScreen: React.FC = () => {
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
+      {/* Clean Single-Module Header matching Website Categories.tsx */}
       <View style={styles.header}>
-        <Text style={styles.headerTitle}>Browse Categories</Text>
+        <View style={styles.headerTopRow}>
+          <TouchableOpacity
+            onPress={() => {
+              if (selectedCategory) {
+                setSelectedCategory(null);
+                setQuery('');
+              } else {
+                navigation.navigate('Home');
+              }
+            }}
+            style={styles.backBtn}
+          >
+            <ArrowLeft size={19} color={COLORS.graphite} />
+          </TouchableOpacity>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.headerTitle} numberOfLines={1}>
+              {selectedCategory ? selectedCategory.name : currentModule.title}
+            </Text>
+            <Text style={styles.headerSub} numberOfLines={1}>
+              {selectedCategory ? `Inside ${currentModule.title}` : currentModule.subtitle}
+            </Text>
+          </View>
+          <TouchableOpacity onPress={() => navigation.navigate('Cart')} style={styles.cartBtn}>
+            <ShoppingCart size={17} color={COLORS.graphite} />
+            {itemCount > 0 && (
+              <View style={styles.cartBadge}>
+                <Text style={styles.cartBadgeText}>{itemCount}</Text>
+              </View>
+            )}
+          </TouchableOpacity>
+        </View>
+
         <View style={styles.searchWrap}>
-          <Search size={16} color={COLORS.slate} />
+          <Search size={15} color={COLORS.slate} />
           <TextInput
             value={query}
             onChangeText={setQuery}
-            placeholder="Search any product, brand, or service..."
+            placeholder={
+              selectedCategory
+                ? currentModule.productSearchPlaceholder
+                : currentModule.searchPlaceholder
+            }
             placeholderTextColor={COLORS.slate}
             style={styles.searchInput}
           />
+          {query.length > 0 && (
+            <TouchableOpacity onPress={() => setQuery('')}>
+              <X size={15} color={COLORS.slate} />
+            </TouchableOpacity>
+          )}
         </View>
 
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.row}>
-          {FILTER_TABS.map((t) => (
-            <TouchableOpacity
-              key={t.id}
-              onPress={() => {
-                setVerticalFilter(t.id);
-                setCategoryFilter('ALL');
-              }}
-              style={[styles.pill, verticalFilter === t.id && styles.pillActive]}
-            >
-              <Text style={[styles.pillText, verticalFilter === t.id && styles.pillTextActive]}>
-                {t.label}
-              </Text>
-            </TouchableOpacity>
-          ))}
-        </ScrollView>
-
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.row}>
+        {selectedCategory && (
           <TouchableOpacity
-            onPress={() => setCategoryFilter('ALL')}
-            style={[styles.subPill, categoryFilter === 'ALL' && styles.subPillActive]}
+            onPress={() => {
+              setSelectedCategory(null);
+              setQuery('');
+            }}
+            style={styles.crumbBar}
           >
-            <Text style={[styles.subPillText, categoryFilter === 'ALL' && styles.subPillTextActive]}>
-              All Categories
+            <ArrowLeft size={13} color={currentModule.accent} />
+            <Text style={[styles.crumbText, { color: currentModule.accent }]}>
+              All {currentModule.title} • {selectedCategory.name}
             </Text>
           </TouchableOpacity>
-          {filteredCategories.map((c) => {
-            const active = categoryFilter === c.name || categoryFilter === c.id;
-            return (
-              <TouchableOpacity
-                key={c.id}
-                onPress={() => setCategoryFilter(active ? 'ALL' : c.name)}
-                style={[styles.subPill, active && styles.subPillActive]}
-              >
-                <Text style={[styles.subPillText, active && styles.subPillTextActive]}>
-                  {c.name}
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
-        </ScrollView>
+        )}
       </View>
 
       <ScrollView
@@ -164,30 +269,114 @@ export const CustomerCategoriesScreen: React.FC = () => {
       >
         {loading ? (
           <ActivityIndicator size="large" color={COLORS.navy} style={{ marginTop: 40 }} />
+        ) : !selectedCategory ? (
+          activeVerticalCategories.length === 0 ? (
+            <View style={styles.emptyCard}>
+              <ModuleIcon size={36} color="#CBD5E1" />
+              <Text style={styles.emptyTitle}>
+                {query ? `No categories matching "${query}"` : currentModule.emptyText}
+              </Text>
+              <Text style={styles.emptySub}>
+                {query
+                  ? 'Try another keyword or clear search.'
+                  : 'Categories added for this storefront appear here automatically.'}
+              </Text>
+              {query.length > 0 && (
+                <TouchableOpacity
+                  onPress={() => setQuery('')}
+                  style={[styles.clearBtn, { backgroundColor: currentModule.accent }]}
+                >
+                  <Text style={styles.clearBtnText}>Clear Search</Text>
+                </TouchableOpacity>
+              )}
+            </View>
+          ) : (
+            /* 3-Column Clean Circular Category Grid matching Website Categories.tsx */
+            <View style={styles.catGrid}>
+              {activeVerticalCategories.map((cat) => {
+                const count = getProductCount(cat);
+                return (
+                  <TouchableOpacity
+                    key={cat.id}
+                    activeOpacity={0.85}
+                    onPress={() => {
+                      setSelectedCategory({ id: cat.id, name: cat.name });
+                      setQuery('');
+                    }}
+                    style={styles.catCard}
+                  >
+                    <View style={styles.catImgCircle}>
+                      {cat.image ? (
+                        <Image
+                          source={{ uri: resolveImageUrl(cat.image) }}
+                          style={styles.catImg}
+                          resizeMode="cover"
+                        />
+                      ) : (
+                        <Text style={styles.catInitial}>
+                          {String(cat.name || 'C').charAt(0).toUpperCase()}
+                        </Text>
+                      )}
+                    </View>
+                    <Text style={styles.catName} numberOfLines={2}>
+                      {cat.name}
+                    </Text>
+                    {count > 0 ? (
+                      <Text style={styles.catCount}>
+                        {count} {count === 1 ? 'item' : 'items'}
+                      </Text>
+                    ) : (
+                      <View style={styles.exploreRow}>
+                        <Text style={styles.catCount}>Explore</Text>
+                        <ChevronRight size={10} color={COLORS.slate} />
+                      </View>
+                    )}
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          )
+        ) : categoryProducts.length === 0 ? (
+          <View style={styles.emptyCard}>
+            <ModuleIcon size={34} color="#CBD5E1" />
+            <Text style={styles.emptyTitle}>No items found in {selectedCategory.name}</Text>
+            <Text style={styles.emptySub}>
+              Try another category inside {currentModule.title} or clear your search.
+            </Text>
+            <TouchableOpacity
+              onPress={() => {
+                setSelectedCategory(null);
+                setQuery('');
+              }}
+              style={[styles.clearBtn, { backgroundColor: currentModule.accent }]}
+            >
+              <Text style={styles.clearBtnText}>Back to Categories</Text>
+            </TouchableOpacity>
+          </View>
         ) : (
-          <View style={styles.grid}>
-            {filteredProducts.map((p) => {
+          <View style={styles.prodGrid}>
+            {categoryProducts.map((p) => {
               const qty = getItemQty(p.id);
               return (
                 <TouchableOpacity
                   key={p.id}
                   onPress={() => setDetailProduct(p)}
                   activeOpacity={0.9}
-                  style={styles.card}
+                  style={styles.prodCard}
                 >
                   <Image
                     source={{ uri: resolveImageUrl(p.image) }}
-                    style={styles.cardImg}
+                    style={styles.prodImg}
                     resizeMode="contain"
                   />
-                  <Text style={styles.cardTitle} numberOfLines={2}>
+                  <Text style={styles.prodTitle} numberOfLines={2}>
                     {p.title}
                   </Text>
                   <View style={styles.meta}>
                     <Star size={11} color={COLORS.quickGreen} fill={COLORS.quickGreen} />
                     <Text style={styles.metaText}>{Number(p.rating || 4.5).toFixed(1)}</Text>
                     <Text style={styles.catLabel} numberOfLines={1}>
-                      • {p.category || p.vertical}
+                      • {p.category || currentModule.title}
                     </Text>
                   </View>
                   <View style={styles.priceRow}>
@@ -206,9 +395,15 @@ export const CustomerCategoriesScreen: React.FC = () => {
                       <TouchableOpacity
                         disabled={p.isOutOfStock}
                         onPress={() => addToCart(p, 1)}
-                        style={[styles.addBtn, p.isOutOfStock && { opacity: 0.4 }]}
+                        style={[
+                          styles.addBtn,
+                          { borderColor: currentModule.accent },
+                          p.isOutOfStock && { opacity: 0.4 },
+                        ]}
                       >
-                        <Text style={styles.addText}>{p.isOutOfStock ? 'OOS' : '+ Add'}</Text>
+                        <Text style={[styles.addText, { color: currentModule.accent }]}>
+                          {p.isOutOfStock ? 'OOS' : '+ Add'}
+                        </Text>
                       </TouchableOpacity>
                     )}
                   </View>
@@ -233,53 +428,136 @@ export const CustomerCategoriesScreen: React.FC = () => {
 };
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: COLORS.bg },
+  safe: { flex: 1, backgroundColor: '#F8F9FA' },
   header: {
     backgroundColor: COLORS.white,
     paddingHorizontal: 14,
     paddingTop: 10,
-    paddingBottom: 8,
+    paddingBottom: 10,
     borderBottomWidth: 1,
     borderBottomColor: COLORS.border,
   },
-  headerTitle: { fontSize: 18, fontWeight: '900', color: COLORS.graphite, marginBottom: 8 },
+  headerTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    marginBottom: 10,
+  },
+  backBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#F1F5F9',
+  },
+  headerTitle: { fontSize: 16, fontWeight: '900', color: COLORS.graphite },
+  headerSub: { fontSize: 11, fontWeight: '600', color: COLORS.slate, marginTop: 1 },
+  cartBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: '#F1F5F9',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  cartBadge: {
+    position: 'absolute',
+    top: -4,
+    right: -4,
+    minWidth: 17,
+    height: 17,
+    borderRadius: 9,
+    backgroundColor: COLORS.danger,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 3,
+    borderWidth: 1.5,
+    borderColor: COLORS.white,
+  },
+  cartBadgeText: { color: COLORS.white, fontSize: 9.5, fontWeight: '900' },
   searchWrap: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    backgroundColor: '#F8FAFC',
+    backgroundColor: '#F1F5F9',
     borderWidth: 1,
     borderColor: COLORS.border,
     borderRadius: 12,
     paddingHorizontal: 12,
     paddingVertical: 8,
-    marginBottom: 8,
   },
-  searchInput: { flex: 1, fontSize: 13.5, color: COLORS.graphite, padding: 0 },
-  row: { gap: 8, paddingVertical: 4 },
-  pill: {
-    paddingHorizontal: 14,
-    paddingVertical: 7,
-    borderRadius: 99,
-    backgroundColor: '#F1F5F9',
+  searchInput: { flex: 1, fontSize: 13, fontWeight: '600', color: COLORS.graphite, padding: 0 },
+  crumbBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 8,
+    paddingTop: 6,
+    borderTopWidth: 1,
+    borderTopColor: '#F1F5F9',
   },
-  pillActive: { backgroundColor: COLORS.navy },
-  pillText: { fontSize: 12, fontWeight: '700', color: COLORS.graphite },
-  pillTextActive: { color: COLORS.white },
-  subPill: {
-    paddingHorizontal: 12,
-    paddingVertical: 5,
-    borderRadius: 8,
+  crumbText: { fontSize: 12, fontWeight: '800' },
+  body: { padding: 14, paddingBottom: 30 },
+  emptyCard: {
+    backgroundColor: COLORS.white,
+    borderRadius: 20,
     borderWidth: 1,
     borderColor: COLORS.border,
-    backgroundColor: COLORS.white,
+    padding: 30,
+    alignItems: 'center',
+    marginTop: 16,
+    gap: 8,
   },
-  subPillActive: { borderColor: COLORS.quickOrange, backgroundColor: '#FFF7ED' },
-  subPillText: { fontSize: 11.5, fontWeight: '700', color: COLORS.slate },
-  subPillTextActive: { color: COLORS.quickOrange },
-  body: { padding: 14, paddingBottom: 24 },
-  grid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', gap: 10 },
-  card: {
+  emptyTitle: { fontSize: 14.5, fontWeight: '800', color: COLORS.graphite, textAlign: 'center' },
+  emptySub: { fontSize: 12, color: COLORS.slate, textAlign: 'center' },
+  clearBtn: {
+    marginTop: 8,
+    paddingHorizontal: 18,
+    paddingVertical: 9,
+    borderRadius: 99,
+  },
+  clearBtnText: { color: COLORS.white, fontSize: 12, fontWeight: '800' },
+  catGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+  },
+  catCard: {
+    width: '31.3%',
+    backgroundColor: COLORS.white,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: 16,
+    paddingVertical: 12,
+    paddingHorizontal: 8,
+    alignItems: 'center',
+  },
+  catImgCircle: {
+    width: 62,
+    height: 62,
+    borderRadius: 31,
+    overflow: 'hidden',
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 8,
+  },
+  catImg: { width: '100%', height: '100%' },
+  catInitial: { fontSize: 18, fontWeight: '900', color: COLORS.slate },
+  catName: {
+    fontSize: 11.5,
+    fontWeight: '800',
+    color: COLORS.graphite,
+    textAlign: 'center',
+    minHeight: 30,
+  },
+  catCount: { fontSize: 10, fontWeight: '600', color: COLORS.slate, marginTop: 2 },
+  exploreRow: { flexDirection: 'row', alignItems: 'center', gap: 2, marginTop: 2 },
+  prodGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', gap: 10 },
+  prodCard: {
     width: '48.4%',
     backgroundColor: COLORS.white,
     borderRadius: 16,
@@ -287,14 +565,14 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: COLORS.border,
   },
-  cardImg: {
+  prodImg: {
     width: '100%',
     height: 110,
     backgroundColor: '#F8FAFC',
     borderRadius: 10,
     marginBottom: 8,
   },
-  cardTitle: { fontSize: 12.5, fontWeight: '700', color: COLORS.graphite, height: 34 },
+  prodTitle: { fontSize: 12.5, fontWeight: '700', color: COLORS.graphite, height: 34 },
   meta: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 4 },
   metaText: { fontSize: 11, fontWeight: '800', color: COLORS.graphite },
   catLabel: { fontSize: 10.5, color: COLORS.slate, flex: 1 },
@@ -309,11 +587,10 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: 8,
-    backgroundColor: '#EFF6FF',
+    backgroundColor: '#F8FAFC',
     borderWidth: 1,
-    borderColor: COLORS.shopBlue,
   },
-  addText: { fontSize: 11.5, fontWeight: '800', color: COLORS.shopBlue },
+  addText: { fontSize: 11.5, fontWeight: '800' },
   stepper: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -326,4 +603,3 @@ const styles = StyleSheet.create({
   },
   qty: { fontSize: 12, fontWeight: '900', color: COLORS.navy },
 });
-
