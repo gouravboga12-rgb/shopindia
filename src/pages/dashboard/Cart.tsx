@@ -85,12 +85,20 @@ export const CartPage: React.FC = () => {
               const isWish = wishlist.includes(item.product.id);
               return (
                 <div key={item.product.id} className="bg-white border border-brand-border rounded-card shadow-premium p-4 flex gap-4">
-                  <div className="w-20 h-20 rounded-xl overflow-hidden shrink-0 bg-slate-50 border border-brand-border/50">
+                  <div
+                    onClick={() => navigateTo('detail', item.product.id)}
+                    className="w-20 h-20 rounded-xl overflow-hidden shrink-0 bg-slate-50 border border-brand-border/50 cursor-pointer hover:border-brand-blue/50 transition-colors"
+                  >
                     <img src={item.product.image} alt={item.product.title} className="w-full h-full object-cover" />
                   </div>
                   <div className="flex-1 min-w-0">
                     <div className="flex items-start justify-between gap-2">
-                      <h3 className="text-xs font-bold text-brand-graphite line-clamp-2 font-heading">{item.product.title}</h3>
+                      <h3
+                        onClick={() => navigateTo('detail', item.product.id)}
+                        className="text-xs font-bold text-brand-graphite line-clamp-2 font-heading cursor-pointer hover:text-brand-blue transition-colors"
+                      >
+                        {item.product.title}
+                      </h3>
                       <button onClick={() => removeFromCart(item.product.id)} aria-label="Remove" className="text-brand-slate hover:text-red-500 p-1 flex-shrink-0">
                         <Trash2 className="w-4 h-4" />
                       </button>
@@ -103,9 +111,9 @@ export const CartPage: React.FC = () => {
                     </div>
                     <div className="flex items-center justify-between mt-3">
                       <div className="flex items-center border border-brand-blue bg-brand-blue text-white rounded-button overflow-hidden text-xs font-bold">
-                        <button onClick={() => updateQuantity(item.product.id, item.quantity - 1)} className="px-2 py-1.5 hover:bg-blue-700" aria-label="Decrease"><Minus className="w-3 h-3" /></button>
-                        <span className="px-2.5 min-w-full max-w-[20px] text-center">{item.quantity}</span>
-                        <button onClick={() => updateQuantity(item.product.id, item.quantity + 1)} className="px-2 py-1.5 hover:bg-blue-700" aria-label="Increase"><Plus className="w-3 h-3" /></button>
+                        <button type="button" onClick={() => updateQuantity(item.product.id, item.quantity - 1)} className="px-2 py-1.5 hover:bg-blue-700 shrink-0 cursor-pointer" aria-label="Decrease"><Minus className="w-3 h-3" /></button>
+                        <span className="min-w-[28px] px-2 text-center select-none">{item.quantity}</span>
+                        <button type="button" onClick={() => updateQuantity(item.product.id, item.quantity + 1)} className="px-2 py-1.5 hover:bg-blue-700 shrink-0 cursor-pointer" aria-label="Increase"><Plus className="w-3 h-3" /></button>
                       </div>
                       <span className="text-sm font-extrabold font-numbers text-brand-graphite">₹{(item.product.price * item.quantity).toLocaleString('en-IN')}</span>
                     </div>

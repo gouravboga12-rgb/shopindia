@@ -475,7 +475,7 @@ export const CartPage: React.FC = () => {
 
   const renderDesktop = () => {
     return (
-      <div className="max-w-7xl mx-auto py-8 px-12 text-left select-none text-brand-graphite font-sans">
+      <div className="max-w-7xl mx-auto py-8 px-4 sm:px-6 lg:px-12 text-left select-none text-brand-graphite font-sans">
         <h1 className="text-xl font-bold mb-6 flex items-center gap-2.5 font-heading uppercase tracking-wider">
           <ShoppingCart size={20} className="text-brand-blue" />
           <span>Shopping Cart ({cart.length} items)</span>
@@ -495,9 +495,9 @@ export const CartPage: React.FC = () => {
             </motion.button>
           </div>
         ) : (
-          <div className="grid grid-cols-3 gap-8">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6 lg:gap-8">
             {/* Left: Cart Items List (Span 2) */}
-            <div className="col-span-2 flex flex-col gap-4">
+            <div className="md:col-span-2 flex flex-col gap-4">
               <div className="flex flex-col gap-4">
                 {cart.map(item => {
                   const itemDiscount = Math.round(((item.product.originalPrice - item.product.price) / item.product.originalPrice) * 100);
@@ -510,14 +510,20 @@ export const CartPage: React.FC = () => {
                       key={`${item.product.id}-${item.product.deliveryTime || ''}`}
                       className="bg-white border border-brand-border rounded-card p-5 flex gap-5 shadow-premium hover:border-brand-border/80 transition-all relative"
                     >
-                      <div className="w-24 h-24 rounded-card overflow-hidden shrink-0 bg-brand-elevated border border-brand-border/40 p-2 flex items-center justify-center shadow-soft">
+                      <div
+                        onClick={() => navigateTo('detail', item.product.id)}
+                        className="w-24 h-24 rounded-card overflow-hidden shrink-0 bg-brand-elevated border border-brand-border/40 p-2 flex items-center justify-center shadow-soft cursor-pointer hover:border-brand-blue/50 transition-colors"
+                      >
                         <img src={item.product.image} alt={item.product.title} className="max-h-full max-w-full object-contain" />
                       </div>
 
                       <div className="flex-1 flex flex-col justify-between">
                         <div>
                           <div className="flex justify-between items-start leading-none pr-8">
-                            <h3 className="font-extrabold text-xs text-brand-graphite line-clamp-1 hover:text-brand-blue cursor-pointer font-heading">
+                            <h3
+                              onClick={() => navigateTo('detail', item.product.id)}
+                              className="font-extrabold text-xs text-brand-graphite line-clamp-1 hover:text-brand-blue cursor-pointer font-heading transition-colors"
+                            >
                               {item.product.title}
                             </h3>
                             <button
@@ -653,18 +659,19 @@ export const CartPage: React.FC = () => {
                           {/* Plus Minus count */}
                           <div className="flex items-center border border-brand-blue bg-brand-blue text-white rounded-button overflow-hidden text-xs font-bold shadow-soft">
                             <button
+                              type="button"
                               onClick={() => updateQuantity(item.product.id, item.quantity - 1)}
-                              className="px-2 py-1.5 hover:bg-blue-600 transition-colors"
+                              className="px-2 py-1.5 hover:bg-blue-600 transition-colors shrink-0 cursor-pointer"
                               aria-label="Decrease quantity"
                             >
                               <Minus size={11} strokeWidth={3} />
                             </button>
-                            <span className="px-2.5 min-w-full max-w-[20px] text-center select-none">{item.quantity}</span>
+                            <span className="min-w-[28px] px-2 text-center select-none">{item.quantity}</span>
                             <button
                               type="button"
                               disabled={atMaxStock || Boolean(stockIssue?.outOfStock)}
                               onClick={() => updateQuantity(item.product.id, item.quantity + 1)}
-                              className="px-2 py-1.5 hover:bg-blue-600 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                              className="px-2 py-1.5 hover:bg-blue-600 transition-colors shrink-0 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                               aria-label="Increase quantity"
                             >
                               <Plus size={11} strokeWidth={3} />
@@ -679,7 +686,7 @@ export const CartPage: React.FC = () => {
             </div>
 
             {/* Right: Pricing Receipt column (Span 1) */}
-            <div className="col-span-1 flex flex-col gap-5">
+            <div className="md:col-span-1 flex flex-col gap-5">
               {/* Coupon card */}
               {renderCouponCard(false)}
 
@@ -832,7 +839,10 @@ export const CartPage: React.FC = () => {
                     key={`${item.product.id}-${item.product.deliveryTime || ''}`}
                     className="bg-white border border-slate-200/60 rounded-3xl p-4 flex gap-4 shadow-[0_2px_12px_-4px_rgba(0,0,0,0.05)] relative"
                   >
-                    <div className="w-24 h-24 bg-gradient-to-b from-slate-50 to-white border border-slate-100 rounded-2xl p-2.5 flex items-center justify-center shrink-0 shadow-sm relative overflow-hidden">
+                    <div
+                      onClick={() => navigateTo('detail', item.product.id)}
+                      className="w-24 h-24 bg-gradient-to-b from-slate-50 to-white border border-slate-100 rounded-2xl p-2.5 flex items-center justify-center shrink-0 shadow-sm relative overflow-hidden cursor-pointer"
+                    >
                       <div className="absolute inset-0 bg-brand-blue/5 blur-xl rounded-full scale-150 opacity-30 mix-blend-multiply"></div>
                       <img src={item.product.image} alt={item.product.title} className="max-h-full max-w-full object-contain relative z-10 drop-shadow-md" />
                     </div>
@@ -840,7 +850,12 @@ export const CartPage: React.FC = () => {
                     <div className="flex-1 flex flex-col justify-between py-1">
                       <div>
                         <div className="flex justify-between items-start leading-tight pr-8">
-                          <h3 className="font-extrabold text-[13px] text-zinc-800 line-clamp-2 tracking-tight">{item.product.title}</h3>
+                          <h3
+                            onClick={() => navigateTo('detail', item.product.id)}
+                            className="font-extrabold text-[13px] text-zinc-800 line-clamp-2 tracking-tight cursor-pointer hover:text-brand-blue transition-colors"
+                          >
+                            {item.product.title}
+                          </h3>
                           <button
                             onClick={() => removeFromCart(item.product.id)}
                             className="absolute top-4 right-4 w-8 h-8 flex items-center justify-center rounded-full bg-slate-50 hover:bg-slate-100 text-slate-400 hover:text-red-500 transition-colors"
