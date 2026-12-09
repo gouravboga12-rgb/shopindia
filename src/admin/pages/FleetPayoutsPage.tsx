@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { api } from '../../lib/api';
 import { useSocketEvent } from '../../lib/socket';
+import { useAdminConfirm } from '../context/AdminConfirmContext';
 import {
   Wallet, CheckCircle2, XCircle, Clock, AlertTriangle,
   RefreshCw, ShieldCheck, Zap, Calendar, Bike, Wrench, Sparkles,
@@ -29,6 +30,7 @@ interface FleetPayoutsPageProps {
 }
 
 export const FleetPayoutsPage: React.FC<FleetPayoutsPageProps> = ({ onOpenStatement }) => {
+  const { confirmAction } = useAdminConfirm();
   const [roleFilter, setRoleFilter] = useState<'all' | 'delivery' | 'service' | 'both'>('all');
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [dateFilter, setDateFilter] = useState<'all' | 'today' | 'yesterday' | '7d' | '30d' | 'custom'>('all');
@@ -205,7 +207,13 @@ export const FleetPayoutsPage: React.FC<FleetPayoutsPageProps> = ({ onOpenStatem
   };
 
   const handleDeletePayout = async (id: string) => {
-    if (!window.confirm('Are you sure you want to permanently delete this payout record?')) return;
+    const ok = await confirmAction({
+      title: 'Delete Payout Record',
+      message: 'Are you sure you want to permanently delete this payout record?',
+      confirmText: 'Yes, Delete',
+      tone: 'danger',
+    });
+    if (!ok) return;
     try {
       const res: any = await api.delete(`/api/admin/payouts/${id}`);
       if (res?.success) {

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { api } from '../../lib/api';
 import { useSocketEvent } from '../../lib/socket';
+import { useAdminConfirm } from '../context/AdminConfirmContext';
 import {
   Send, X, AlertTriangle,
   DollarSign, Store, User, Clock,
@@ -12,6 +13,7 @@ import {
 type FilterTabType = 'all' | 'pending' | 'active' | 'sla_breached' | 'escalated' | 'refund_requests' | 'closed';
 
 export const SupportPage: React.FC = () => {
+  const { confirmAction } = useAdminConfirm();
   const [tickets, setTickets] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedTicket, setSelectedTicket] = useState<any | null>(null);
@@ -143,7 +145,13 @@ export const SupportPage: React.FC = () => {
   };
 
   const deleteFaq = async (id: string) => {
-    if (!confirm('Are you sure you want to delete this FAQ question?')) return;
+    const ok = await confirmAction({
+      title: 'Delete FAQ Question',
+      message: 'Are you sure you want to delete this FAQ question?',
+      confirmText: 'Yes, Delete',
+      tone: 'danger',
+    });
+    if (!ok) return;
     try {
       const updatedList = adminFaqs.filter(f => f.id !== id);
       await api.put('/api/support/admin/faqs', { faqs: updatedList });
@@ -198,6 +206,13 @@ export const SupportPage: React.FC = () => {
   });
 
   const updateStatus = async (id: string, newStatus: string) => {
+    const ok = await confirmAction({
+      title: 'Update Ticket Status',
+      message: `Are you sure you want to mark this support ticket as "${newStatus.replace('_', ' ')}"?`,
+      confirmText: 'OK, Update',
+      tone: 'primary',
+    });
+    if (!ok) return;
     try {
       await api.patch(`/api/admin/support/tickets/${id}/status`, { status: newStatus });
       if (selectedTicket && (selectedTicket.id === id || selectedTicket._id === id)) {
@@ -255,7 +270,13 @@ export const SupportPage: React.FC = () => {
   };
 
   const handleDeleteMessage = async (msgId: string) => {
-    if (!confirm('Are you sure you want to delete this message from the support thread?')) return;
+    const ok = await confirmAction({
+      title: 'Delete Support Message',
+      message: 'Are you sure you want to delete this message from the support thread?',
+      confirmText: 'Yes, Delete',
+      tone: 'danger',
+    });
+    if (!ok) return;
     try {
       await api.delete(`/api/admin/support/messages/${msgId}`);
       if (selectedTicket) {

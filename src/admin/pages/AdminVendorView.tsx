@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { api } from '../../lib/api';
 import type { ManagedVendor } from '../AdminPortal';
+import { useAdminConfirm } from '../context/AdminConfirmContext';
 import {
   ArrowLeft, ShieldAlert, LayoutDashboard, Package,
   ShoppingBag, BarChart3, Wallet, Wrench,
@@ -66,6 +67,7 @@ const OverviewTab: React.FC<{ vendorId: string }> = ({ vendorId }) => {
 
 // ─── Products Tab ──────────────────────────────────────────────────────────────
 const ProductsTab: React.FC<{ vendorId: string }> = ({ vendorId }) => {
+  const { confirmAction } = useAdminConfirm();
   const [products, setProducts] = useState<any[]>([]);
   const [loading, setLoading]   = useState(true);
   const [deleting, setDeleting] = useState<string | null>(null);
@@ -79,7 +81,13 @@ const ProductsTab: React.FC<{ vendorId: string }> = ({ vendorId }) => {
   useEffect(load, [vendorId]);
 
   const handleDelete = async (pid: string, name: string) => {
-    if (!confirm(`Delete product "${name}"? This cannot be undone.`)) return;
+    const ok = await confirmAction({
+      title: 'Delete Product',
+      message: `Delete product "${name}"? This cannot be undone.`,
+      confirmText: 'Yes, Delete',
+      tone: 'danger',
+    });
+    if (!ok) return;
     setDeleting(pid);
     try {
       await api.delete(`/api/admin/vendors/${vendorId}/products/${pid}`);
@@ -153,6 +161,7 @@ const OrdersTab: React.FC<{ vendorId: string }> = ({ vendorId }) => {
   const [orders, setOrders]   = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [updating, setUpdating] = useState<string | null>(null);
+  const { confirmAction } = useAdminConfirm();
   const [q, setQ] = useState('');
 
   const load = () => {
@@ -164,6 +173,13 @@ const OrdersTab: React.FC<{ vendorId: string }> = ({ vendorId }) => {
   useEffect(load, [vendorId]);
 
   const updateStatus = async (orderId: string, status: string) => {
+    const ok = await confirmAction({
+      title: 'Update Order Status',
+      message: `Are you sure you want to change this order's status to "${status}"?`,
+      confirmText: 'OK, Update',
+      tone: 'primary',
+    });
+    if (!ok) return;
     setUpdating(orderId);
     try {
       await api.patch(`/api/admin/vendors/${vendorId}/orders/${orderId}/status`, { status });

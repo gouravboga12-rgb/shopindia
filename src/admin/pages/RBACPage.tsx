@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { api } from '../../lib/api';
+import { useAdminConfirm } from '../context/AdminConfirmContext';
 import { ShieldCheck, Lock, CheckCircle, Plus, Edit2, Trash2, Key, Users } from 'lucide-react';
 
 interface RoleItem {
@@ -12,6 +13,7 @@ interface RoleItem {
 }
 
 export const RBACPage: React.FC = () => {
+  const { confirmAction } = useAdminConfirm();
   const [roles, setRoles] = useState<RoleItem[]>([]);
   const [permissions, setPermissions] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
@@ -95,7 +97,13 @@ export const RBACPage: React.FC = () => {
   const handleDeleteRole = async (role: RoleItem) => {
     const id = role.id || role._id;
     if (!id || role.isSystem) return;
-    if (!window.confirm(`Are you sure you want to delete the role "${role.displayName}"?`)) return;
+    const ok = await confirmAction({
+      title: 'Delete Admin Role',
+      message: `Are you sure you want to delete the role "${role.displayName}"?`,
+      confirmText: 'Yes, Delete',
+      tone: 'danger',
+    });
+    if (!ok) return;
     try {
       await api.delete(`/api/admin/rbac/roles/${id}`);
       loadData();

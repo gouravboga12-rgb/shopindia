@@ -1,10 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import { api } from '../../lib/api';
+import { useAdminConfirm } from '../context/AdminConfirmContext';
 import { Search, UserX, Ban, CheckCircle, Download, Trash2, AlertTriangle, Loader2 } from 'lucide-react';
 
 const ROLES = ['all', 'customer', 'vendor', 'rider', 'regional_admin', 'super_admin'];
 
 export const UsersPage: React.FC = () => {
+  const { confirmAction } = useAdminConfirm();
   const [users, setUsers] = useState<any[]>([]);
   const [role, setRole] = useState('all');
   const [q, setQ] = useState('');
@@ -24,6 +26,22 @@ export const UsersPage: React.FC = () => {
   useEffect(load, [role]);
 
   const updateStatus = async (id: string, newStatus: string) => {
+    const targetUser = users.find((u) => (u.id || u._id) === id);
+    const label = newStatus === 'active' ? 'Activate' : newStatus === 'suspended' ? 'Suspend' : 'Block';
+    const ok = await confirmAction({
+      title: `${label} User Account`,
+      message: `Are you sure you want to ${label.toLowerCase()} "${targetUser?.name || targetUser?.email || 'this user'}"?`,
+      confirmText: `OK, ${label}`,
+      tone: newStatus === 'active' ? 'success' : newStatus === 'suspended' ? 'warning' : 'danger',
+      details: targetUser
+        ? [
+            { label: 'Name', value: targetUser.name || '—' },
+            { label: 'Email', value: targetUser.email || '—' },
+            { label: 'New Status', value: newStatus.toUpperCase() },
+          ]
+        : undefined,
+    });
+    if (!ok) return;
     try {
       await api.patch(`/api/admin/users/${id}/status`, { status: newStatus });
       load();

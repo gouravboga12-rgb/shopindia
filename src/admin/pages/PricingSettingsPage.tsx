@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { api } from '../../lib/api';
+import { useAdminConfirm } from '../context/AdminConfirmContext';
 import {
   ShoppingBag, Zap, ShieldCheck, History,
   Save, Plus, Trash2, CheckCircle2, AlertCircle, RefreshCw,
@@ -194,6 +195,7 @@ const Time12HourPicker: React.FC<{
 };
 
 export const PricingSettingsPage: React.FC = () => {
+  const { confirmAction } = useAdminConfirm();
   const [activeTab, setActiveTab] = useState<'shop' | 'quick' | 'taxes' | 'blackout' | 'audit'>('shop');
   const [loading, setLoading] = useState(true);
   const [savingKey, setSavingKey] = useState<string | null>(null);
@@ -478,7 +480,13 @@ export const PricingSettingsPage: React.FC = () => {
   };
 
   const handleDeleteRule = async (id: string) => {
-    if (!window.confirm('Are you sure you want to delete this commission rule?')) return;
+    const ok = await confirmAction({
+      title: 'Delete Commission Rule',
+      message: 'Are you sure you want to delete this commission rule?',
+      confirmText: 'Yes, Delete',
+      tone: 'danger',
+    });
+    if (!ok) return;
     try {
       await api.delete(`/api/admin/pricing/rules/${id}`);
       showToast('Commission rule deleted');
@@ -489,7 +497,13 @@ export const PricingSettingsPage: React.FC = () => {
   };
 
   const handleDeleteAuditLog = async (id: string) => {
-    if (!window.confirm('Are you sure you want to delete this activity log record?')) return;
+    const ok = await confirmAction({
+      title: 'Delete Activity Log',
+      message: 'Are you sure you want to delete this activity log record?',
+      confirmText: 'Yes, Delete',
+      tone: 'danger',
+    });
+    if (!ok) return;
     try {
       await api.delete(`/api/admin/pricing/audit-logs/${id}`);
       setAuditLogs(prev => prev.filter(l => l.id !== id));
@@ -500,7 +514,13 @@ export const PricingSettingsPage: React.FC = () => {
   };
 
   const handleClearAllAuditLogs = async () => {
-    if (!window.confirm('Are you sure you want to permanently clear ALL activity history? This will delete the entire audit log from the database.')) return;
+    const ok = await confirmAction({
+      title: 'Clear All Activity History',
+      message: 'Are you sure you want to permanently clear ALL activity history? This will delete the entire audit log from the database.',
+      confirmText: 'Yes, Clear All',
+      tone: 'danger',
+    });
+    if (!ok) return;
     try {
       await api.delete('/api/admin/pricing/audit-logs');
       setAuditLogs([]);

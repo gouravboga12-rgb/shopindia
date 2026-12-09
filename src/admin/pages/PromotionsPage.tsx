@@ -1,11 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import { api } from '../../lib/api';
+import { useAdminConfirm } from '../context/AdminConfirmContext';
 import {
   Image as ImageIcon, Plus, Trash2, Power, Eye, Check, Sparkles, Award,
   Zap, ArrowUp, ArrowDown, Search, X, CheckCircle2, ShoppingBag, Clock
 } from 'lucide-react';
 
 export const PromotionsPage: React.FC = () => {
+  const { confirmAction } = useAdminConfirm();
   const [activeTab, setActiveTab] = useState<'banners' | 'deals' | 'spotlight'>('banners');
 
   // Hero Banners State
@@ -151,6 +153,15 @@ export const PromotionsPage: React.FC = () => {
   };
 
   const toggleStatus = async (id: string) => {
+    const target = banners.find((b) => b.id === id);
+    const nextAction = target?.isActive ? 'disable' : 'enable';
+    const ok = await confirmAction({
+      title: `${target?.isActive ? 'Disable' : 'Enable'} Hero Slide`,
+      message: `Are you sure you want to ${nextAction} promotional banner "${target?.title || 'Untitled Banner'}"?`,
+      confirmText: `OK, ${target?.isActive ? 'Disable' : 'Enable'}`,
+      tone: target?.isActive ? 'warning' : 'success',
+    });
+    if (!ok) return;
     try {
       await api.patch(`/api/admin/banners/${id}/toggle`, {});
       load();
@@ -158,7 +169,13 @@ export const PromotionsPage: React.FC = () => {
   };
 
   const deleteBanner = async (id: string) => {
-    if (!confirm('Are you sure you want to delete this promotional banner?')) return;
+    const ok = await confirmAction({
+      title: 'Delete Promotional Banner',
+      message: 'Are you sure you want to delete this promotional banner?',
+      confirmText: 'Yes, Delete',
+      tone: 'danger',
+    });
+    if (!ok) return;
     try {
       await api.delete(`/api/admin/banners/${id}`);
       load();

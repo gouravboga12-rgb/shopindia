@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Tag, Plus, Edit3, Trash2, CheckCircle2, XCircle, Loader2, X, Users, Calendar, ShieldCheck } from 'lucide-react';
 import { api } from '../../lib/api';
+import { useAdminConfirm } from '../context/AdminConfirmContext';
 
 interface CouponItem {
   id: string;
@@ -30,6 +31,7 @@ const DEFAULT_FORM = {
 };
 
 export const OffersPage: React.FC = () => {
+  const { confirmAction } = useAdminConfirm();
   const [coupons, setCoupons] = useState<CouponItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -111,6 +113,15 @@ export const OffersPage: React.FC = () => {
   };
 
   const handleToggle = async (id: string) => {
+    const target = coupons.find((c) => c.id === id);
+    const nextAction = target?.isActive ? 'disable' : 'enable';
+    const ok = await confirmAction({
+      title: `${target?.isActive ? 'Disable' : 'Enable'} Coupon`,
+      message: `Are you sure you want to ${nextAction} coupon "${target?.code || ''}"?`,
+      confirmText: `OK, ${target?.isActive ? 'Disable' : 'Enable'}`,
+      tone: target?.isActive ? 'warning' : 'success',
+    });
+    if (!ok) return;
     try {
       await api.patch(`/api/admin/offers/${id}/toggle`, {});
       await fetchCoupons();
@@ -120,7 +131,13 @@ export const OffersPage: React.FC = () => {
   };
 
   const handleDelete = async (c: CouponItem) => {
-    if (!window.confirm(`Delete coupon "${c.code}"?`)) return;
+    const ok = await confirmAction({
+      title: 'Delete Coupon',
+      message: `Delete coupon "${c.code}"? This cannot be undone.`,
+      confirmText: 'Yes, Delete',
+      tone: 'danger',
+    });
+    if (!ok) return;
     try {
       await api.delete(`/api/admin/offers/${c.id}`);
       await fetchCoupons();

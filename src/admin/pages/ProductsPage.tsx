@@ -1,8 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { api } from '../../lib/api';
+import { useAdminConfirm } from '../context/AdminConfirmContext';
 import { Search, Trash2, Edit2, X, Package, Zap, Truck, Flame, TrendingDown, RefreshCw, MapPin } from 'lucide-react';
 
 export const ProductsPage: React.FC = () => {
+  const { confirmAction } = useAdminConfirm();
   const [products, setProducts] = useState<any[]>([]);
   const [q, setQ] = useState('');
   const [fulfillmentFilter, setFulfillmentFilter] = useState('all');
@@ -60,7 +62,13 @@ export const ProductsPage: React.FC = () => {
   };
 
   const handleDelete = async (id: string, name: string) => {
-    if (!confirm(`Are you sure you want to delete "${name}" from the catalog?`)) return;
+    const ok = await confirmAction({
+      title: 'Delete Catalog Product',
+      message: `Are you sure you want to delete "${name}" from the catalog?`,
+      confirmText: 'Yes, Delete',
+      tone: 'danger',
+    });
+    if (!ok) return;
     try {
       await api.delete(`/api/admin/products/${id}`);
       load();

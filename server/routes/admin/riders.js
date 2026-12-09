@@ -59,16 +59,27 @@ router.patch('/:id', async (req, res) => {
       const data = {};
       if (isActive !== undefined) data.isActive = isActive;
       if (payoutAmount !== undefined) {
-        data.walletBalance = { decrement: payoutAmount };
+        const amount = Number(payoutAmount);
+        if (!Number.isFinite(amount) || amount <= 0) {
+          return res.status(400).json({ error: 'Invalid payout amount.' });
+        }
+        const existing = await prisma.riderProfile.findUnique({
+          where: { userId: id },
+          select: { walletBalance: true },
+        });
+        if (!existing) {
+          return res.status(404).json({ error: 'Rider profile not found.' });
+        }
+        data.walletBalance = Math.max(0, Number(((existing.walletBalance || 0) - amount).toFixed(2)));
       }
-      
+
       updatedProfile = await prisma.riderProfile.update({
         where: { userId: id },
         data
       });
     }
 
-    res.json({ message: 'Rider updated successfully' });
+    res.json({ message: 'Rider updated successfully', profile: updatedProfile });
   } catch (error) {
     console.error('Error updating rider:', error);
     res.status(500).json({ error: 'Failed to update rider' });

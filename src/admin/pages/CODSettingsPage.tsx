@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { api } from '../../lib/api';
+import { useAdminConfirm } from '../context/AdminConfirmContext';
 import {
   Banknote,
   ShieldAlert,
@@ -73,6 +74,7 @@ interface SuperBankDetails {
 }
 
 export const CODSettingsPage: React.FC = () => {
+  const { confirmAction } = useAdminConfirm();
   // Navigation Tabs
   const [activeTab, setActiveTab] = useState<'ledger' | 'fleet' | 'settings'>('ledger');
 
@@ -257,9 +259,13 @@ export const CODSettingsPage: React.FC = () => {
   };
 
   const handleVerifyBankPayment = async (remittanceId: string) => {
-    if (!window.confirm('Confirm that you have checked the company bank statement and received this offline transfer?')) {
-      return;
-    }
+    const ok = await confirmAction({
+      title: 'Verify Offline Bank Transfer',
+      message: 'Confirm that you have checked the company bank statement and received this offline transfer?',
+      confirmText: 'OK, Verify Payment',
+      tone: 'success',
+    });
+    if (!ok) return;
     setVerifyingId(remittanceId);
     try {
       const res: any = await api.post(`/api/admin/cod-settings/remittances/${remittanceId}/verify-bank`, {});
@@ -333,7 +339,13 @@ export const CODSettingsPage: React.FC = () => {
     const confirmMsg = rider.isActive
       ? `Are you sure you want to SUSPEND rider ${rider.name}? They will be blocked from receiving new orders until their cash due is settled.`
       : `Reactivate rider ${rider.name} to receive orders?`;
-    if (!window.confirm(confirmMsg)) return;
+    const ok = await confirmAction({
+      title: rider.isActive ? 'Suspend Rider' : 'Reactivate Rider',
+      message: confirmMsg,
+      confirmText: rider.isActive ? 'OK, Suspend' : 'OK, Reactivate',
+      tone: rider.isActive ? 'warning' : 'success',
+    });
+    if (!ok) return;
 
     try {
       const res: any = await api.patch(`/api/admin/cod-settings/riders/${rider.id}/toggle-active`, {});

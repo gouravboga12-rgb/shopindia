@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { api } from '../../lib/api';
 import { useQuickDepartments } from '../../hooks/useQuickDepartments';
+import { useAdminConfirm } from '../context/AdminConfirmContext';
 import {
   Plus, Edit2, Trash2, Eye, EyeOff, Tag, Award, Star, Search,
   ShoppingBag, Zap, Wrench, UtensilsCrossed, Apple, Pill, Car, Home,
@@ -112,6 +113,7 @@ const VERTICAL_METADATA: Record<string, {
 };
 
 export const CategoriesPage: React.FC = () => {
+  const { confirmAction } = useAdminConfirm();
   const [activeTab, setActiveTab] = useState<'categories' | 'brands'>('categories');
 
   // Dynamic Quick Departments
@@ -271,7 +273,13 @@ export const CategoriesPage: React.FC = () => {
   };
 
   const deleteDept = async (id: string, label: string) => {
-    if (!confirm(`Delete custom major department "${label}"? Any existing categories under it will remain safe.`)) return;
+    const ok = await confirmAction({
+      title: 'Delete Major Department',
+      message: `Delete custom major department "${label}"? Any existing categories under it will remain safe.`,
+      confirmText: 'Yes, Delete',
+      tone: 'danger',
+    });
+    if (!ok) return;
     try {
       await api.delete(`/api/admin/categories/departments/${id}`);
       await refreshDepts();
@@ -314,6 +322,15 @@ export const CategoriesPage: React.FC = () => {
   };
 
   const toggleCat = async (id: string) => {
+    const target = cats.find(c => c.id === id);
+    const nextAction = target?.isActive ? 'disable' : 'enable';
+    const ok = await confirmAction({
+      title: `${target?.isActive ? 'Disable' : 'Enable'} Category`,
+      message: `Are you sure you want to ${nextAction} category "${target?.name || 'this category'}"?`,
+      confirmText: `OK, ${target?.isActive ? 'Disable' : 'Enable'}`,
+      tone: target?.isActive ? 'warning' : 'success',
+    });
+    if (!ok) return;
     try { await api.patch(`/api/admin/categories/${id}/toggle`, {}); loadCategories(); }
     catch (err: any) { alert(err.message); }
   };
@@ -323,7 +340,13 @@ export const CategoriesPage: React.FC = () => {
     const msg = prodCount > 0
       ? `Delete category "${c.name}"?\n\nIt currently has ${prodCount} product(s) attached. If you delete it, these products will safely become uncategorized and remain in your catalog.`
       : `Delete category "${c.name}"?`;
-    if (!confirm(msg)) return;
+    const ok = await confirmAction({
+      title: 'Delete Category',
+      message: msg,
+      confirmText: 'Yes, Delete',
+      tone: 'danger',
+    });
+    if (!ok) return;
     try { await api.delete(`/api/admin/categories/${c.id}`); loadCategories(); }
     catch (err: any) { alert(err.message); }
   };
@@ -395,6 +418,15 @@ export const CategoriesPage: React.FC = () => {
   };
 
   const toggleBrandActive = async (id: string) => {
+    const target = brands.find(b => b.id === id);
+    const nextAction = target?.isActive ? 'disable' : 'enable';
+    const ok = await confirmAction({
+      title: `${target?.isActive ? 'Disable' : 'Enable'} Brand`,
+      message: `Are you sure you want to ${nextAction} brand "${target?.name || 'this brand'}"?`,
+      confirmText: `OK, ${target?.isActive ? 'Disable' : 'Enable'}`,
+      tone: target?.isActive ? 'warning' : 'success',
+    });
+    if (!ok) return;
     try {
       await api.patch(`/api/admin/brands/${id}/toggle`, {});
       loadBrands();
@@ -404,6 +436,14 @@ export const CategoriesPage: React.FC = () => {
   };
 
   const toggleBrandFeatured = async (id: string) => {
+    const target = brands.find(b => b.id === id);
+    const ok = await confirmAction({
+      title: 'Update Featured Brand',
+      message: `${target?.isFeatured ? 'Remove' : 'Mark'} "${target?.name || 'this brand'}" ${target?.isFeatured ? 'from' : 'as'} featured brand?`,
+      confirmText: 'OK, Update',
+      tone: 'primary',
+    });
+    if (!ok) return;
     try {
       await api.patch(`/api/admin/brands/${id}/featured`, {});
       loadBrands();
@@ -413,7 +453,13 @@ export const CategoriesPage: React.FC = () => {
   };
 
   const removeBrand = async (id: string, name: string) => {
-    if (!confirm(`Delete official brand "${name}"? Existing products under this brand will retain their label.`)) return;
+    const ok = await confirmAction({
+      title: 'Delete Official Brand',
+      message: `Delete official brand "${name}"? Existing products under this brand will retain their label.`,
+      confirmText: 'Yes, Delete',
+      tone: 'danger',
+    });
+    if (!ok) return;
     try {
       await api.delete(`/api/admin/brands/${id}`);
       loadBrands();

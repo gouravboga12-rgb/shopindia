@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { api } from '../../lib/api';
 import { useSocketEvent } from '../../lib/socket';
+import { useAdminConfirm } from '../context/AdminConfirmContext';
 import {
   CheckCircle, XCircle, Ban, Search, LayoutDashboard,
   Phone, Mail, MapPin, ExternalLink, MessageCircle,
@@ -37,6 +38,7 @@ interface Props {
 }
 
 export const VendorsPage: React.FC<Props> = ({ onManage, initialFilter }) => {
+  const { confirmAction } = useAdminConfirm();
   const [vendors, setVendors]               = useState<any[]>([]);
   const [filter, setFilter]                 = useState(initialFilter || 'all');
   const [serviceFilter, setServiceFilter]   = useState('all');
@@ -75,6 +77,25 @@ export const VendorsPage: React.FC<Props> = ({ onManage, initialFilter }) => {
   useSocketEvent('admin:vendor_status_changed', () => {
     load();
   });
+
+  const confirmVendorApproval = async (v: any, approvalStatus: 'approved' | 'suspended') => {
+    const id = v.id || v._id;
+    const isSuspend = approvalStatus === 'suspended';
+    const ok = await confirmAction({
+      title: isSuspend ? 'Suspend Vendor Account' : v.approvalStatus === 'suspended' ? 'Reinstate Vendor Account' : 'Approve Vendor Account',
+      message: isSuspend
+        ? `Are you sure you want to suspend "${v.businessName}"? Their store and products will be paused from customer checkout.`
+        : `Are you sure you want to approve "${v.businessName}" to sell on ShopIndia?`,
+      confirmText: isSuspend ? 'OK, Suspend' : 'OK, Approve',
+      tone: isSuspend ? 'warning' : 'success',
+      details: [
+        { label: 'Business', value: v.businessName },
+        ...(v.city ? [{ label: 'Location', value: v.city }] : []),
+      ],
+    });
+    if (!ok) return;
+    await approve(id, approvalStatus);
+  };
 
   const approve = async (id: string, approvalStatus: string) => {
     setActionId(id);
@@ -480,7 +501,7 @@ export const VendorsPage: React.FC<Props> = ({ onManage, initialFilter }) => {
                             {v.approvalStatus === 'pending' && (
                               <>
                                 <button
-                                  onClick={() => approve(v.id || v._id, 'approved')}
+                                  onClick={() => confirmVendorApproval(v, 'approved')}
                                   disabled={actionId === (v.id || v._id)}
                                   className="p-1.5 rounded-lg bg-emerald-50 text-emerald-600 hover:bg-emerald-100 transition-colors cursor-pointer"
                                   title="Approve Vendor Account"
@@ -498,7 +519,7 @@ export const VendorsPage: React.FC<Props> = ({ onManage, initialFilter }) => {
                             )}
                             {v.approvalStatus === 'approved' && (
                               <button
-                                onClick={() => approve(v.id || v._id, 'suspended')}
+                                onClick={() => confirmVendorApproval(v, 'suspended')}
                                 disabled={actionId === (v.id || v._id)}
                                 className="p-1.5 rounded-lg bg-gray-100 text-gray-600 hover:bg-gray-200 transition-colors cursor-pointer"
                                 title="Suspend Vendor Account"
@@ -508,7 +529,7 @@ export const VendorsPage: React.FC<Props> = ({ onManage, initialFilter }) => {
                             )}
                             {v.approvalStatus === 'suspended' && (
                               <button
-                                onClick={() => approve(v.id || v._id, 'approved')}
+                                onClick={() => confirmVendorApproval(v, 'approved')}
                                 disabled={actionId === (v.id || v._id)}
                                 className="p-1.5 rounded-lg bg-emerald-50 text-emerald-600 hover:bg-emerald-100 transition-colors cursor-pointer"
                                 title="Reinstate Vendor Account"

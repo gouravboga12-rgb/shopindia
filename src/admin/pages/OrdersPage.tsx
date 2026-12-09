@@ -1,12 +1,14 @@
 import React, { useEffect, useState } from 'react';
 import { api } from '../../lib/api';
 import { useSocketEvent } from '../../lib/socket';
+import { useAdminConfirm } from '../context/AdminConfirmContext';
 import { Search, RefreshCw, Eye, Download, Calendar, Trash2 } from 'lucide-react';
 import { OrderDetailsModal } from '../components/OrderDetailsModal';
 import { generateAndPrintInvoice } from '../../utils/invoiceGenerator';
 import { PaginationBar } from '../../components/common/PaginationBar';
 
 export const OrdersPage: React.FC = () => {
+  const { confirmAction } = useAdminConfirm();
   const [orders, setOrders] = useState<any[]>([]);
   const [q, setQ] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
@@ -50,6 +52,21 @@ export const OrdersPage: React.FC = () => {
   });
 
   const handleStatusChange = async (orderId: string, newStatus: string) => {
+    const targetOrder = orders.find((o) => o.id === orderId || o._id === orderId);
+    const ok = await confirmAction({
+      title: 'Update Order Status',
+      message: `Change status for order ${targetOrder?.orderNumber ? `#${targetOrder.orderNumber}` : ''} to "${newStatus.replace(/_/g, ' ')}"?`,
+      confirmText: 'OK, Update Status',
+      tone: 'primary',
+      details: targetOrder
+        ? [
+            { label: 'Order', value: targetOrder.orderNumber || orderId },
+            { label: 'Current Status', value: String(targetOrder.status || '').replace(/_/g, ' ').toUpperCase() },
+            { label: 'New Status', value: newStatus.replace(/_/g, ' ').toUpperCase() },
+          ]
+        : undefined,
+    });
+    if (!ok) return;
     setUpdatingId(orderId);
     try {
       await api.patch(`/api/admin/orders/${orderId}/status`, { status: newStatus });

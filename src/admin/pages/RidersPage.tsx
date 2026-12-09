@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { api } from '../../lib/api';
-import { Search, CheckCircle, Ban, Truck, Trash2, AlertTriangle, X, MapPin, Banknote, ShieldAlert, Wrench, Bike, RefreshCw, Download, ShieldCheck, FileText, ExternalLink } from 'lucide-react';
+import { Search, CheckCircle, Ban, Truck, Trash2, AlertTriangle, X, MapPin, Banknote, ShieldAlert, Wrench, Bike, RefreshCw, Download, ShieldCheck, FileText, ExternalLink, Copy, Check, CreditCard, Smartphone, CheckCircle2 } from 'lucide-react';
 
 export const RidersPage: React.FC = () => {
   const [riders, setRiders] = useState<any[]>([]);
@@ -16,6 +16,11 @@ export const RidersPage: React.FC = () => {
   const [suspending, setSuspending] = useState(false);
   const [inspectRiderDocs, setInspectRiderDocs] = useState<any | null>(null);
   const [previewPhoto, setPreviewPhoto] = useState<{ title: string; url: string } | null>(null);
+  const [payoutTarget, setPayoutTarget] = useState<any | null>(null);
+  const [clearingDues, setClearingDues] = useState(false);
+  const [payoutNote, setPayoutNote] = useState('');
+  const [copiedField, setCopiedField] = useState<string | null>(null);
+  const [feedbackMsg, setFeedbackMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   const load = () => {
     setLoading(true);
@@ -27,33 +32,58 @@ export const RidersPage: React.FC = () => {
 
   useEffect(load, []);
 
+  const showFeedback = (type: 'success' | 'error', text: string) => {
+    setFeedbackMsg({ type, text });
+    setTimeout(() => setFeedbackMsg(null), 4000);
+  };
+
+  const handleCopyDetail = async (field: string, value: string) => {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopiedField(field);
+      setTimeout(() => setCopiedField(null), 2000);
+    } catch {
+      showFeedback('error', 'Failed to copy to clipboard.');
+    }
+  };
+
   const handleToggleSuspend = async () => {
     if (!suspendTarget) return;
     setSuspending(true);
+    const nextStatus = suspendTarget.currentStatus !== 'active' ? 'active' : 'suspended';
     try {
       await api.patch(`/api/admin/riders/${suspendTarget.id}`, {
-        status: suspendTarget.currentStatus === 'suspended' ? 'active' : 'suspended',
+        status: nextStatus,
       });
+      showFeedback('success', `Rider ${suspendTarget.name} marked as ${nextStatus}.`);
       load();
-    } catch (err: any) { alert(err.message); } finally {
+    } catch (err: any) {
+      showFeedback('error', err.message || 'Failed to update rider status.');
+    } finally {
       setSuspending(false);
       setSuspendTarget(null);
     }
   };
 
-  const updateStatus = async (id: string, newStatus: string) => {
+  const handleConfirmClearDues = async () => {
+    if (!payoutTarget) return;
+    const amount = Number(payoutTarget.riderProfile?.walletBalance || 0);
+    if (amount <= 0) return;
+    setClearingDues(true);
     try {
-      await api.patch(`/api/admin/riders/${id}`, { status: newStatus });
+      await api.patch(`/api/admin/riders/${payoutTarget.id}`, {
+        payoutAmount: amount,
+        paymentRef: payoutNote.trim() || undefined,
+      });
+      showFeedback('success', `Cleared ₹${amount.toLocaleString('en-IN')} dues for ${payoutTarget.name}.`);
+      setPayoutTarget(null);
+      setPayoutNote('');
       load();
-    } catch (err: any) { alert(err.message); }
-  };
-
-  const processPayout = async (id: string, amount: number) => {
-    if (!amount || amount <= 0) return;
-    try {
-      await api.patch(`/api/admin/riders/${id}`, { payoutAmount: amount });
-      load();
-    } catch (err: any) { alert(err.message); }
+    } catch (err: any) {
+      showFeedback('error', err.message || 'Failed to clear rider dues.');
+    } finally {
+      setClearingDues(false);
+    }
   };
 
   const handleDeleteRider = async () => {
@@ -133,6 +163,16 @@ export const RidersPage: React.FC = () => {
           <h1 className="text-2xl font-bold text-gray-900 font-heading">Delivery Rider Operations</h1>
           <p className="text-sm text-gray-500">Track operating cities, partner trade roles, live GPS, and COD cash float</p>
         </div>
+        {feedbackMsg && (
+          <div className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 border shadow-2xs ${
+            feedbackMsg.type === 'success'
+              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+              : 'bg-red-50 text-red-700 border-red-200'
+          }`}>
+            {feedbackMsg.type === 'success' ? <CheckCircle2 className="w-4 h-4 shrink-0" /> : <AlertTriangle className="w-4 h-4 shrink-0" />}
+            <span>{feedbackMsg.text}</span>
+          </div>
+        )}
 
         <div className="flex items-center gap-2">
           <button
@@ -329,7 +369,12 @@ export const RidersPage: React.FC = () => {
                     <p className="font-numbers font-bold text-gray-900">₹{profile?.walletBalance || 0}</p>
                     {profile?.walletBalance > 0 && (
                       <button
-                        onClick={() => processPayout(r.id, profile.walletBalance)}
+                        type="button"
+                        onClick={() => {
+                          setPayoutNote('');
+                          setCopiedField(null);
+                          setPayoutTarget(r);
+                        }}
                         className="text-xs text-blue-600 font-semibold hover:underline mt-1 cursor-pointer block"
                       >
                         Clear Dues
@@ -372,7 +417,7 @@ export const RidersPage: React.FC = () => {
                       </button>
 
                       {r.status !== 'active' && (
-                        <button title="Activate Rider" onClick={() => updateStatus(r.id, 'active')} className="p-1.5 text-emerald-600 bg-emerald-50 rounded-lg hover:bg-emerald-100 transition-colors cursor-pointer">
+                        <button title="Activate Rider" onClick={() => setSuspendTarget({ id: r.id, name: r.name, currentStatus: r.status })} className="p-1.5 text-emerald-600 bg-emerald-50 rounded-lg hover:bg-emerald-100 transition-colors cursor-pointer">
                           <CheckCircle className="w-4 h-4" />
                         </button>
                       )}
@@ -403,22 +448,22 @@ export const RidersPage: React.FC = () => {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
           <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-amber-100 space-y-4 animate-in fade-in zoom-in-95">
             <div className="flex items-center justify-between">
-              <div className={`p-2.5 rounded-2xl flex items-center gap-2 ${suspendTarget.currentStatus === 'suspended' ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>
-                {suspendTarget.currentStatus === 'suspended'
+              <div className={`p-2.5 rounded-2xl flex items-center gap-2 ${suspendTarget.currentStatus !== 'active' ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>
+                {suspendTarget.currentStatus !== 'active'
                   ? <CheckCircle className="w-5 h-5 text-emerald-600" />
                   : <Ban className="w-5 h-5 text-amber-600" />}
                 <span className="font-bold text-sm">
-                  {suspendTarget.currentStatus === 'suspended' ? 'Reactivate Rider Account' : 'Suspend Rider Account'}
+                  {suspendTarget.currentStatus !== 'active' ? 'Activate Rider Account' : 'Suspend Rider Account'}
                 </span>
               </div>
-              <button onClick={() => setSuspendTarget(null)} className="p-1.5 text-gray-400 hover:text-gray-600 rounded-lg">
+              <button onClick={() => setSuspendTarget(null)} className="p-1.5 text-gray-400 hover:text-gray-600 rounded-lg cursor-pointer">
                 <X className="w-4 h-4" />
               </button>
             </div>
 
             <p className="text-sm text-gray-600 leading-relaxed">
-              {suspendTarget.currentStatus === 'suspended' ? (
-                <>Are you sure you want to <strong>reactivate</strong> rider <strong>"{suspendTarget.name}"</strong>? They will immediately appear on dispatch radar and can receive order assignments.</>
+              {suspendTarget.currentStatus !== 'active' ? (
+                <>Are you sure you want to <strong>activate</strong> rider <strong>"{suspendTarget.name}"</strong>? They will immediately appear on dispatch radar and can receive order assignments.</>
               ) : (
                 <>Are you sure you want to <strong>suspend</strong> rider <strong>"{suspendTarget.name}"</strong>? They will be blocked from receiving orders and their app login will be restricted until reactivated.</>
               )}
@@ -437,12 +482,12 @@ export const RidersPage: React.FC = () => {
                 type="button"
                 disabled={suspending}
                 onClick={handleToggleSuspend}
-                className={`px-5 py-2 text-xs font-bold text-white rounded-xl transition-colors cursor-pointer shadow-sm ${suspendTarget.currentStatus === 'suspended'
+                className={`px-5 py-2 text-xs font-bold text-white rounded-xl transition-colors cursor-pointer shadow-sm ${suspendTarget.currentStatus !== 'active'
                     ? 'bg-emerald-600 hover:bg-emerald-700'
                     : 'bg-amber-600 hover:bg-amber-700'
                   }`}
               >
-                {suspending ? 'Updating...' : suspendTarget.currentStatus === 'suspended' ? 'Confirm Reactivation' : 'Confirm Suspension'}
+                {suspending ? 'Updating...' : suspendTarget.currentStatus !== 'active' ? 'Confirm Activation' : 'Confirm Suspension'}
               </button>
             </div>
           </div>
@@ -659,6 +704,190 @@ export const RidersPage: React.FC = () => {
           </div>
         </div>
       )}
+      {/* Clear Dues & Rider Payout Confirmation Modal */}
+      {payoutTarget && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4"
+          onClick={() => !clearingDues && setPayoutTarget(null)}
+        >
+          <div
+            className="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl border border-blue-100 space-y-4 animate-in fade-in zoom-in-95"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between pb-3 border-b border-gray-100">
+              <div className="flex items-center gap-2.5">
+                {payoutTarget.riderProfile?.photoUrl || payoutTarget.avatar ? (
+                  <img
+                    src={payoutTarget.riderProfile?.photoUrl || payoutTarget.avatar}
+                    alt={payoutTarget.name}
+                    className="w-11 h-11 rounded-full object-cover border-2 border-blue-200 shrink-0"
+                  />
+                ) : (
+                  <div className="w-11 h-11 rounded-full bg-blue-50 text-blue-700 flex items-center justify-center font-bold text-sm shrink-0">
+                    <Banknote className="w-5 h-5 text-blue-600" />
+                  </div>
+                )}
+                <div>
+                  <h3 className="font-bold text-gray-900 text-sm">Confirm Rider Payout & Clear Dues</h3>
+                  <p className="text-xs text-gray-500">
+                    {payoutTarget.name} • {payoutTarget.phone || payoutTarget.email}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={clearingDues}
+                onClick={() => setPayoutTarget(null)}
+                className="p-1.5 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-lg cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Highlighted Amount */}
+            <div className="p-4 rounded-2xl bg-blue-50/70 border border-blue-200 flex items-center justify-between">
+              <div>
+                <span className="text-[11px] font-bold uppercase tracking-wider text-blue-700 block">
+                  Payable Dues Amount
+                </span>
+                <span className="text-xs text-slate-600">
+                  Wallet balance will be settled to ₹0 on confirmation
+                </span>
+              </div>
+              <span className="text-2xl font-black font-numbers text-[#0F2C59]">
+                ₹{Number(payoutTarget.riderProfile?.walletBalance || 0).toLocaleString('en-IN')}
+              </span>
+            </div>
+
+            {/* Banking & UPI Details */}
+            {(() => {
+              const rp = payoutTarget.riderProfile || {};
+              const hasUpi = Boolean(rp.upiId && String(rp.upiId).trim());
+              const hasBank = Boolean(rp.accountNumber && String(rp.accountNumber).trim());
+              return (
+                <div className="space-y-3">
+                  <div className="text-xs font-bold text-gray-800 uppercase tracking-wider">
+                    Rider Banking &amp; UPI Details
+                  </div>
+
+                  {!hasUpi && !hasBank ? (
+                    <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 text-xs text-amber-800 flex items-start gap-2.5">
+                      <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                      <span>
+                        This rider has not added UPI or Bank Account details yet. Please verify payment manually before clearing dues.
+                      </span>
+                    </div>
+                  ) : (
+                    <div className="space-y-2.5">
+                      {hasUpi && (
+                        <div className="p-3 rounded-2xl bg-gray-50 border border-gray-200 flex items-center justify-between gap-3">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <div className="w-8 h-8 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+                              <Smartphone className="w-4 h-4" />
+                            </div>
+                            <div className="min-w-0">
+                              <span className="text-[10px] font-bold uppercase text-gray-500 block">UPI ID</span>
+                              <span className="text-xs font-bold font-mono text-gray-900 break-all">{rp.upiId}</span>
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleCopyDetail('upi', rp.upiId)}
+                            className="px-2.5 py-1.5 rounded-lg bg-white border border-gray-200 hover:bg-gray-100 text-[11px] font-bold text-gray-700 flex items-center gap-1 shrink-0 cursor-pointer"
+                          >
+                            {copiedField === 'upi' ? <><Check className="w-3 h-3 text-emerald-600" /> Copied</> : <><Copy className="w-3 h-3" /> Copy</>}
+                          </button>
+                        </div>
+                      )}
+
+                      {hasBank && (
+                        <div className="p-3.5 rounded-2xl bg-gray-50 border border-gray-200 space-y-2 text-xs">
+                          <div className="flex items-center gap-2 text-gray-800 font-bold pb-1.5 border-b border-gray-200/80">
+                            <CreditCard className="w-4 h-4 text-[#0F2C59]" />
+                            <span>Bank Account Transfer Details</span>
+                          </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            <div>
+                              <span className="text-[10px] text-gray-500 uppercase font-semibold block">Account Holder</span>
+                              <span className="font-bold text-gray-900">{rp.accountHolder || payoutTarget.name}</span>
+                            </div>
+                            <div>
+                              <span className="text-[10px] text-gray-500 uppercase font-semibold block">Bank Name</span>
+                              <span className="font-bold text-gray-900">{rp.bankName || 'Not provided'}</span>
+                            </div>
+                          </div>
+                          <div className="flex items-center justify-between gap-2 pt-1">
+                            <div>
+                              <span className="text-[10px] text-gray-500 uppercase font-semibold block">Account Number</span>
+                              <span className="font-bold font-mono text-gray-900">{rp.accountNumber}</span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => handleCopyDetail('acc', rp.accountNumber)}
+                              className="px-2.5 py-1 rounded-lg bg-white border border-gray-200 hover:bg-gray-100 text-[11px] font-bold text-gray-700 flex items-center gap-1 shrink-0 cursor-pointer"
+                            >
+                              {copiedField === 'acc' ? <><Check className="w-3 h-3 text-emerald-600" /> Copied</> : <><Copy className="w-3 h-3" /> Copy</>}
+                            </button>
+                          </div>
+                          {rp.ifsc && (
+                            <div className="flex items-center justify-between gap-2">
+                              <div>
+                                <span className="text-[10px] text-gray-500 uppercase font-semibold block">IFSC Code</span>
+                                <span className="font-bold font-mono text-gray-900 uppercase">{rp.ifsc}</span>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => handleCopyDetail('ifsc', rp.ifsc)}
+                                className="px-2.5 py-1 rounded-lg bg-white border border-gray-200 hover:bg-gray-100 text-[11px] font-bold text-gray-700 flex items-center gap-1 shrink-0 cursor-pointer"
+                              >
+                                {copiedField === 'ifsc' ? <><Check className="w-3 h-3 text-emerald-600" /> Copied</> : <><Copy className="w-3 h-3" /> Copy</>}
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
+
+            <div>
+              <label className="block text-xs font-bold text-gray-700 mb-1">
+                Transaction / UTR Reference <span className="text-gray-400 font-normal">(Optional)</span>
+              </label>
+              <input
+                type="text"
+                value={payoutNote}
+                onChange={(e) => setPayoutNote(e.target.value)}
+                placeholder="e.g. UTR412987654321 or Paid via GPay"
+                className="w-full px-3.5 py-2 text-xs border border-gray-200 rounded-xl bg-gray-50 focus:bg-white focus:outline-none focus:border-blue-500 font-mono"
+              />
+            </div>
+
+            <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-gray-100">
+              <button
+                type="button"
+                disabled={clearingDues}
+                onClick={() => setPayoutTarget(null)}
+                className="px-4 py-2 text-xs font-semibold text-gray-700 bg-gray-100 hover:bg-gray-200 rounded-xl transition-colors cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={clearingDues}
+                onClick={handleConfirmClearDues}
+                className="px-5 py-2 text-xs font-bold text-white bg-[#0F2C59] hover:bg-[#1a3d73] rounded-xl transition-colors cursor-pointer shadow-sm flex items-center gap-1.5 disabled:opacity-60"
+              >
+                <CheckCircle2 className="w-4 h-4" />
+                <span>{clearingDues ? 'Clearing Dues...' : 'Confirm & Clear Dues'}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Rider Photo Lightbox Modal */}
       {previewPhoto && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4" onClick={() => setPreviewPhoto(null)}>

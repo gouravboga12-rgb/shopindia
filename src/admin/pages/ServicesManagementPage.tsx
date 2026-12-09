@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useMemo, useRef } from 'react';
 import { api } from '../../lib/api';
+import { useAdminConfirm } from '../context/AdminConfirmContext';
 import {
   Wrench, Search, Plus, Edit2, Trash2, Clock, CheckCircle2,
   X, AlertCircle, Sparkles, RefreshCw, ShieldCheck, Save, Zap, Calendar,
@@ -34,6 +35,7 @@ interface ServiceItem {
 }
 
 export const ServicesManagementPage: React.FC = () => {
+  const { confirmAction } = useAdminConfirm();
   const [services, setServices] = useState<ServiceItem[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [loading, setLoading] = useState(true);
@@ -138,7 +140,13 @@ export const ServicesManagementPage: React.FC = () => {
     if (isNaN(pct) || pct < 0 || pct > 75) {
       return alert('Commission percentage must be between 0% and 75%');
     }
-    if (!confirm(`Apply ${pct}% commission to ALL doorstep services and recalculate guaranteed technician payouts in database?`)) {
+    const ok = await confirmAction({
+      title: 'Apply Service Commission',
+      message: `Apply ${pct}% commission to ALL doorstep services and recalculate guaranteed technician payouts in the database?`,
+      confirmText: 'OK, Apply to All',
+      tone: 'warning',
+    });
+    if (!ok) {
       return;
     }
 
@@ -395,7 +403,13 @@ export const ServicesManagementPage: React.FC = () => {
   };
 
   const handleDeleteService = async (id: string, serviceName: string) => {
-    if (!confirm(`Are you sure you want to delete "${serviceName}"?`)) return;
+    const ok = await confirmAction({
+      title: 'Delete Service',
+      message: `Are you sure you want to delete "${serviceName}"?`,
+      confirmText: 'Yes, Delete',
+      tone: 'danger',
+    });
+    if (!ok) return;
     try {
       await api.delete(`/api/admin/products/${id}`);
       loadData();

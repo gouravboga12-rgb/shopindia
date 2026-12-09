@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { AuthProvider, useAuth } from '../context/AuthContext';
+import { AdminConfirmProvider } from './context/AdminConfirmContext';
 import { Menu, Store, ArrowRight, X } from 'lucide-react';
 import { api } from '../lib/api';
 import { useSocketEvent } from '../lib/socket';
@@ -322,6 +323,8 @@ const AdminContent: React.FC = () => {
 
 export const AdminPortal: React.FC = () => (
   <AuthProvider storagePrefix="admin">
-    <AdminContent />
+    <AdminConfirmProvider>
+      <AdminContent />
+    </AdminConfirmProvider>
   </AuthProvider>
 );
