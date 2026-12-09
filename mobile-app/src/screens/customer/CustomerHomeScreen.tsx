@@ -22,7 +22,6 @@ import {
   ShoppingCart,
   Zap,
   Wrench,
-  ShoppingBag,
   Navigation,
 } from 'lucide-react-native';
 import { api } from '../../api/client';
@@ -34,19 +33,7 @@ import { ProductDetailModal } from '../../components/ProductDetailModal';
 import { VerticalShopView } from './VerticalShopView';
 import { VerticalQuickView } from './VerticalQuickView';
 import { VerticalServicesView } from './VerticalServicesView';
-import type { Product, VerticalType } from '../../types';
-
-const STORE_MODES: Array<{
-  id: VerticalType;
-  label: string;
-  sub: string;
-  accent: string;
-  icon: React.ComponentType<any>;
-}> = [
-  { id: 'shop', label: 'ShopIndia', sub: 'National', accent: COLORS.navy, icon: ShoppingBag },
-  { id: 'quick', label: 'Quick', sub: '10 Min', accent: COLORS.quickOrange, icon: Zap },
-  { id: 'services', label: 'Services', sub: 'Repairs', accent: '#0D9488', icon: Wrench },
-];
+import type { Product } from '../../types';
 
 export const CustomerHomeScreen: React.FC = () => {
   const navigation = useNavigation<any>();
@@ -66,6 +53,8 @@ export const CustomerHomeScreen: React.FC = () => {
 
   const [products, setProducts] = useState<Product[]>([]);
   const [categories, setCategories] = useState<any[]>([]);
+  const [banners, setBanners] = useState<any[]>([]);
+  const [dealsConfig, setDealsConfig] = useState<any>(null);
   const [spotlight, setSpotlight] = useState<any>(null);
   const [wishlistIds, setWishlistIds] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
@@ -87,14 +76,18 @@ export const CustomerHomeScreen: React.FC = () => {
       if (selectedLocation.city) qs.set('city', selectedLocation.city);
       if (selectedLocation.pincode) qs.set('pincode', selectedLocation.pincode);
 
-      const [prodsRes, catsRes, spotRes] = await Promise.all([
+      const [prodsRes, catsRes, bannersRes, dealsRes, spotRes] = await Promise.all([
         api.get<Product[]>(`/api/products?${qs.toString()}`),
         api.get<any[]>('/api/categories'),
+        api.get<{ banners?: any[] }>('/api/banners').catch(() => ({ banners: [] })),
+        api.get<{ deals?: any }>('/api/banners/deals-of-the-day').catch(() => ({ deals: null })),
         api.get<any>('/api/banners/spotlight').catch(() => null),
       ]);
 
       setProducts(Array.isArray(prodsRes) ? prodsRes : []);
       setCategories(Array.isArray(catsRes) ? catsRes : []);
+      setBanners(Array.isArray(bannersRes?.banners) ? bannersRes.banners : []);
+      if (dealsRes?.deals) setDealsConfig(dealsRes.deals);
       if (spotRes?.spotlight) setSpotlight(spotRes.spotlight);
 
       if (isAuthenticated && !isGuest) {
@@ -176,51 +169,169 @@ export const CustomerHomeScreen: React.FC = () => {
       <View style={styles.headerShell}>
         {/* Row 1: 3-Card Multi-Vertical Switcher Deck */}
         <View style={styles.modeDeck}>
-          {STORE_MODES.map((m) => {
-            const Icon = m.icon;
-            const active = activeVertical === m.id;
+          {/* Card 1: ShopIndia Logo */}
+          {(() => {
+            const active = activeVertical === 'shop';
             return (
               <TouchableOpacity
-                key={m.id}
                 activeOpacity={0.85}
                 onPress={() => {
-                  setActiveVertical(m.id);
+                  setActiveVertical('shop');
                   setSelectedCategory('ALL');
                   setSearchQuery('');
                 }}
                 style={[
                   styles.modePill,
-                  active && {
-                    backgroundColor: m.accent,
-                    borderColor: m.accent,
-                    shadowColor: m.accent,
-                    shadowOpacity: 0.25,
-                    shadowRadius: 6,
-                    elevation: 3,
-                  },
+                  styles.modePillCenter,
+                  active
+                    ? {
+                        backgroundColor: '#0F2C59',
+                        borderColor: '#3B82F6',
+                        borderWidth: 1.5,
+                        shadowColor: '#0F2C59',
+                        shadowOpacity: 0.25,
+                        shadowRadius: 6,
+                        elevation: 3,
+                      }
+                    : {
+                        backgroundColor: COLORS.white,
+                        borderColor: '#E2E8F0',
+                      },
                 ]}
               >
-                <View style={[styles.modeIconWrap, active && { backgroundColor: COLORS.white }]}>
-                  <Icon size={12} color={active ? m.accent : m.accent} />
+                <View style={active ? styles.shopLogoFrameActive : styles.shopLogoFrameInactive}>
+                  <Image
+                    source={require('../../../assets/icon.png')}
+                    style={styles.shopLogoImg}
+                    resizeMode="contain"
+                  />
+                </View>
+                {active && <View style={[styles.activeDeckBar, { backgroundColor: '#60A5FA' }]} />}
+              </TouchableOpacity>
+            );
+          })()}
+
+          {/* Card 2: Quick 10 Min */}
+          {(() => {
+            const active = activeVertical === 'quick';
+            return (
+              <TouchableOpacity
+                activeOpacity={0.85}
+                onPress={() => {
+                  setActiveVertical('quick');
+                  setSelectedCategory('ALL');
+                  setSearchQuery('');
+                }}
+                style={[
+                  styles.modePill,
+                  active
+                    ? {
+                        backgroundColor: '#FF5500',
+                        borderColor: '#FDBA74',
+                        borderWidth: 1.5,
+                        shadowColor: '#F97316',
+                        shadowOpacity: 0.3,
+                        shadowRadius: 6,
+                        elevation: 3,
+                      }
+                    : {
+                        backgroundColor: '#FFF7ED',
+                        borderColor: '#FED7AA',
+                      },
+                ]}
+              >
+                <View
+                  style={[
+                    styles.modeIconWrap,
+                    { backgroundColor: active ? COLORS.white : '#F97316' },
+                  ]}
+                >
+                  <Zap
+                    size={12}
+                    color={active ? '#EA580C' : COLORS.white}
+                    fill={active ? '#EA580C' : COLORS.white}
+                  />
                 </View>
                 <View style={{ flex: 1 }}>
-                  <Text style={[styles.modeTitle, active && { color: COLORS.white }]} numberOfLines={1}>
-                    {m.label}
+                  <Text
+                    style={[styles.modeTitle, active && { color: COLORS.white }]}
+                    numberOfLines={1}
+                  >
+                    Quick
                   </Text>
                   <Text
                     style={[
                       styles.modeSub,
-                      active && { color: 'rgba(255,255,255,0.88)' },
+                      { color: active ? '#FEF3C7' : '#C2410C' },
                     ]}
                     numberOfLines={1}
                   >
-                    {m.sub}
+                    10 MIN
                   </Text>
                 </View>
                 {active && <View style={styles.activeDeckBar} />}
               </TouchableOpacity>
             );
-          })}
+          })()}
+
+          {/* Card 3: Services Repairs */}
+          {(() => {
+            const active = activeVertical === 'services';
+            return (
+              <TouchableOpacity
+                activeOpacity={0.85}
+                onPress={() => {
+                  setActiveVertical('services');
+                  setSelectedCategory('ALL');
+                  setSearchQuery('');
+                }}
+                style={[
+                  styles.modePill,
+                  active
+                    ? {
+                        backgroundColor: '#0D9488',
+                        borderColor: '#5EEAD4',
+                        borderWidth: 1.5,
+                        shadowColor: '#0D9488',
+                        shadowOpacity: 0.3,
+                        shadowRadius: 6,
+                        elevation: 3,
+                      }
+                    : {
+                        backgroundColor: '#F0FDFA',
+                        borderColor: '#99F6E4',
+                      },
+                ]}
+              >
+                <View
+                  style={[
+                    styles.modeIconWrap,
+                    { backgroundColor: active ? COLORS.white : '#0D9488' },
+                  ]}
+                >
+                  <Wrench size={12} color={active ? '#0D9488' : COLORS.white} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text
+                    style={[styles.modeTitle, active && { color: COLORS.white }]}
+                    numberOfLines={1}
+                  >
+                    Services
+                  </Text>
+                  <Text
+                    style={[
+                      styles.modeSub,
+                      { color: active ? '#CCFBF1' : '#0F766E' },
+                    ]}
+                    numberOfLines={1}
+                  >
+                    REPAIRS
+                  </Text>
+                </View>
+                {active && <View style={styles.activeDeckBar} />}
+              </TouchableOpacity>
+            );
+          })()}
         </View>
 
         {/* Row 2: Location Dropdown + Wishlist / Alerts / Cart Icons */}
@@ -322,6 +433,8 @@ export const CustomerHomeScreen: React.FC = () => {
           <VerticalShopView
             products={searchedProducts}
             categories={categories}
+            banners={banners}
+            dealsConfig={dealsConfig}
             spotlight={spotlight}
             selectedCategory={selectedCategory}
             onSelectCategory={setSelectedCategory}
@@ -415,14 +528,34 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
+    height: 48,
     paddingHorizontal: 8,
-    paddingVertical: 8,
     borderRadius: 12,
     backgroundColor: COLORS.white,
     borderWidth: 1,
     borderColor: '#E2E8F0',
     overflow: 'hidden',
   },
+  modePillCenter: {
+    justifyContent: 'center',
+  },
+  shopLogoFrameActive: {
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 8,
+    backgroundColor: '#000000',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  shopLogoFrameInactive: {
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 8,
+    backgroundColor: '#0F2C59',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  shopLogoImg: { width: 66, height: 24 },
   modeIconWrap: {
     width: 22,
     height: 22,

@@ -66,8 +66,9 @@ export const CustomerOrdersScreen: React.FC = () => {
       return;
     }
     try {
-      const res = await api.get<any[]>('/api/orders');
-      setOrders(Array.isArray(res) ? res : []);
+      const res = await api.get<any>('/api/orders');
+      const list = Array.isArray(res) ? res : Array.isArray(res?.orders) ? res.orders : [];
+      setOrders(list);
     } catch {
       // keep existing
     } finally {
@@ -175,7 +176,7 @@ export const CustomerOrdersScreen: React.FC = () => {
 
   const handleShareReceipt = async (order: any) => {
     const itemsText = (order.items || [])
-      .map((i: any) => `${i.name} × ${i.quantity} (₹${i.price})`)
+      .map((i: any) => `${i.title || i.product?.title || i.name || 'Item'} × ${i.quantity} (₹${i.price})`)
       .join('\n');
     await Share.share({
       message: `ShopIndia Order Receipt\nOrder #${order.orderNumber}\nStatus: ${order.status}\nTotal: ₹${order.total}\n\nItems:\n${itemsText}`,
@@ -243,7 +244,9 @@ export const CustomerOrdersScreen: React.FC = () => {
               ? `PAID • ${String(order.paymentMethod || 'RAZORPAY').toUpperCase()}`
               : String(order.paymentMethod || 'COD').toUpperCase();
             const firstImg =
-              order.items?.[0]?.product?.images?.[0]?.url || order.items?.[0]?.image;
+              order.items?.[0]?.product?.image ||
+              order.items?.[0]?.product?.images?.[0]?.url ||
+              order.items?.[0]?.image;
             return (
               <View key={order.id} style={styles.card}>
                 <View style={styles.cardTop}>
@@ -304,10 +307,10 @@ export const CustomerOrdersScreen: React.FC = () => {
                     />
                   ) : null}
                   <View style={{ flex: 1 }}>
-                    {(order.items || []).map((it: any) => (
-                      <Text key={it.id} style={styles.itemLine} numberOfLines={1}>
-                        • {it.name} × {it.quantity} — ₹
-                        {Number(it.price * it.quantity).toLocaleString('en-IN')}
+                    {(order.items || []).map((it: any, idx: number) => (
+                      <Text key={it.id || it.product?.id || `item-${idx}`} style={styles.itemLine} numberOfLines={1}>
+                        • {it.title || it.product?.title || it.name || 'Item'} × {it.quantity} — ₹
+                        {Number((it.price || 0) * (it.quantity || 1)).toLocaleString('en-IN')}
                       </Text>
                     ))}
                     {order.courierName ? (

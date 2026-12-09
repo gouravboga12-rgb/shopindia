@@ -340,6 +340,7 @@ export const RiderProfileScreen: React.FC = () => {
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
+          style={{ flexGrow: 0 }}
           contentContainerStyle={styles.tabRow}
         >
           {TABS.map((t) => {
@@ -756,20 +757,22 @@ const styles = StyleSheet.create({
     padding: 10,
   },
   gpsAlertTxt: { flex: 1, fontSize: 11.5, fontWeight: '700', color: '#92400E' },
-  tabRow: { gap: 8, paddingVertical: 2 },
+  tabRow: { gap: 8, paddingVertical: 4, alignItems: 'center' },
   tabPill: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
     gap: 6,
     backgroundColor: COLORS.white,
     borderWidth: 1,
     borderColor: COLORS.border,
-    paddingHorizontal: 13,
-    paddingVertical: 8,
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    minHeight: 38,
     borderRadius: 14,
   },
   tabPillActive: { backgroundColor: COLORS.quickOrange, borderColor: COLORS.quickOrange },
-  tabTxt: { fontSize: 12, fontWeight: '800', color: COLORS.slate },
+  tabTxt: { fontSize: 12.5, fontWeight: '800', color: COLORS.slate, lineHeight: 16, includeFontPadding: false },
   card: {
     backgroundColor: COLORS.white,
     borderRadius: 16,

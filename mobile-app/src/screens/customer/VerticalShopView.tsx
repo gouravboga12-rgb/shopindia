@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState, useEffect } from 'react';
 import {
   View,
   Text,
@@ -7,17 +7,44 @@ import {
   Image,
   StyleSheet,
 } from 'react-native';
-import { Star, Heart, Plus, Minus, Sparkles, LayoutGrid, ChevronRight } from 'lucide-react-native';
+import {
+  Star,
+  Heart,
+  Plus,
+  Minus,
+  Sparkles,
+  LayoutGrid,
+  ChevronRight,
+  Clock,
+} from 'lucide-react-native';
 import { COLORS } from '../../constants/theme';
 import { resolveImageUrl } from '../../components/ProductDetailModal';
 import type { Product } from '../../types';
 
-const PASTEL_COLORS = ['#EEF2FF', '#EBF2FE', '#F5F0FF', '#FDF2F8', '#FFFBEB', '#F0FDF4', '#ECFEFF', '#FEF3C7'];
+const PASTEL_COLORS = [
+  '#EEF2FF',
+  '#EBF2FE',
+  '#F5F0FF',
+  '#FDF2F8',
+  '#FFFBEB',
+  '#F0FDF4',
+  '#ECFEFF',
+  '#FEF3C7',
+];
 const POPULAR_BRANDS = ["Levi's", 'Nike', 'OnePlus', 'Puma', 'Samsung', 'Sony', 'boAt', 'Apple'];
 
 interface Props {
   products: Product[];
   categories: any[];
+  banners?: any[];
+  dealsConfig?: {
+    isActive?: boolean;
+    showTimer?: boolean;
+    timerMode?: 'midnight' | 'custom';
+    customEndTime?: string;
+    title?: string;
+    productIds?: string[];
+  } | null;
   spotlight: any;
   selectedCategory: string;
   onSelectCategory: (cat: string) => void;
@@ -35,6 +62,8 @@ interface Props {
 export const VerticalShopView: React.FC<Props> = ({
   products,
   categories,
+  banners = [],
+  dealsConfig,
   spotlight,
   selectedCategory,
   onSelectCategory,
@@ -48,24 +77,118 @@ export const VerticalShopView: React.FC<Props> = ({
   wishlistIds,
   onToggleWishlist,
 }) => {
+  const [currentSlide, setCurrentSlide] = useState(0);
+  const [timeLeft, setTimeLeft] = useState({ days: 0, hours: 0, minutes: 0, seconds: 0 });
+
+  // Autoplay hero banner carousel every 5s matching VerticalShopMobile.tsx
+  useEffect(() => {
+    if (!banners || banners.length <= 1) {
+      setCurrentSlide(0);
+      return;
+    }
+    const timer = setInterval(() => {
+      setCurrentSlide((prev) => (prev + 1) % banners.length);
+    }, 5000);
+    return () => clearInterval(timer);
+  }, [banners]);
+
+  // Countdown timer for Deals of the Day
+  useEffect(() => {
+    const calc = () => {
+      const now = new Date();
+      let target = new Date(
+        now.getFullYear(),
+        now.getMonth(),
+        now.getDate(),
+        23,
+        59,
+        59,
+        999
+      ).getTime();
+      if (dealsConfig?.timerMode === 'custom' && dealsConfig?.customEndTime) {
+        const parsed = new Date(dealsConfig.customEndTime).getTime();
+        if (!isNaN(parsed)) target = parsed;
+      }
+      const diff = Math.max(0, target - now.getTime());
+      setTimeLeft({
+        days: Math.floor(diff / (1000 * 60 * 60 * 24)),
+        hours: Math.floor((diff % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60)),
+        minutes: Math.floor((diff % (1000 * 60 * 60)) / (1000 * 60)),
+        seconds: Math.floor((diff % (1000 * 60)) / 1000),
+      });
+    };
+    calc();
+    const timer = setInterval(calc, 1000);
+    return () => clearInterval(timer);
+  }, [dealsConfig?.timerMode, dealsConfig?.customEndTime]);
+
   // Strictly vertical === 'shop'
   const shopProducts = useMemo(
     () => products.filter((p) => p.vertical === 'shop'),
     [products]
   );
 
+  // Active ShopIndia categories dynamically matching VerticalShopMobile.tsx (2x5 circular grid)
   const shopCategories = useMemo(
     () =>
-      categories
-        .filter((c) => {
-          const v = String(c.vertical || 'shop').toLowerCase();
-          return v === 'shop' || v === 'traditional';
-        })
-        .slice(0, 7),
+      categories.filter((c) => {
+        if (c.isActive === false) return false;
+        const v = String(c.vertical || 'shop').toLowerCase();
+        return v === 'shop' || v === 'traditional';
+      }),
     [categories]
   );
 
-  const limitedDeals = useMemo(() => shopProducts.slice(0, 6), [shopProducts]);
+  const displayCategorySlots = useMemo(() => {
+    const slots: Array<{
+      id: string;
+      name: string;
+      image?: string | null;
+      bg: string;
+      isAll?: boolean;
+      isMore?: boolean;
+    }> = [
+      { id: '__all__', name: 'All Categories', bg: '#EEF2FF', isAll: true },
+    ];
+
+    if (shopCategories.length <= 9) {
+      shopCategories.forEach((cat, idx) => {
+        slots.push({
+          id: cat.id,
+          name: cat.name,
+          image: cat.image,
+          bg: PASTEL_COLORS[idx % PASTEL_COLORS.length],
+        });
+      });
+    } else {
+      shopCategories.slice(0, 8).forEach((cat, idx) => {
+        slots.push({
+          id: cat.id,
+          name: cat.name,
+          image: cat.image,
+          bg: PASTEL_COLORS[idx % PASTEL_COLORS.length],
+        });
+      });
+      slots.push({
+        id: '__more__',
+        name: 'More',
+        bg: '#F3F4F6',
+        isMore: true,
+      });
+    }
+    return slots;
+  }, [shopCategories]);
+
+  // Curated Deals of the Day matching admin config or limited deals fallback
+  const dealsProducts = useMemo(() => {
+    if (dealsConfig?.productIds && dealsConfig.productIds.length > 0) {
+      const matched = dealsConfig.productIds
+        .map((id) => products.find((p) => p.id === id))
+        .filter(Boolean) as Product[];
+      if (matched.length > 0) return matched;
+    }
+    return shopProducts.slice(0, 6);
+  }, [dealsConfig, products, shopProducts]);
 
   const filteredProducts = useMemo(() => {
     if (selectedCategory === 'ALL') return shopProducts;
@@ -74,112 +197,226 @@ export const VerticalShopView: React.FC<Props> = ({
     );
   }, [shopProducts, selectedCategory]);
 
+  const pad2 = (n: number) => String(n).padStart(2, '0');
+  const activeBanner = banners.length > 0 ? banners[currentSlide % banners.length] : null;
+
   return (
     <View style={styles.wrap}>
-      {/* Spotlight Hero Promo */}
-      <View style={styles.heroCard}>
-        <View style={styles.heroLeft}>
-          <View style={styles.heroBadge}>
-            <Sparkles size={11} color="#FDE047" />
-            <Text style={styles.heroBadgeText}>{spotlight?.badge || 'SHOPINDIA FEATURED'}</Text>
-          </View>
-          <Text style={styles.heroTitle}>{spotlight?.title || 'ShopIndia Mega Deals'}</Text>
-          <Text style={styles.heroSub} numberOfLines={2}>
-            {spotlight?.subtitle || 'Verified national brands & fast tracked delivery across India.'}
-          </Text>
-          <TouchableOpacity onPress={onBrowseAllCategories} style={styles.heroCta}>
-            <Text style={styles.heroCtaText}>{spotlight?.actionText || 'Explore Catalog'}</Text>
-            <ChevronRight size={13} color={COLORS.navy} />
-          </TouchableOpacity>
+      {/* 1. 2x5 Circular Categories Card FIRST — Exact Match to VerticalShopMobile.tsx */}
+      <View style={styles.catBoxCard}>
+        <View style={styles.catGrid5}>
+          {displayCategorySlots.map((slot) => {
+            const active = selectedCategory === slot.name;
+            return (
+              <TouchableOpacity
+                key={slot.id}
+                activeOpacity={0.85}
+                onPress={() => {
+                  if (slot.isAll || slot.isMore) {
+                    onBrowseAllCategories();
+                  } else {
+                    onSelectCategory(active ? 'ALL' : slot.name);
+                  }
+                }}
+                style={styles.catSlot}
+              >
+                <View
+                  style={[
+                    styles.catCircle,
+                    { backgroundColor: slot.bg },
+                    active && styles.catCircleActive,
+                  ]}
+                >
+                  {slot.isAll ? (
+                    <LayoutGrid size={19} color="#4F46E5" strokeWidth={2.3} />
+                  ) : slot.isMore ? (
+                    <View style={styles.dotsRow}>
+                      <View style={styles.moreDot} />
+                      <View style={styles.moreDot} />
+                      <View style={styles.moreDot} />
+                    </View>
+                  ) : slot.image ? (
+                    <Image
+                      source={{ uri: resolveImageUrl(slot.image) }}
+                      style={styles.catCircleImg}
+                      resizeMode="contain"
+                    />
+                  ) : (
+                    <Text style={styles.catInitial}>
+                      {String(slot.name || 'C').slice(0, 2).toUpperCase()}
+                    </Text>
+                  )}
+                </View>
+                <Text
+                  style={[styles.catLabel, active && { color: COLORS.shopBlue }]}
+                  numberOfLines={2}
+                >
+                  {slot.name}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
         </View>
-        {spotlight?.image ? (
+      </View>
+
+      {/* 2. Full-Bleed Auto-Playing Hero Banner Carousel matching VerticalShopMobile.tsx */}
+      {activeBanner ? (
+        <TouchableOpacity
+          activeOpacity={0.92}
+          onPress={onBrowseAllCategories}
+          style={styles.bannerCard}
+        >
           <Image
-            source={{ uri: resolveImageUrl(spotlight.image) }}
-            style={styles.heroImg}
+            source={{ uri: resolveImageUrl(activeBanner.image) }}
+            style={styles.bannerImg}
             resizeMode="cover"
           />
-        ) : null}
-      </View>
-
-      {/* 2x4 Category Grid matching VerticalShopMobile */}
-      <Text style={styles.sectionTitle}>SHOP BY CATEGORY</Text>
-      <View style={styles.catGrid}>
-        <TouchableOpacity
-          onPress={() => onSelectCategory('ALL')}
-          style={[styles.catTile, { backgroundColor: '#EEF2FF' }, selectedCategory === 'ALL' && styles.catTileActive]}
-        >
-          <View style={styles.catIconCircle}>
-            <LayoutGrid size={18} color={COLORS.navy} />
+          <View style={styles.bannerOverlay} />
+          <View style={styles.bannerContent}>
+            <View style={styles.superDealPill}>
+              <Text style={styles.superDealText}>SUPER DEAL</Text>
+            </View>
+            <Text style={styles.bannerTitle} numberOfLines={2}>
+              {activeBanner.title}
+            </Text>
+            {activeBanner.subtitle ? (
+              <Text style={styles.bannerSub} numberOfLines={1}>
+                {activeBanner.subtitle}
+              </Text>
+            ) : null}
           </View>
-          <Text style={styles.catTileText} numberOfLines={2}>
-            All Items
-          </Text>
+          {banners.length > 1 && (
+            <View style={styles.bannerDots}>
+              {banners.map((_, idx) => (
+                <TouchableOpacity
+                  key={`bd-${idx}`}
+                  onPress={() => setCurrentSlide(idx)}
+                  style={[
+                    styles.bannerDot,
+                    currentSlide % banners.length === idx
+                      ? styles.bannerDotActive
+                      : styles.bannerDotInactive,
+                  ]}
+                />
+              ))}
+            </View>
+          )}
         </TouchableOpacity>
-        {shopCategories.map((cat, idx) => {
-          const active = selectedCategory === cat.name;
-          return (
-            <TouchableOpacity
-              key={cat.id}
-              onPress={() => onSelectCategory(active ? 'ALL' : cat.name)}
-              style={[
-                styles.catTile,
-                { backgroundColor: PASTEL_COLORS[(idx + 1) % PASTEL_COLORS.length] },
-                active && styles.catTileActive,
-              ]}
-            >
-              {cat.image ? (
-                <Image source={{ uri: resolveImageUrl(cat.image) }} style={styles.catThumb} resizeMode="cover" />
-              ) : (
-                <View style={styles.catIconCircle}>
-                  <Text style={styles.catInitial}>{String(cat.name || 'C')[0]}</Text>
+      ) : spotlight ? (
+        <TouchableOpacity
+          activeOpacity={0.92}
+          onPress={onBrowseAllCategories}
+          style={styles.bannerCard}
+        >
+          {spotlight.image ? (
+            <Image
+              source={{ uri: resolveImageUrl(spotlight.image) }}
+              style={styles.bannerImg}
+              resizeMode="cover"
+            />
+          ) : null}
+          <View style={styles.bannerOverlay} />
+          <View style={styles.bannerContent}>
+            <View style={styles.superDealPill}>
+              <Sparkles size={10} color={COLORS.white} />
+              <Text style={styles.superDealText}>
+                {spotlight.badge || 'SUPER DEAL'}
+              </Text>
+            </View>
+            <Text style={styles.bannerTitle} numberOfLines={2}>
+              {spotlight.title || 'ShopIndia Mega Deals'}
+            </Text>
+            <Text style={styles.bannerSub} numberOfLines={1}>
+              {spotlight.subtitle || 'Verified national brands & fast delivery across India.'}
+            </Text>
+          </View>
+        </TouchableOpacity>
+      ) : null}
+
+      {/* 3. Deals of the Day Card matching VerticalShopMobile.tsx */}
+      {dealsConfig?.isActive !== false && dealsProducts.length > 0 && (
+        <View style={styles.dealsBox}>
+          <View style={styles.dealsHeader}>
+            <View style={styles.dealsTitleWrap}>
+              <Text style={styles.sectionTitle}>
+                {dealsConfig?.title || 'DEALS OF THE DAY'}
+              </Text>
+              {dealsConfig?.showTimer !== false && (
+                <View style={styles.timerBadge}>
+                  <Clock size={10} color={COLORS.danger} />
+                  <Text style={styles.timerTxt}>
+                    {timeLeft.days > 0 ? `${timeLeft.days}d ` : ''}
+                    {pad2(timeLeft.hours)}h {pad2(timeLeft.minutes)}m {pad2(timeLeft.seconds)}s
+                  </Text>
                 </View>
               )}
-              <Text style={styles.catTileText} numberOfLines={2}>
-                {cat.name}
-              </Text>
+            </View>
+            <TouchableOpacity onPress={onBrowseAllCategories} style={styles.seeAllRow}>
+              <Text style={styles.seeAllTxt}>See All</Text>
+              <ChevronRight size={12} color={COLORS.shopBlue} />
             </TouchableOpacity>
-          );
-        })}
-      </View>
-
-      {/* Popular Brands Strip */}
-      <Text style={styles.sectionTitle}>TOP BRANDS</Text>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.brandStrip}>
-        {POPULAR_BRANDS.map((brand) => (
-          <TouchableOpacity key={brand} onPress={() => onSearchBrand(brand)} style={styles.brandChip}>
-            <Text style={styles.brandChipText}>{brand}</Text>
-          </TouchableOpacity>
-        ))}
-      </ScrollView>
-
-      {/* Limited Stock Deals */}
-      {limitedDeals.length > 0 && (
-        <>
-          <View style={styles.sectionHead}>
-            <Text style={styles.sectionTitle}>LIMITED STOCK DEALS</Text>
-            <Text style={styles.sectionMeta}>Fast Moving</Text>
           </View>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.dealStrip}>
-            {limitedDeals.map((p) => {
-              const disc = p.originalPrice > p.price ? Math.round(((p.originalPrice - p.price) / p.originalPrice) * 100) : 0;
+
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.dealStrip}
+          >
+            {dealsProducts.map((p) => {
+              const disc =
+                p.originalPrice > p.price
+                  ? Math.round(((p.originalPrice - p.price) / p.originalPrice) * 100)
+                  : 0;
               return (
-                <TouchableOpacity key={`deal-${p.id}`} onPress={() => onOpenProduct(p)} style={styles.dealCard}>
-                  <Image source={{ uri: resolveImageUrl(p.image) }} style={styles.dealImg} resizeMode="contain" />
-                  <Text style={styles.dealTitle} numberOfLines={1}>{p.title}</Text>
+                <TouchableOpacity
+                  key={`deal-${p.id}`}
+                  onPress={() => onOpenProduct(p)}
+                  style={styles.dealCard}
+                >
+                  <Image
+                    source={{ uri: resolveImageUrl(p.image) }}
+                    style={styles.dealImg}
+                    resizeMode="contain"
+                  />
+                  <Text style={styles.dealTitle} numberOfLines={1}>
+                    {p.title}
+                  </Text>
                   <View style={styles.priceRow}>
-                    <Text style={styles.dealPrice}>₹{Number(p.price || 0).toLocaleString('en-IN')}</Text>
+                    <Text style={styles.dealPrice}>
+                      ₹{Number(p.price || 0).toLocaleString('en-IN')}
+                    </Text>
                     {disc > 0 && <Text style={styles.dealOff}>{disc}% OFF</Text>}
                   </View>
                 </TouchableOpacity>
               );
             })}
           </ScrollView>
-        </>
+        </View>
       )}
 
-      {/* Just For You 2-Column Grid */}
+      {/* 4. Popular Brands Strip */}
+      <Text style={styles.sectionTitle}>TOP BRANDS</Text>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.brandStrip}
+      >
+        {POPULAR_BRANDS.map((brand) => (
+          <TouchableOpacity
+            key={brand}
+            onPress={() => onSearchBrand(brand)}
+            style={styles.brandChip}
+          >
+            <Text style={styles.brandChipText}>{brand}</Text>
+          </TouchableOpacity>
+        ))}
+      </ScrollView>
+
+      {/* 5. Just For You 2-Column Grid */}
       <View style={styles.sectionHead}>
-        <Text style={styles.sectionTitle}>JUST FOR YOU</Text>
+        <Text style={styles.sectionTitle}>
+          {selectedCategory === 'ALL' ? 'JUST FOR YOU' : selectedCategory.toUpperCase()}
+        </Text>
         <Text style={styles.sectionMeta}>{filteredProducts.length} products</Text>
       </View>
 
@@ -204,8 +441,15 @@ export const VerticalShopView: React.FC<Props> = ({
                 style={styles.card}
               >
                 <View style={styles.cardImgWrap}>
-                  <Image source={{ uri: resolveImageUrl(p.image) }} style={styles.cardImg} resizeMode="contain" />
-                  <TouchableOpacity onPress={() => onToggleWishlist(p.id)} style={styles.heartBtn}>
+                  <Image
+                    source={{ uri: resolveImageUrl(p.image) }}
+                    style={styles.cardImg}
+                    resizeMode="contain"
+                  />
+                  <TouchableOpacity
+                    onPress={() => onToggleWishlist(p.id)}
+                    style={styles.heartBtn}
+                  >
                     <Heart
                       size={14}
                       color={liked ? COLORS.danger : COLORS.slate}
@@ -232,9 +476,13 @@ export const VerticalShopView: React.FC<Props> = ({
                 </View>
 
                 <View style={styles.priceRow}>
-                  <Text style={styles.cardPrice}>₹{Number(p.price || 0).toLocaleString('en-IN')}</Text>
+                  <Text style={styles.cardPrice}>
+                    ₹{Number(p.price || 0).toLocaleString('en-IN')}
+                  </Text>
                   {p.originalPrice > p.price && (
-                    <Text style={styles.cardMrp}>₹{Number(p.originalPrice || 0).toLocaleString('en-IN')}</Text>
+                    <Text style={styles.cardMrp}>
+                      ₹{Number(p.originalPrice || 0).toLocaleString('en-IN')}
+                    </Text>
                   )}
                 </View>
 
@@ -277,58 +525,156 @@ export const VerticalShopView: React.FC<Props> = ({
 };
 
 const styles = StyleSheet.create({
-  wrap: { gap: 12 },
-  heroCard: {
-    backgroundColor: COLORS.navy,
-    borderRadius: 18,
-    padding: 15,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-  },
-  heroLeft: { flex: 1 },
-  heroBadge: { flexDirection: 'row', alignItems: 'center', gap: 4, marginBottom: 4 },
-  heroBadgeText: { color: '#FDE047', fontSize: 10, fontWeight: '900' },
-  heroTitle: { color: COLORS.white, fontSize: 16.5, fontWeight: '900' },
-  heroSub: { color: 'rgba(255,255,255,0.82)', fontSize: 11.5, marginTop: 3 },
-  heroCta: {
-    alignSelf: 'flex-start',
-    marginTop: 10,
+  wrap: { gap: 14 },
+  catBoxCard: {
     backgroundColor: COLORS.white,
-    paddingHorizontal: 11,
-    paddingVertical: 6,
-    borderRadius: 8,
+    borderRadius: 24,
+    paddingHorizontal: 10,
+    paddingVertical: 14,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+  catGrid5: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    rowGap: 14,
+  },
+  catSlot: {
+    width: '20%',
+    alignItems: 'center',
+    paddingHorizontal: 2,
+  },
+  catCircle: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 5,
+    borderWidth: 1.5,
+    borderColor: 'transparent',
+  },
+  catCircleActive: {
+    borderColor: COLORS.shopBlue,
+  },
+  catCircleImg: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+  },
+  catInitial: {
+    fontSize: 13,
+    fontWeight: '900',
+    color: '#4F46E5',
+  },
+  dotsRow: { flexDirection: 'row', gap: 3, alignItems: 'center' },
+  moreDot: { width: 5, height: 5, borderRadius: 2.5, backgroundColor: '#18181B' },
+  catLabel: {
+    fontSize: 9.5,
+    fontWeight: '700',
+    color: COLORS.graphite,
+    textAlign: 'center',
+    lineHeight: 12,
+  },
+  bannerCard: {
+    width: '100%',
+    height: 172,
+    borderRadius: 24,
+    overflow: 'hidden',
+    backgroundColor: '#09090B',
+    justifyContent: 'center',
+  },
+  bannerImg: {
+    ...StyleSheet.absoluteFillObject,
+    width: '100%',
+    height: '100%',
+  },
+  bannerOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: 'rgba(15, 23, 42, 0.45)',
+  },
+  bannerContent: {
+    paddingHorizontal: 20,
+    gap: 5,
+  },
+  superDealPill: {
+    alignSelf: 'flex-start',
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
+    backgroundColor: COLORS.quickOrange,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 6,
+    marginBottom: 2,
   },
-  heroCtaText: { color: COLORS.navy, fontSize: 11.5, fontWeight: '800' },
-  heroImg: { width: 84, height: 84, borderRadius: 12, backgroundColor: '#1E293B' },
-  sectionHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 4 },
-  sectionTitle: { fontSize: 12.5, fontWeight: '900', color: COLORS.navy, letterSpacing: 0.5 },
-  sectionMeta: { fontSize: 11, color: COLORS.slate, fontWeight: '700' },
-  catGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', gap: 8 },
-  catTile: {
-    width: '23%',
-    borderRadius: 14,
-    padding: 8,
-    alignItems: 'center',
+  superDealText: {
+    color: COLORS.white,
+    fontSize: 8.5,
+    fontWeight: '900',
+    letterSpacing: 0.6,
+  },
+  bannerTitle: {
+    color: COLORS.white,
+    fontSize: 16,
+    fontWeight: '900',
+    maxWidth: '78%',
+  },
+  bannerSub: {
+    color: 'rgba(255,255,255,0.88)',
+    fontSize: 11.5,
+    fontWeight: '600',
+    maxWidth: '80%',
+  },
+  bannerDots: {
+    position: 'absolute',
+    bottom: 10,
+    alignSelf: 'center',
+    flexDirection: 'row',
     gap: 5,
-    borderWidth: 1,
-    borderColor: 'transparent',
   },
-  catTileActive: { borderColor: COLORS.navy },
-  catIconCircle: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+  bannerDot: { height: 4, borderRadius: 2 },
+  bannerDotActive: { width: 16, backgroundColor: COLORS.white },
+  bannerDotInactive: { width: 5, backgroundColor: 'rgba(255,255,255,0.45)' },
+  dealsBox: {
     backgroundColor: COLORS.white,
-    alignItems: 'center',
-    justifyContent: 'center',
+    borderRadius: 20,
+    padding: 14,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    gap: 12,
   },
-  catThumb: { width: 36, height: 36, borderRadius: 10 },
-  catInitial: { fontSize: 15, fontWeight: '900', color: COLORS.navy },
-  catTileText: { fontSize: 10.5, fontWeight: '700', color: COLORS.graphite, textAlign: 'center' },
+  dealsHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    borderBottomWidth: 1,
+    borderBottomColor: '#F1F5F9',
+    paddingBottom: 10,
+  },
+  dealsTitleWrap: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap', flex: 1 },
+  timerBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#FEF2F2',
+    borderWidth: 1,
+    borderColor: '#FECACA',
+    paddingHorizontal: 7,
+    paddingVertical: 2.5,
+    borderRadius: 99,
+  },
+  timerTxt: { fontSize: 9.5, fontWeight: '900', color: COLORS.danger },
+  seeAllRow: { flexDirection: 'row', alignItems: 'center', gap: 2 },
+  seeAllTxt: { fontSize: 11, fontWeight: '900', color: COLORS.shopBlue },
+  sectionHead: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginTop: 2,
+  },
+  sectionTitle: { fontSize: 12, fontWeight: '900', color: COLORS.navy, letterSpacing: 0.5 },
+  sectionMeta: { fontSize: 11, color: COLORS.slate, fontWeight: '700' },
   brandStrip: { gap: 8 },
   brandChip: {
     backgroundColor: COLORS.white,
@@ -342,13 +688,13 @@ const styles = StyleSheet.create({
   dealStrip: { gap: 10 },
   dealCard: {
     width: 132,
-    backgroundColor: COLORS.white,
+    backgroundColor: '#F8FAFC',
     borderRadius: 14,
     padding: 8,
     borderWidth: 1,
     borderColor: COLORS.border,
   },
-  dealImg: { width: '100%', height: 82, backgroundColor: '#F8FAFC', borderRadius: 8 },
+  dealImg: { width: '100%', height: 82, backgroundColor: COLORS.white, borderRadius: 8 },
   dealTitle: { fontSize: 11.5, fontWeight: '700', color: COLORS.graphite, marginTop: 6 },
   dealPrice: { fontSize: 13, fontWeight: '900', color: COLORS.navy },
   dealOff: { fontSize: 10, fontWeight: '800', color: COLORS.quickOrange },
@@ -443,6 +789,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: 6,
   },
   qtyVal: { fontSize: 12, fontWeight: '900', color: COLORS.navy },
-  oosBtn: { marginTop: 8, backgroundColor: '#F1F5F9', borderRadius: 9, paddingVertical: 7, alignItems: 'center' },
+  oosBtn: {
+    marginTop: 8,
+    backgroundColor: '#F1F5F9',
+    borderRadius: 9,
+    paddingVertical: 7,
+    alignItems: 'center',
+  },
   oosText: { fontSize: 11, fontWeight: '700', color: COLORS.slate },
 });

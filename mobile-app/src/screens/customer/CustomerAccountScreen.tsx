@@ -124,7 +124,11 @@ export const CustomerAccountScreen: React.FC = () => {
         : [];
       setWishlist(wList);
 
-      const ordList = Array.isArray(ordersRes) ? ordersRes : [];
+      const ordList = Array.isArray(ordersRes)
+        ? ordersRes
+        : Array.isArray((ordersRes as any)?.orders)
+        ? (ordersRes as any).orders
+        : [];
       setOrdersCount(ordList.length);
       setRecentOrders(ordList.slice(0, 3));
     } finally {
@@ -820,19 +824,21 @@ const styles = StyleSheet.create({
     borderRadius: 10,
   },
   logoutText: { fontSize: 11.5, fontWeight: '800', color: COLORS.danger },
-  menuBar: { maxHeight: 50, backgroundColor: COLORS.white, borderBottomWidth: 1, borderBottomColor: COLORS.border },
-  menuRow: { paddingHorizontal: 12, paddingVertical: 8, gap: 8, alignItems: 'center' },
+  menuBar: { flexGrow: 0, backgroundColor: COLORS.white, borderBottomWidth: 1, borderBottomColor: COLORS.border },
+  menuRow: { paddingHorizontal: 12, paddingVertical: 10, gap: 8, alignItems: 'center' },
   menuPill: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
     gap: 6,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    minHeight: 38,
     borderRadius: 99,
     backgroundColor: '#F1F5F9',
   },
   menuPillActive: { backgroundColor: COLORS.navy },
-  menuText: { fontSize: 12, fontWeight: '800', color: COLORS.navy },
+  menuText: { fontSize: 12.5, fontWeight: '800', color: COLORS.navy, lineHeight: 16, includeFontPadding: false },
   body: { padding: 14, gap: 12, paddingBottom: 30 },
   welcomeBanner: {
     backgroundColor: COLORS.navy,
