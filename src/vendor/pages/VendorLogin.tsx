@@ -2,12 +2,13 @@ import React, { useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { api } from '../../lib/api';
 import { detectCurrentLocationWithMapbox } from '../../lib/mapbox';
-import { Store, Eye, EyeOff, Loader2, MapPin, Navigation, Upload, CheckCircle2, ShieldCheck } from 'lucide-react';
+import { Store, Eye, EyeOff, Loader2, MapPin, Navigation, Upload, CheckCircle2, ShieldCheck, ArrowLeft, ArrowRight } from 'lucide-react';
 import { ForgotPasswordModal } from '../../components/auth/ForgotPasswordModal';
 
 export const VendorLogin: React.FC<{ initialRegister?: boolean }> = ({ initialRegister = false }) => {
   const { login } = useAuth();
   const [isRegister, setIsRegister] = useState(initialRegister);
+  const [registerStep, setRegisterStep] = useState<1 | 2>(1);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
@@ -15,8 +16,8 @@ export const VendorLogin: React.FC<{ initialRegister?: boolean }> = ({ initialRe
   const [showForgot, setShowForgot] = useState(false);
 
   // Form states
-  const [email, setEmail] = useState('vendor@demo.in');
-  const [password, setPassword] = useState('Vendor@1234');
+  const [email, setEmail] = useState(initialRegister ? '' : 'vendor@demo.in');
+  const [password, setPassword] = useState(initialRegister ? '' : 'Vendor@1234');
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [businessName, setBusinessName] = useState('');
@@ -99,12 +100,56 @@ export const VendorLogin: React.FC<{ initialRegister?: boolean }> = ({ initialRe
     }
   };
 
+  const validateStepOne = (): boolean => {
+    if (!name.trim()) {
+      setError('Please enter your full name.');
+      return false;
+    }
+    if (!phone.trim() || phone.replace(/\D/g, '').length < 10) {
+      setError('Please enter a valid 10-digit phone number.');
+      return false;
+    }
+    if (!email.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      setError('Please enter a valid email address.');
+      return false;
+    }
+    if (!password.trim() || password.length < 6) {
+      setError('Password must be at least 6 characters long.');
+      return false;
+    }
+    if (!businessName.trim()) {
+      setError('Please enter your Business / Store Name.');
+      return false;
+    }
+    return true;
+  };
+
+  const handleNextStep = () => {
+    setError('');
+    setSuccess('');
+    if (!validateStepOne()) return;
+    setRegisterStep(2);
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setLoading(true); setError(''); setSuccess('');
+    setError('');
+    setSuccess('');
+
+    if (isRegister && registerStep === 1) {
+      handleNextStep();
+      return;
+    }
+
+    setLoading(true);
 
     try {
       if (isRegister) {
+        if (!street.trim() || !city.trim() || !/^\d{6}$/.test(pincode.trim())) {
+          setError('Please provide your store street address, city, and a valid 6-digit pincode.');
+          setLoading(false);
+          return;
+        }
         if (!aadhaarUrl) {
           setError('Aadhaar Card document upload is mandatory for verification.');
           setLoading(false);
@@ -120,6 +165,7 @@ export const VendorLogin: React.FC<{ initialRegister?: boolean }> = ({ initialRe
           aadhaarUrl, businessProofUrl,
         });
         setSuccess(res.message || 'Registration submitted! Please wait for admin approval.');
+        setRegisterStep(1);
         setIsRegister(false);
       } else {
         // Vendor Login
@@ -149,7 +195,17 @@ export const VendorLogin: React.FC<{ initialRegister?: boolean }> = ({ initialRe
         <div className="bg-white rounded-2xl shadow-xl p-5 sm:p-8 border border-gray-100">
           <div className="flex border-b border-gray-200 mb-6">
             <button
-              onClick={() => { setIsRegister(false); setError(''); setSuccess(''); }}
+              type="button"
+              onClick={() => {
+                setIsRegister(false);
+                setRegisterStep(1);
+                setError('');
+                setSuccess('');
+                if (!email && !password) {
+                  setEmail('vendor@demo.in');
+                  setPassword('Vendor@1234');
+                }
+              }}
               className={`flex-1 py-3 text-xs sm:text-sm font-semibold border-b-2 transition-all cursor-pointer ${
                 !isRegister ? 'border-emerald-500 text-emerald-600' : 'border-transparent text-gray-400 hover:text-gray-600'
               }`}
@@ -157,7 +213,17 @@ export const VendorLogin: React.FC<{ initialRegister?: boolean }> = ({ initialRe
               Vendor Sign In
             </button>
             <button
-              onClick={() => { setIsRegister(true); setError(''); setSuccess(''); }}
+              type="button"
+              onClick={() => {
+                setIsRegister(true);
+                setRegisterStep(1);
+                setError('');
+                setSuccess('');
+                if (email === 'vendor@demo.in') {
+                  setEmail('');
+                  setPassword('');
+                }
+              }}
               className={`flex-1 py-3 text-xs sm:text-sm font-semibold border-b-2 transition-all cursor-pointer ${
                 isRegister ? 'border-emerald-500 text-emerald-600' : 'border-transparent text-gray-400 hover:text-gray-600'
               }`}
@@ -166,26 +232,114 @@ export const VendorLogin: React.FC<{ initialRegister?: boolean }> = ({ initialRe
             </button>
           </div>
 
+          {isRegister && (
+            <div className="mb-5 space-y-2">
+              <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-gray-500">
+                <span>Step {registerStep} of 2</span>
+                <span className="text-emerald-600">
+                  {registerStep === 1 ? 'Account & Business Details' : 'Store Location & KYC'}
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => { setError(''); setRegisterStep(1); }}
+                  className={`py-2 px-3 rounded-xl text-xs font-bold border transition-all cursor-pointer text-left flex items-center gap-2 ${
+                    registerStep === 1
+                      ? 'bg-emerald-50 border-emerald-400 text-emerald-800 shadow-2xs'
+                      : 'bg-emerald-50/40 border-emerald-200 text-emerald-700'
+                  }`}
+                >
+                  <span className="w-5 h-5 rounded-full bg-emerald-600 text-white text-[10px] font-black flex items-center justify-center shrink-0">
+                    1
+                  </span>
+                  <span className="truncate">Account &amp; Store</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleNextStep}
+                  className={`py-2 px-3 rounded-xl text-xs font-bold border transition-all cursor-pointer text-left flex items-center gap-2 ${
+                    registerStep === 2
+                      ? 'bg-emerald-50 border-emerald-400 text-emerald-800 shadow-2xs'
+                      : 'bg-gray-50 border-gray-200 text-gray-500 hover:border-gray-300'
+                  }`}
+                >
+                  <span
+                    className={`w-5 h-5 rounded-full text-[10px] font-black flex items-center justify-center shrink-0 ${
+                      registerStep === 2 ? 'bg-emerald-600 text-white' : 'bg-gray-300 text-gray-700'
+                    }`}
+                  >
+                    2
+                  </span>
+                  <span className="truncate">Location &amp; KYC</span>
+                </button>
+              </div>
+            </div>
+          )}
+
           {error && <div className="mb-4 p-3 bg-red-50 border border-red-200 rounded-xl text-red-700 text-xs sm:text-sm">{error}</div>}
           {success && <div className="mb-4 p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-emerald-700 text-xs sm:text-sm">{success}</div>}
 
           <form onSubmit={handleSubmit} className="space-y-4">
-            {isRegister && (
+            {isRegister && registerStep === 1 && (
               <>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="block text-xs font-medium text-gray-700 mb-1">Your Name *</label>
-                    <input required value={name} onChange={e => setName(e.target.value)} className="w-full px-3 py-2.5 border rounded-xl text-base sm:text-sm" />
+                    <input required value={name} onChange={e => setName(e.target.value)} placeholder="Full name" className="w-full px-3 py-2.5 border rounded-xl text-base sm:text-sm" />
                   </div>
                   <div>
                     <label className="block text-xs font-medium text-gray-700 mb-1">Phone *</label>
-                    <input required value={phone} onChange={e => setPhone(e.target.value)} className="w-full px-3 py-2.5 border rounded-xl text-base sm:text-sm" />
+                    <input required value={phone} onChange={e => setPhone(e.target.value)} placeholder="10-digit mobile" className="w-full px-3 py-2.5 border rounded-xl text-base sm:text-sm" />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-gray-700 mb-1">Email Address *</label>
+                  <input type="email" required autoComplete="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="store@example.com" className="w-full px-4 py-2.5 border rounded-xl text-base sm:text-sm" />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-gray-700 mb-1">Create Password *</label>
+                  <div className="relative">
+                    <input
+                      type={showPassword ? 'text' : 'password'}
+                      required
+                      autoComplete="new-password"
+                      value={password}
+                      onChange={e => setPassword(e.target.value)}
+                      placeholder="Minimum 6 characters"
+                      className="w-full px-4 py-2.5 pr-10 border rounded-xl text-base sm:text-sm"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword(!showPassword)}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 cursor-pointer"
+                    >
+                      {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
                   </div>
                 </div>
 
                 <div>
                   <label className="block text-xs font-medium text-gray-700 mb-1">Business / Store Name *</label>
-                  <input required value={businessName} onChange={e => setBusinessName(e.target.value)} className="w-full px-4 py-2.5 border rounded-xl text-base sm:text-sm" />
+                  <input required value={businessName} onChange={e => setBusinessName(e.target.value)} placeholder="e.g. Sri Sai Electronics" className="w-full px-4 py-2.5 border rounded-xl text-base sm:text-sm" />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-gray-700 mb-1">Primary Store Category *</label>
+                  <select
+                    value={category}
+                    onChange={e => setCategory(e.target.value)}
+                    className="w-full px-3 py-2.5 border rounded-xl text-base sm:text-sm bg-white"
+                  >
+                    <option value="grocery">Grocery &amp; Essentials (Quick Store)</option>
+                    <option value="electronics">Electronics &amp; Retail (ShopIndia)</option>
+                    <option value="eyewear">Eyewear &amp; Optical (Services Store)</option>
+                    <option value="food">Restaurant &amp; Food Express</option>
+                    <option value="pharmacy">Pharmacy &amp; Wellness</option>
+                    <option value="services">Home &amp; Technician Services</option>
+                  </select>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -199,22 +353,18 @@ export const VendorLogin: React.FC<{ initialRegister?: boolean }> = ({ initialRe
                   </div>
                 </div>
 
-                <div>
-                  <label className="block text-xs font-medium text-gray-700 mb-1">Primary Store Category *</label>
-                  <select
-                    value={category}
-                    onChange={e => setCategory(e.target.value)}
-                    className="w-full px-3 py-2.5 border rounded-xl text-base sm:text-sm bg-white"
-                  >
-                    <option value="grocery">Grocery & Essentials (Quick Store)</option>
-                    <option value="electronics">Electronics & Retail (ShopIndia)</option>
-                    <option value="eyewear">Eyewear & Optical (Services Store)</option>
-                    <option value="food">Restaurant & Food Express</option>
-                    <option value="pharmacy">Pharmacy & Wellness</option>
-                    <option value="services">Home & Technician Services</option>
-                  </select>
-                </div>
+                <button
+                  type="submit"
+                  className="w-full py-3 bg-[#10B981] text-white rounded-xl font-semibold text-sm hover:bg-[#059669] flex items-center justify-center gap-2 transition-all shadow-md cursor-pointer"
+                >
+                  <span>Next: Location &amp; KYC</span>
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+              </>
+            )}
 
+            {isRegister && registerStep === 2 && (
+              <>
                 {/* Physical Store Location & GPS Section */}
                 <div className="p-3.5 bg-gray-50 border border-gray-200/80 rounded-2xl space-y-3">
                   <div className="flex items-center justify-between">
@@ -244,7 +394,7 @@ export const VendorLogin: React.FC<{ initialRegister?: boolean }> = ({ initialRe
                     />
                   </div>
 
-                  <div className="grid grid-cols-2 gap-2.5">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                     <div>
                       <label className="block text-[11px] font-semibold text-gray-600 mb-1">City / Town *</label>
                       <input
@@ -256,11 +406,20 @@ export const VendorLogin: React.FC<{ initialRegister?: boolean }> = ({ initialRe
                       />
                     </div>
                     <div>
+                      <label className="block text-[11px] font-semibold text-gray-600 mb-1">State</label>
+                      <input
+                        value={state}
+                        onChange={e => setState(e.target.value)}
+                        placeholder="e.g. Telangana"
+                        className="w-full px-3 py-2 border rounded-xl text-xs bg-white"
+                      />
+                    </div>
+                    <div>
                       <label className="block text-[11px] font-semibold text-gray-600 mb-1">Pincode *</label>
                       <input
                         required
                         value={pincode}
-                        onChange={e => setPincode(e.target.value)}
+                        onChange={e => setPincode(e.target.value.replace(/\D/g, '').slice(0, 6))}
                         placeholder="e.g. 500081"
                         className="w-full px-3 py-2 border rounded-xl text-xs bg-white font-mono"
                       />
@@ -280,7 +439,7 @@ export const VendorLogin: React.FC<{ initialRegister?: boolean }> = ({ initialRe
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-bold text-slate-800 uppercase tracking-wider flex items-center gap-1.5">
                       <ShieldCheck className="w-4 h-4 text-emerald-600" />
-                      KYC & Business Verification Documents
+                      KYC &amp; Business Verification Documents
                     </span>
                   </div>
 
@@ -297,7 +456,7 @@ export const VendorLogin: React.FC<{ initialRegister?: boolean }> = ({ initialRe
                       )}
                     </div>
                     <p className="text-[10.5px] text-gray-500">
-                      Upload front & back scan or clear photo of Aadhaar Card (PDF, JPG, PNG)
+                      Upload front &amp; back scan or clear photo of Aadhaar Card (PDF, JPG, PNG)
                     </p>
                     <div className="flex items-center gap-2 pt-1">
                       <label className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg text-xs font-semibold transition-colors">
@@ -356,52 +515,72 @@ export const VendorLogin: React.FC<{ initialRegister?: boolean }> = ({ initialRe
                     </div>
                   </div>
                 </div>
+
+                <div className="grid grid-cols-3 gap-2.5 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => { setError(''); setRegisterStep(1); }}
+                    className="col-span-1 py-3 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-xl font-semibold text-sm flex items-center justify-center gap-1.5 transition-all cursor-pointer"
+                  >
+                    <ArrowLeft className="w-4 h-4" />
+                    <span>Back</span>
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={loading || aadhaarUploading || businessProofUploading}
+                    className="col-span-2 py-3 bg-[#10B981] text-white rounded-xl font-semibold text-sm hover:bg-[#059669] flex items-center justify-center gap-2 transition-all shadow-md cursor-pointer disabled:opacity-60"
+                  >
+                    {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Submit Application'}
+                  </button>
+                </div>
               </>
             )}
 
-            <div>
-              <label className="block text-xs font-medium text-gray-700 mb-1">Email Address *</label>
-              <input type="email" required value={email} onChange={e => setEmail(e.target.value)} className="w-full px-4 py-2.5 border rounded-xl text-base sm:text-sm" />
-            </div>
+            {!isRegister && (
+              <>
+                <div>
+                  <label className="block text-xs font-medium text-gray-700 mb-1">Email Address *</label>
+                  <input type="email" required value={email} onChange={e => setEmail(e.target.value)} className="w-full px-4 py-2.5 border rounded-xl text-base sm:text-sm" />
+                </div>
 
-            <div>
-              <div className="flex items-center justify-between mb-1">
-                <label className="block text-xs font-medium text-gray-700">Password *</label>
-                {!isRegister && (
-                  <button
-                    type="button"
-                    onClick={() => setShowForgot(true)}
-                    className="text-xs font-semibold text-emerald-600 hover:underline cursor-pointer"
-                  >
-                    Forgot Password?
-                  </button>
-                )}
-              </div>
-              <div className="relative">
-                <input
-                  type={showPassword ? 'text' : 'password'}
-                  required
-                  value={password}
-                  onChange={e => setPassword(e.target.value)}
-                  className="w-full px-4 py-2.5 pr-10 border rounded-xl text-base sm:text-sm"
-                />
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-xs font-medium text-gray-700">Password *</label>
+                    <button
+                      type="button"
+                      onClick={() => setShowForgot(true)}
+                      className="text-xs font-semibold text-emerald-600 hover:underline cursor-pointer"
+                    >
+                      Forgot Password?
+                    </button>
+                  </div>
+                  <div className="relative">
+                    <input
+                      type={showPassword ? 'text' : 'password'}
+                      required
+                      value={password}
+                      onChange={e => setPassword(e.target.value)}
+                      className="w-full px-4 py-2.5 pr-10 border rounded-xl text-base sm:text-sm"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword(!showPassword)}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 cursor-pointer"
+                    >
+                      {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
+                </div>
+
                 <button
-                  type="button"
-                  onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 cursor-pointer"
+                  type="submit"
+                  disabled={loading}
+                  className="w-full py-3 bg-[#10B981] text-white rounded-xl font-semibold text-sm hover:bg-[#059669] flex items-center justify-center gap-2 transition-all shadow-md cursor-pointer disabled:opacity-60"
                 >
-                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Vendor Sign In'}
                 </button>
-              </div>
-            </div>
-
-            <button
-              type="submit"
-              disabled={loading}
-              className="w-full py-3 bg-[#10B981] text-white rounded-xl font-semibold text-sm hover:bg-[#059669] flex items-center justify-center gap-2 transition-all shadow-md cursor-pointer disabled:opacity-60"
-            >
-              {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : isRegister ? 'Submit Application' : 'Vendor Sign In'}
-            </button>
+              </>
+            )}
           </form>
         </div>
       </div>
