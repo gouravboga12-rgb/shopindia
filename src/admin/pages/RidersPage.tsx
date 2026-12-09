@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { api } from '../../lib/api';
 import { useAdminConfirm } from '../context/AdminConfirmContext';
-import { Search, CheckCircle, Ban, Truck, Trash2, AlertTriangle, X, MapPin, Banknote, ShieldAlert, Wrench, Bike, RefreshCw, Download, ShieldCheck, FileText, ExternalLink, Copy, Check, CreditCard, Smartphone, CheckCircle2 } from 'lucide-react';
+import { Search, CheckCircle, Ban, Truck, Trash2, AlertTriangle, X, MapPin, Banknote, ShieldAlert, Wrench, Bike, RefreshCw, Download, ShieldCheck, FileText, ExternalLink, Copy, Check, CreditCard, Smartphone, CheckCircle2, XCircle } from 'lucide-react';
 
 export const RidersPage: React.FC = () => {
   const { confirmAction } = useAdminConfirm();
@@ -87,6 +87,7 @@ export const RidersPage: React.FC = () => {
       await api.patch(`/api/admin/riders/${rider.id}`, {
         isApproved: true,
         isActive: true,
+        status: 'active',
       });
       if (inspectRiderDocs?.id === rider.id) {
         setInspectRiderDocs(null);
@@ -95,6 +96,38 @@ export const RidersPage: React.FC = () => {
       load();
     } catch (err: any) {
       showFeedback('error', err.message || 'Failed to approve rider KYC.');
+    }
+  };
+
+  const handleRejectKyc = async (rider: any) => {
+    const ok = await confirmAction({
+      title: 'Reject Rider KYC',
+      message: `Reject KYC application for "${rider.name}"? Their rider profile will be deactivated, account suspended, and removed from pending KYC alerts.`,
+      confirmText: 'OK, Reject KYC',
+      tone: 'danger',
+      details: [
+        { label: 'Partner', value: rider.name || '—' },
+        { label: 'Phone', value: rider.phone || '—' },
+        {
+          label: 'Vehicle',
+          value: `${rider.riderProfile?.vehicleType || 'Bike'}${rider.riderProfile?.vehicleNumber ? ` • ${rider.riderProfile.vehicleNumber}` : ''}`,
+        },
+      ],
+    });
+    if (!ok) return;
+    try {
+      await api.patch(`/api/admin/riders/${rider.id}`, {
+        isApproved: false,
+        isActive: false,
+        status: 'suspended',
+      });
+      if (inspectRiderDocs?.id === rider.id) {
+        setInspectRiderDocs(null);
+      }
+      showFeedback('success', `KYC rejected for ${rider.name}.`);
+      load();
+    } catch (err: any) {
+      showFeedback('error', err.message || 'Failed to reject rider KYC.');
     }
   };
 
@@ -153,7 +186,11 @@ export const RidersPage: React.FC = () => {
     const rStatus = r.status || r.riderProfile?.status || 'active';
     const matchesStatus =
       statusFilter === 'all' ||
-      (statusFilter === 'pending_kyc' ? (!r.riderProfile?.isApproved && rStatus === 'active') : rStatus === statusFilter);
+      (statusFilter === 'pending_kyc'
+        ? (!r.riderProfile?.isApproved && r.riderProfile?.isActive !== false && rStatus === 'active')
+        : statusFilter === 'rejected_kyc'
+          ? (!r.riderProfile?.isApproved && (r.riderProfile?.isActive === false || rStatus === 'suspended'))
+          : rStatus === statusFilter);
 
     return matchesQ && matchesCity && matchesRole && matchesStatus;
   });
@@ -297,6 +334,7 @@ export const RidersPage: React.FC = () => {
         >
           <option value="all">🛡️ All Statuses</option>
           <option value="pending_kyc">KYC Pending</option>
+          <option value="rejected_kyc">KYC Rejected</option>
           <option value="active">Active</option>
           <option value="suspended">Suspended</option>
         </select>
@@ -436,9 +474,15 @@ export const RidersPage: React.FC = () => {
 
                       <span className={`block text-[10px] font-bold px-2 py-0.5 rounded border ${profile?.isApproved
                           ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                          : 'bg-amber-50 text-amber-800 border-amber-200'
+                          : (profile?.isActive === false || r.status === 'suspended')
+                            ? 'bg-red-50 text-red-700 border-red-200'
+                            : 'bg-amber-50 text-amber-800 border-amber-200'
                         }`}>
-                        {profile?.isApproved ? 'KYC Approved' : 'KYC Pending'}
+                        {profile?.isApproved
+                          ? 'KYC Approved'
+                          : (profile?.isActive === false || r.status === 'suspended')
+                            ? 'KYC Rejected'
+                            : 'KYC Pending'}
                       </span>
                     </div>
                   </td>
@@ -459,16 +503,27 @@ export const RidersPage: React.FC = () => {
                         <span>KYC</span>
                       </button>
 
-                      {!profile?.isApproved && r.status === 'active' && (
-                        <button
-                          type="button"
-                          title="Approve Rider KYC"
-                          onClick={() => handleApproveKyc(r)}
-                          className="px-2 py-1.5 text-[11px] font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg transition-colors cursor-pointer flex items-center gap-1"
-                        >
-                          <CheckCircle2 className="w-3.5 h-3.5" />
-                          <span>Approve</span>
-                        </button>
+                      {!profile?.isApproved && profile?.isActive !== false && r.status === 'active' && (
+                        <>
+                          <button
+                            type="button"
+                            title="Approve Rider KYC"
+                            onClick={() => handleApproveKyc(r)}
+                            className="px-2 py-1.5 text-[11px] font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg transition-colors cursor-pointer flex items-center gap-1"
+                          >
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            <span>Approve</span>
+                          </button>
+                          <button
+                            type="button"
+                            title="Reject Rider KYC"
+                            onClick={() => handleRejectKyc(r)}
+                            className="px-2 py-1.5 text-[11px] font-bold text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 rounded-lg transition-colors cursor-pointer flex items-center gap-1"
+                          >
+                            <XCircle className="w-3.5 h-3.5" />
+                            <span>Reject</span>
+                          </button>
+                        </>
                       )}
 
                       {r.status !== 'active' && (
@@ -697,7 +752,17 @@ export const RidersPage: React.FC = () => {
             </div>
 
             <div className="pt-2 flex items-center justify-end gap-2">
-              {!inspectRiderDocs.riderProfile?.isApproved && inspectRiderDocs.status === 'active' && (
+              {!inspectRiderDocs.riderProfile?.isApproved && inspectRiderDocs.riderProfile?.isActive !== false && inspectRiderDocs.status === 'active' && (
+                <button
+                  type="button"
+                  onClick={() => handleRejectKyc(inspectRiderDocs)}
+                  className="px-4 py-2 bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 rounded-xl text-xs font-bold transition-colors cursor-pointer flex items-center gap-1.5"
+                >
+                  <XCircle className="w-4 h-4" />
+                  <span>Reject KYC</span>
+                </button>
+              )}
+              {!inspectRiderDocs.riderProfile?.isApproved && (
                 <button
                   type="button"
                   onClick={() => handleApproveKyc(inspectRiderDocs)}
