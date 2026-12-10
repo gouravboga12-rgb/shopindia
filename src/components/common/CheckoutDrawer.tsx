@@ -760,7 +760,10 @@ export const CheckoutDrawer: React.FC<CheckoutDrawerProps> = ({ isOpen, onClose,
                               </div>
                               <div className="flex items-center justify-between gap-2 text-[10.5px] text-slate-500 font-semibold">
                                 <span>
-                                  From {st.originCity || 'Vendor'} ({st.pickupPincode || 'Store'}) → {st.deliveryPincode} • {st.chargeableWeightKg || 0.5} kg
+                                  {(() => {
+                                    const destCity = addresses.find(a => a.id === selectedAddress)?.city;
+                                    return `From ${st.originCity || 'Vendor'}${destCity ? ` → ${destCity}` : ''} • ${st.chargeableWeightKg || 0.5} kg`;
+                                  })()}
                                 </span>
                                 <span className="text-slate-600">{st.courierName}</span>
                               </div>
