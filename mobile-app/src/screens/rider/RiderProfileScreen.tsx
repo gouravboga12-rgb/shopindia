@@ -29,6 +29,7 @@ import {
   Save,
   Check,
   Camera,
+  Bell,
 } from 'lucide-react-native';
 import { API_BASE, api, getStoredToken } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
@@ -38,7 +39,7 @@ import { resolveImageUrl } from '../../components/ProductDetailModal';
 import { isValidPhone } from '../../utils/phone';
 import { COLORS } from '../../constants/theme';
 
-type ProfileTab = 'identity' | 'vehicle' | 'kyc' | 'bank' | 'skills';
+type ProfileTab = 'identity' | 'vehicle' | 'kyc' | 'bank' | 'skills' | 'alerts';
 
 const RADIUS_CHOICES = [5, 10, 15, 25, 40];
 const VEHICLE_TYPES = ['bike', 'scooter', 'cycle', 'van'] as const;
@@ -63,7 +64,14 @@ export const RiderProfileScreen: React.FC = () => {
   const { user, logout, updateAuthUser } = useAuth();
   const { profile, currentCoords, refreshData, syncGpsLocation, locationGranted, requestLocationPrompt } =
     useRider();
-  const { showInAppBanner } = useNotifications();
+  const {
+    notifications,
+    serverNotifications,
+    unreadCount,
+    markAllRead,
+    refreshNotifications,
+    showInAppBanner,
+  } = useNotifications();
 
   const [activeTab, setActiveTab] = useState<ProfileTab>('identity');
 
@@ -292,7 +300,10 @@ export const RiderProfileScreen: React.FC = () => {
     { id: 'kyc', label: 'KYC Documents', icon: ShieldCheck },
     { id: 'bank', label: 'Bank & UPI', icon: CreditCard },
     { id: 'skills', label: 'Skills & Radius', icon: Wrench },
+    { id: 'alerts', label: `Alerts (${unreadCount})`, icon: Bell },
   ];
+
+  const allRiderAlerts = [...notifications, ...serverNotifications];
 
   const skillOptions = dynamicSkills.length > 0 ? dynamicSkills : FALLBACK_SKILLS;
 
@@ -394,7 +405,10 @@ export const RiderProfileScreen: React.FC = () => {
             return (
               <TouchableOpacity
                 key={t.id}
-                onPress={() => setActiveTab(t.id)}
+                onPress={() => {
+                  setActiveTab(t.id);
+                  if (t.id === 'alerts') refreshNotifications();
+                }}
                 style={[styles.tabPill, active && styles.tabPillActive]}
               >
                 <Icon size={14} color={active ? COLORS.white : COLORS.slate} />
@@ -702,16 +716,54 @@ export const RiderProfileScreen: React.FC = () => {
           </View>
         )}
 
-        <TouchableOpacity disabled={saving} onPress={handleSave} style={styles.saveBtn}>
-          {saving ? (
-            <ActivityIndicator color={COLORS.white} />
-          ) : (
-            <>
-              <Save size={16} color={COLORS.white} />
-              <Text style={styles.saveBtnText}>Save Profile & KYC</Text>
-            </>
-          )}
-        </TouchableOpacity>
+        {activeTab === 'alerts' && (
+          <View style={styles.card}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 }}>
+              <Text style={styles.cardTitle}>Partner Alerts & Updates ({unreadCount})</Text>
+              {allRiderAlerts.length > 0 && (
+                <TouchableOpacity onPress={markAllRead}>
+                  <Text style={{ fontSize: 12, fontWeight: '800', color: COLORS.quickOrange }}>Mark all read</Text>
+                </TouchableOpacity>
+              )}
+            </View>
+            {allRiderAlerts.length === 0 ? (
+              <Text style={{ fontSize: 12.5, color: COLORS.slate, paddingVertical: 10 }}>
+                No alerts yet. Dispatch, KYC, handover, and payout updates appear here.
+              </Text>
+            ) : (
+              allRiderAlerts.slice(0, 30).map((n: any, idx: number) => (
+                <View
+                  key={n.id || `ra-${idx}`}
+                  style={{
+                    borderTopWidth: idx === 0 ? 0 : 1,
+                    borderTopColor: '#F1F5F9',
+                    paddingVertical: 10,
+                  }}
+                >
+                  <Text style={{ fontSize: 13, fontWeight: '800', color: COLORS.graphite }}>
+                    {n.title || 'Partner Update'}
+                  </Text>
+                  <Text style={{ fontSize: 12, color: COLORS.slate, marginTop: 2 }}>
+                    {n.body || n.message || ''}
+                  </Text>
+                </View>
+              ))
+            )}
+          </View>
+        )}
+
+        {activeTab !== 'alerts' && (
+          <TouchableOpacity disabled={saving} onPress={handleSave} style={styles.saveBtn}>
+            {saving ? (
+              <ActivityIndicator color={COLORS.white} />
+            ) : (
+              <>
+                <Save size={16} color={COLORS.white} />
+                <Text style={styles.saveBtnText}>Save Profile & KYC</Text>
+              </>
+            )}
+          </TouchableOpacity>
+        )}
       </ScrollView>
     </SafeAreaView>
   );

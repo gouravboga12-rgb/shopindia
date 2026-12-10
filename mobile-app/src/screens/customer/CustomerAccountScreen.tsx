@@ -46,7 +46,14 @@ export const CustomerAccountScreen: React.FC = () => {
   const navigation = useNavigation<any>();
   const route = useRoute<any>();
   const { user, isAuthenticated, isGuest, logout, updateAuthUser } = useAuth();
-  const { notifications, unreadCount, markAllRead, showInAppBanner } = useNotifications();
+  const {
+    notifications,
+    serverNotifications,
+    unreadCount,
+    markAllRead,
+    refreshNotifications,
+    showInAppBanner,
+  } = useNotifications();
   const { addToCart, clearCart } = useCart();
 
   const handleSignOut = () => {
@@ -98,6 +105,11 @@ export const CustomerAccountScreen: React.FC = () => {
 
   const loadAccount = useCallback(async () => {
     if (!isAuthenticated || isGuest) {
+      setServerNotifs([]);
+      setAddresses([]);
+      setWishlist([]);
+      setRecentOrders([]);
+      setOrdersCount(0);
       setRefreshing(false);
       return;
     }
@@ -171,6 +183,7 @@ export const CustomerAccountScreen: React.FC = () => {
     markAllRead();
     if (isAuthenticated && !isGuest) {
       await api.post('/api/customer/notifications/read-all', {}).catch(() => {});
+      await refreshNotifications();
       loadAccount();
     }
   };
@@ -309,7 +322,8 @@ export const CustomerAccountScreen: React.FC = () => {
     { id: 'support', label: 'Support', icon: Headphones },
   ];
 
-  const allAlerts = [...notifications, ...serverNotifs];
+  const effectiveServerNotifs = serverNotifs.length > 0 ? serverNotifs : serverNotifications;
+  const allAlerts = [...notifications, ...effectiveServerNotifs];
   const displayName = isGuest ? 'Guest Shopper' : profName || user?.name || 'Customer';
 
   return (

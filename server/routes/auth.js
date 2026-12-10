@@ -206,7 +206,27 @@ router.post('/reset-password', async (req, res) => {
   }
 });
 
-/** POST /api/auth/logout — client-side: just discard token. */
-router.post('/logout', (_req, res) => res.json({ message: 'Logged out.' }));
+/** POST /api/auth/logout — clear push token & rider online status if authenticated. */
+router.post('/logout', async (req, res) => {
+  try {
+    const header = req.headers.authorization || '';
+    const token = header.startsWith('Bearer ') ? header.slice(7) : null;
+    if (token) {
+      const decoded = jwt.verify(token, JWT_SECRET);
+      const userId = decoded?.userId || decoded?.id;
+      if (userId) {
+        await prisma.user.updateMany({
+          where: { id: userId },
+          data: { expoPushToken: null },
+        }).catch(() => {});
+        await prisma.riderProfile.updateMany({
+          where: { userId },
+          data: { isOnline: false },
+        }).catch(() => {});
+      }
+    }
+  } catch (_) {}
+  res.json({ message: 'Logged out.' });
+});
 
 module.exports = router;

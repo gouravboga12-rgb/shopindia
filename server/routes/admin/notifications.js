@@ -100,6 +100,48 @@ router.post('/broadcast', async (req, res) => {
           data: records.slice(i, i + chunkSize)
         });
       }
+
+      // Send External Expo Push + Live Socket alert to authenticated active devices only
+      try {
+        const { sendExpoPushMessages } = require('../../lib/expoPush');
+        const { notifyUserAlert } = require('../../lib/socket');
+        const pushUsers = await prisma.user.findMany({
+          where: {
+            id: { in: uniqueUserIds },
+            status: { not: 'blocked' },
+            expoPushToken: { not: null },
+          },
+          select: { id: true, role: true, expoPushToken: true },
+        });
+        for (const u of pushUsers) {
+          notifyUserAlert({
+            userId: u.id,
+            title: title.trim(),
+            body: message.trim(),
+            category: category || 'alert',
+            data: { type: 'admin_broadcast', priority },
+            targetPortal: u.role,
+          });
+        }
+        if (pushUsers.length > 0) {
+          for (let i = 0; i < pushUsers.length; i += 100) {
+            const batch = pushUsers.slice(i, i + 100);
+            await sendExpoPushMessages(
+              batch.map((u) => ({
+                to: u.expoPushToken,
+                title: title.trim(),
+                body: message.trim(),
+                data: { type: 'admin_broadcast', category: category || 'alert', priority },
+                channelId: u.role === 'rider' ? 'rider_radar' : 'orders',
+                targetUserId: u.id,
+                targetPortal: u.role,
+              }))
+            );
+          }
+        }
+      } catch (pushErr) {
+        console.warn('[NOTIFICATIONS BROADCAST PUSH WARN]:', pushErr.message);
+      }
     }
 
     // Audit log in notification logs

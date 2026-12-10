@@ -882,32 +882,55 @@ router.post('/', async (req, res) => {
       }).catch(err => console.error('Failed to create PaymentRecord on order placement:', err));
     }
 
-    // Save notification to PostgreSQL for the customer
+    // Save notification to PostgreSQL + external Expo Push + live Socket alert for the customer
     if (customerId && finalCreatedOrders.length > 0) {
       const isQuick = fulfillmentType === 'quick_commerce';
       const isService = fulfillmentType === 'hvac_service';
       const notifOrderRef = masterOrderNumber || finalCreatedOrders[0].orderNumber;
+      const placeTitle = isQuick
+        ? (isMultiStore ? `Arriving in 10-25 mins! ⚡ (${finalCreatedOrders.length} Stores)` : 'Arriving in 10-15 mins! ⚡')
+        : isService
+          ? 'Service Booked Successfully 🛠️'
+          : 'Order Placed Successfully! 🎉';
+      const placeMsg = isMultiStore
+        ? `Your multi-store order #${notifOrderRef} has been placed across ${finalCreatedOrders.length} shipments.`
+        : isQuick
+          ? `Your 10-Min order #${notifOrderRef} is placed and being packed at the dark store.`
+          : isService
+            ? `Your service appointment #${notifOrderRef} has been booked. Technician will arrive at scheduled time.`
+            : `Your E-Commerce order #${notifOrderRef} is confirmed! Courier tracking will update once dispatched.`;
+
       await prisma.userNotification.create({
         data: {
           userId: customerId,
           category: 'order',
-          title: isQuick
-            ? (isMultiStore ? `Arriving in 10-25 mins! ⚡ (${finalCreatedOrders.length} Stores)` : 'Arriving in 10-15 mins! ⚡')
-            : isService
-              ? 'Service Booked Successfully 🛠️'
-              : 'Order Placed Successfully! 🎉',
-          message: isMultiStore
-            ? `Your multi-store order #${notifOrderRef} has been placed across ${finalCreatedOrders.length} shipments.`
-            : isQuick
-              ? `Your 10-Min order #${notifOrderRef} is placed and being packed at the dark store.`
-              : isService
-                ? `Your service appointment #${notifOrderRef} has been booked. Technician will arrive at scheduled time.`
-                : `Your E-Commerce order #${notifOrderRef} is confirmed! Courier tracking will update once dispatched.`,
+          title: placeTitle,
+          message: placeMsg,
           channel: 'IN_APP',
           isRead: false,
           link: `/orders/${finalCreatedOrders[0].id}`,
         }
       }).catch(err => console.error('Failed to create order placement notification', err));
+
+      try {
+        const { sendExpoPushToUser } = require('../lib/expoPush');
+        const { notifyUserAlert } = require('../lib/socket');
+        sendExpoPushToUser(customerId, {
+          title: placeTitle,
+          body: placeMsg,
+          data: { type: 'order_placed', orderId: finalCreatedOrders[0].id, orderNumber: notifOrderRef },
+          channelId: 'orders',
+          targetPortal: 'customer',
+        }).catch(() => {});
+        notifyUserAlert({
+          userId: customerId,
+          title: placeTitle,
+          body: placeMsg,
+          category: 'order',
+          data: { orderId: finalCreatedOrders[0].id, orderNumber: notifOrderRef },
+          targetPortal: 'customer',
+        });
+      } catch (_) {}
     }
 
     const primaryOrder = finalCreatedOrders[0];
@@ -946,13 +969,19 @@ router.post('/:id/cancel', customerAuth, async (req, res) => {
   try {
     const order = await prisma.order.findFirst({
       where: { id: req.params.id, customerId: req.user.userId },
-      include: { items: true, shiprocketShipment: true },
+      include: { items: true, shiprocketShipment: true, delivery: true },
     });
     if (!order) return res.status(404).json({ error: 'Order not found.' });
     if (!['placed', 'pending', 'confirmed', 'processing', 'packing'].includes(order.status)) {
       return res.status(400).json({ error: 'Order can no longer be cancelled.' });
     }
     await prisma.order.update({ where: { id: order.id }, data: { status: 'cancelled' } });
+    if (order.delivery) {
+      await prisma.delivery.update({
+        where: { id: order.delivery.id },
+        data: { status: 'cancelled' },
+      }).catch(() => {});
+    }
     await Promise.all(order.items.map((it) =>
       prisma.product.updateMany({
         where: { id: it.productId },
@@ -966,6 +995,21 @@ router.post('/:id/cancel', customerAuth, async (req, res) => {
       }).catch(() => {});
       cancelShiprocketOrder([order.shiprocketShipment.shiprocketOrderId]).catch(() => {});
     }
+    try {
+      notifyOrderStatus(order.id, 'cancelled', {
+        deliveryId: order.delivery?.id,
+        orderNumber: order.orderNumber,
+        customerId: order.customerId,
+        vendorId: order.vendorId,
+        branchId: order.branchId,
+        riderProfileId: order.delivery?.riderProfileId,
+        title: `Order #${order.orderNumber} Cancelled`,
+        body: `Your order #${order.orderNumber} has been cancelled successfully.`,
+        notifyRider: Boolean(order.delivery?.riderProfileId),
+        riderTitle: `Order Cancelled by Customer #${order.orderNumber}`,
+        riderBody: `Customer cancelled order #${order.orderNumber}. Trip removed from active roster.`,
+      });
+    } catch (_) {}
     res.json({ ok: true, status: 'cancelled' });
   } catch (err) {
     res.status(500).json({ error: err.message });

@@ -12,7 +12,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { io } from 'socket.io-client';
 import { Wallet, IndianRupee, CreditCard, RefreshCw, AlertTriangle } from 'lucide-react-native';
-import { API_BASE, api } from '../../api/client';
+import { API_BASE, api, getStoredToken } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
 import { useRider } from '../../context/RiderContext';
 import { useNotifications } from '../../context/NotificationContext';
@@ -73,18 +73,31 @@ export const RiderWalletScreen: React.FC = () => {
 
   useEffect(() => {
     if (!user?.id) return;
-    const socket = io(API_BASE, { transports: ['websocket'] });
-    socket.on('connect', () => {
-      socket.emit('join_panel', {
-        role: 'rider',
-        userId: user.id,
-        riderProfileId: user.riderProfileId || profile?.id,
+    let cancelled = false;
+    let socket: any = null;
+
+    (async () => {
+      const token = await getStoredToken();
+      if (cancelled) return;
+      socket = io(API_BASE, {
+        transports: ['websocket'],
+        auth: token ? { token } : undefined,
       });
-    });
-    socket.on('wallet:updated', () => loadData());
-    socket.on('payout:updated', () => loadData());
+      socket.on('connect', () => {
+        socket.emit('join_panel', {
+          role: 'rider',
+          userId: user.id,
+          riderProfileId: user.riderProfileId || profile?.id,
+          token,
+        });
+      });
+      socket.on('wallet:updated', () => loadData());
+      socket.on('payout:updated', () => loadData());
+    })();
+
     return () => {
-      socket.disconnect();
+      cancelled = true;
+      socket?.disconnect();
     };
   }, [user?.id, user?.riderProfileId, profile?.id, loadData]);
 

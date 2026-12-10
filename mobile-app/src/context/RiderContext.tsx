@@ -3,7 +3,7 @@ import { Alert, AppState, Linking } from 'react-native';
 import * as Location from 'expo-location';
 import * as Haptics from 'expo-haptics';
 import { io, type Socket } from 'socket.io-client';
-import { API_BASE, api } from '../api/client';
+import { API_BASE, api, getStoredToken } from '../api/client';
 import { useAuth } from './AuthContext';
 import {
   approxDistanceMeters,
@@ -247,35 +247,47 @@ export const RiderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   // Socket.IO connection for live dispatches + GPS broadcast
   useEffect(() => {
     if (activePortal !== 'rider' || !user) return;
-    const socket = io(API_BASE, { transports: ['websocket'] });
-    socketRef.current = socket;
+    let cancelled = false;
+    let socket: Socket | null = null;
 
-    socket.on('connect', () => {
-      socket.emit('join_panel', {
-        role: 'rider',
-        userId: user.id,
-        riderProfileId: user.riderProfileId || profile?.id,
+    (async () => {
+      const token = await getStoredToken();
+      if (cancelled) return;
+      socket = io(API_BASE, {
+        transports: ['websocket'],
+        auth: token ? { token } : undefined,
       });
-    });
+      socketRef.current = socket;
 
-    socket.on('radar:new_dispatch', () => {
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {});
-      refreshData();
-    });
+      socket.on('connect', () => {
+        socket?.emit('join_panel', {
+          role: 'rider',
+          userId: user.id,
+          riderProfileId: user.riderProfileId || profile?.id,
+          token,
+        });
+      });
 
-    socket.on('radar:order_claimed', (data: { deliveryId: string; claimedByRiderProfileId: string }) => {
-      if (data?.deliveryId) {
-        setBroadcasts((prev) => prev.filter((b) => b.id !== data.deliveryId));
-        setIncomingBroadcast((prev: any) =>
-          prev?.id === data.deliveryId && data.claimedByRiderProfileId !== (profile?.id || user.riderProfileId)
-            ? null
-            : prev
-        );
-      }
-    });
+      socket.on('radar:new_dispatch', () => {
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {});
+        refreshData();
+      });
+
+      socket.on('radar:order_claimed', (data: { deliveryId: string; claimedByRiderProfileId: string }) => {
+        if (data?.deliveryId) {
+          setBroadcasts((prev) => prev.filter((b) => b.id !== data.deliveryId));
+          setIncomingBroadcast((prev: any) =>
+            prev?.id === data.deliveryId && data.claimedByRiderProfileId !== (profile?.id || user.riderProfileId)
+              ? null
+              : prev
+          );
+        }
+      });
+    })();
 
     return () => {
-      socket.disconnect();
+      cancelled = true;
+      socket?.disconnect();
       socketRef.current = null;
     };
   }, [activePortal, user, profile?.id, refreshData]);

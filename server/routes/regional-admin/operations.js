@@ -252,6 +252,34 @@ router.patch('/riders/:id/verify', async (req, res) => {
         where: { id: rider.user.id },
         data: { status: approved ? 'active' : 'suspended' },
       });
+
+      try {
+        const { saveAndPushUserNotification } = require('../../lib/expoPush');
+        const { notifyUserAlert } = require('../../lib/socket');
+        const kycTitle = approved ? 'KYC Verified & Approved! 🎉' : 'KYC Verification Update ⚠️';
+        const kycBody = approved
+          ? 'Your partner account is now active. You can go online and start receiving orders!'
+          : 'Your KYC documents were declined or account suspended. Please check details in your Profile tab.';
+        await saveAndPushUserNotification({
+          userId: rider.user.id,
+          category: 'kyc',
+          title: kycTitle,
+          message: kycBody,
+          link: '/rider',
+          data: { type: 'kyc_status', approved: Boolean(approved) },
+          channelId: 'rider_radar',
+          targetPortal: 'rider',
+        });
+        notifyUserAlert({
+          userId: rider.user.id,
+          riderProfileId: rider.id,
+          title: kycTitle,
+          body: kycBody,
+          category: 'kyc',
+          data: { approved: Boolean(approved) },
+          targetPortal: 'rider',
+        });
+      } catch (_) {}
     }
 
     try {

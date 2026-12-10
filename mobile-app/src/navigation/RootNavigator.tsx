@@ -81,6 +81,7 @@ const CustomerTabs = () => {
 
 const RiderTabsInner = () => {
   const { activeDelivery } = useRider();
+  const { unreadCount } = useNotifications();
 
   return (
     <>
@@ -112,7 +113,10 @@ const RiderTabsInner = () => {
         <Tab.Screen
           name="Profile"
           component={RiderProfileScreen}
-          options={{ tabBarIcon: ({ color, size }) => <UserCheck size={size} color={color} /> }}
+          options={{
+            tabBarBadge: unreadCount > 0 ? unreadCount : undefined,
+            tabBarIcon: ({ color, size }) => <UserCheck size={size} color={color} />,
+          }}
         />
       </Tab.Navigator>
       <IncomingRadarModal />

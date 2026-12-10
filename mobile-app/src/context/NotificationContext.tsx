@@ -1,28 +1,51 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import { Platform, View, Text, TouchableOpacity, Animated, StyleSheet } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Notifications from 'expo-notifications';
 import * as Device from 'expo-device';
 import * as Haptics from 'expo-haptics';
 import Constants from 'expo-constants';
 import { io, type Socket } from 'socket.io-client';
 import { Bell, X } from 'lucide-react-native';
-import { API_BASE, api } from '../api/client';
+import { API_BASE, api, getStoredToken } from '../api/client';
 import { useAuth } from './AuthContext';
 import { COLORS } from '../constants/theme';
 import type { InAppNotification } from '../types';
 
+const EXPO_PUSH_STORAGE_KEY = 'shopindia_expo_push_token';
+
+// Tracks active signed-in identity so foreground notifications from other/logged-out accounts are suppressed
+const activeSessionGuard: { userId: string | null; portal: string | null } = {
+  userId: null,
+  portal: null,
+};
+
 Notifications.setNotificationHandler({
-  handleNotification: async () => ({
-    shouldShowAlert: true,
-    shouldPlaySound: true,
-    shouldSetBadge: true,
-  }),
+  handleNotification: async (notification) => {
+    const data: any = notification?.request?.content?.data || {};
+    if (!activeSessionGuard.userId) {
+      return { shouldShowAlert: false, shouldPlaySound: false, shouldSetBadge: false };
+    }
+    if (data?.targetUserId && data.targetUserId !== activeSessionGuard.userId) {
+      return { shouldShowAlert: false, shouldPlaySound: false, shouldSetBadge: false };
+    }
+    if (data?.targetPortal && activeSessionGuard.portal && data.targetPortal !== activeSessionGuard.portal) {
+      return { shouldShowAlert: false, shouldPlaySound: false, shouldSetBadge: false };
+    }
+    return {
+      shouldShowAlert: true,
+      shouldPlaySound: true,
+      shouldSetBadge: true,
+    };
+  },
 });
 
 interface NotificationContextValue {
   expoPushToken: string | null;
   notifications: InAppNotification[];
+  serverNotifications: any[];
   unreadCount: number;
+  refreshNotifications: () => Promise<void>;
   showInAppBanner: (n: Omit<InAppNotification, 'id' | 'timestamp'>) => void;
   markAllRead: () => void;
   sendTestPush: () => Promise<void>;
@@ -31,9 +54,11 @@ interface NotificationContextValue {
 const NotificationContext = createContext<NotificationContextValue | null>(null);
 
 export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { isAuthenticated, activePortal, user } = useAuth();
+  const { isAuthenticated, isGuest, activePortal, user } = useAuth();
   const [expoPushToken, setExpoPushToken] = useState<string | null>(null);
   const [notifications, setNotifications] = useState<InAppNotification[]>([]);
+  const [serverNotifications, setServerNotifications] = useState<any[]>([]);
+  const [serverUnreadCount, setServerUnreadCount] = useState<number>(0);
   const [banner, setBanner] = useState<InAppNotification | null>(null);
   const slideAnim = useRef(new Animated.Value(-120)).current;
   const socketRef = useRef<Socket | null>(null);
@@ -63,13 +88,63 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
     }, 4500);
   }, [slideAnim]);
 
+  const refreshNotifications = useCallback(async () => {
+    if (!isAuthenticated || isGuest || !user?.id || !activePortal) {
+      setServerNotifications([]);
+      setServerUnreadCount(0);
+      return;
+    }
+    try {
+      if (activePortal === 'rider') {
+        const res = await api.get<any>('/api/rider/notifications');
+        setServerNotifications(Array.isArray(res?.notifications) ? res.notifications : []);
+        setServerUnreadCount(Number(res?.unreadCount || 0));
+      } else {
+        const res = await api.get<any>('/api/customer/notifications');
+        setServerNotifications(Array.isArray(res?.notifications) ? res.notifications : []);
+        setServerUnreadCount(Number(res?.unread || 0));
+      }
+    } catch {
+      // Ignore transient network failures
+    }
+  }, [isAuthenticated, isGuest, user?.id, activePortal]);
+
   const markAllRead = useCallback(() => {
     setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
-  }, []);
+    setServerUnreadCount(0);
+    setServerNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
+    if (isAuthenticated && !isGuest && user?.id) {
+      if (activePortal === 'rider') {
+        api.put('/api/rider/notifications/read-all', {}).catch(() => {});
+      } else {
+        api.post('/api/customer/notifications/read-all', {}).catch(() => {});
+      }
+    }
+  }, [isAuthenticated, isGuest, user?.id, activePortal]);
 
-  // Configure Android Notification Channels & Register Expo Push Token
+  // Keep session guard synced and wipe local alerts immediately on logout / account switch
   useEffect(() => {
-    if (!isAuthenticated || !user) return;
+    if (!isAuthenticated || isGuest || !user?.id || !activePortal) {
+      activeSessionGuard.userId = null;
+      activeSessionGuard.portal = null;
+      setNotifications([]);
+      setServerNotifications([]);
+      setServerUnreadCount(0);
+      setBanner(null);
+      setExpoPushToken(null);
+      Notifications.dismissAllNotificationsAsync().catch(() => {});
+      return;
+    }
+    activeSessionGuard.userId = user.id;
+    activeSessionGuard.portal = activePortal;
+    setNotifications([]);
+    setBanner(null);
+    refreshNotifications();
+  }, [isAuthenticated, isGuest, user?.id, activePortal, refreshNotifications]);
+
+  // Configure Android Notification Channels & Register Expo Push Token for current authenticated user only
+  useEffect(() => {
+    if (!isAuthenticated || isGuest || !user?.id || !activePortal) return;
 
     (async () => {
       try {
@@ -104,6 +179,7 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
         );
         if (tokenData?.data) {
           setExpoPushToken(tokenData.data);
+          await AsyncStorage.setItem(EXPO_PUSH_STORAGE_KEY, tokenData.data).catch(() => {});
           await api.post('/api/notifications/register-token', {
             expoPushToken: tokenData.data,
           }).catch(() => {});
@@ -112,70 +188,132 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
         console.warn('[Notifications] Setup skipped:', err);
       }
     })();
-  }, [isAuthenticated, user]);
+  }, [isAuthenticated, isGuest, user?.id, activePortal]);
 
-  // Real-time Socket.IO listener for In-App + Local Push Notifications
+  // Real-time authenticated Socket.IO listener for In-App + Live Refresh
   useEffect(() => {
-    if (!isAuthenticated || !user || !activePortal) {
+    if (!isAuthenticated || isGuest || !user?.id || !activePortal) {
       socketRef.current?.disconnect();
       socketRef.current = null;
       return;
     }
 
-    const socket = io(API_BASE, { transports: ['websocket'] });
-    socketRef.current = socket;
+    let cancelled = false;
+    let socket: Socket | null = null;
 
-    socket.on('connect', () => {
-      socket.emit('join_panel', {
-        role: activePortal,
-        userId: user.id,
-        riderProfileId: user.riderProfileId,
+    (async () => {
+      const token = await getStoredToken();
+      if (cancelled) return;
+
+      socket = io(API_BASE, {
+        transports: ['websocket'],
+        auth: token ? { token } : undefined,
       });
-    });
+      socketRef.current = socket;
 
-    socket.on('order:status_changed', (payload: any) => {
-      const title = `Order Update: ${String(payload.status || '').replace(/_/g, ' ').toUpperCase()}`;
-      const body = payload.orderNumber
-        ? `Order #${payload.orderNumber} is now ${payload.status}.`
-        : 'Your order status has been updated.';
-      showInAppBanner({ title, body, type: 'order', data: payload });
-    });
-
-    socket.on('order:created', (order: any) => {
-      showInAppBanner({
-        title: `New Order #${order.orderNumber || ''}`,
-        body: `Amount ₹${Number(order.total || 0).toLocaleString('en-IN')}`,
-        type: 'new_order',
-        data: order,
+      socket.on('connect', () => {
+        socket?.emit('join_panel', {
+          role: activePortal,
+          userId: user.id,
+          riderProfileId: user.riderProfileId,
+          token,
+        });
       });
-    });
 
-    socket.on('radar:new_dispatch', (dispatch: any) => {
-      showInAppBanner({
-        title: dispatch.type === 'hvac_service' ? 'New Service Job Nearby' : 'New Delivery Dispatch',
-        body: `Order #${dispatch.orderNumber || ''} • ₹${Number(dispatch.total || 0).toLocaleString('en-IN')}`,
-        type: 'radar',
-        data: dispatch,
+      socket.on('order:status_changed', (payload: any) => {
+        if (activePortal === 'customer' && payload.customerId && payload.customerId !== user.id) {
+          return;
+        }
+        if (
+          activePortal === 'rider' &&
+          payload.riderProfileId &&
+          user.riderProfileId &&
+          payload.riderProfileId !== user.riderProfileId
+        ) {
+          return;
+        }
+        const title =
+          activePortal === 'rider' && payload.riderTitle
+            ? payload.riderTitle
+            : payload.title || `Order Update: ${String(payload.status || '').replace(/_/g, ' ').toUpperCase()}`;
+        const body =
+          activePortal === 'rider' && payload.riderBody
+            ? payload.riderBody
+            : payload.body ||
+              (payload.orderNumber
+                ? `Order #${payload.orderNumber} is now ${String(payload.status || '').replace(/_/g, ' ')}.`
+                : 'Order status has been updated.');
+        showInAppBanner({ title, body, type: 'order', data: payload });
+        refreshNotifications();
       });
-    });
+
+      socket.on('user:notification', (payload: any) => {
+        if (payload?.targetUserId && payload.targetUserId !== user.id) return;
+        showInAppBanner({
+          title: payload?.title || 'ShopIndia Alert',
+          body: payload?.body || payload?.message || '',
+          type: (payload?.category as any) || 'order',
+          data: payload,
+        });
+        refreshNotifications();
+      });
+
+      socket.on('payout:updated', (payout: any) => {
+        if (activePortal !== 'rider') return;
+        const amt = Number(payout?.amount || 0).toLocaleString('en-IN');
+        showInAppBanner({
+          title: `Payout ${String(payout?.status || 'updated').toUpperCase()}`,
+          body: `Payout of ₹${amt} updated.`,
+          type: 'order',
+          data: payout,
+        });
+        refreshNotifications();
+      });
+
+      socket.on('order:created', (order: any) => {
+        showInAppBanner({
+          title: `New Order #${order.orderNumber || ''}`,
+          body: `Amount ₹${Number(order.total || 0).toLocaleString('en-IN')}`,
+          type: 'new_order',
+          data: order,
+        });
+      });
+
+      socket.on('radar:new_dispatch', (dispatch: any) => {
+        if (activePortal !== 'rider') return;
+        showInAppBanner({
+          title: dispatch.type === 'hvac_service' ? 'New Service Job Nearby' : 'New Delivery Dispatch',
+          body: `Order #${dispatch.orderNumber || ''} • ₹${Number(dispatch.total || 0).toLocaleString('en-IN')}`,
+          type: 'radar',
+          data: dispatch,
+        });
+      });
+    })();
 
     return () => {
-      socket.disconnect();
+      cancelled = true;
+      socket?.disconnect();
+      socketRef.current = null;
     };
-  }, [isAuthenticated, activePortal, user, showInAppBanner]);
+  }, [isAuthenticated, isGuest, activePortal, user?.id, user?.riderProfileId, showInAppBanner, refreshNotifications]);
 
   const sendTestPush = useCallback(async () => {
     await api.post('/api/notifications/test-push', {});
   }, []);
 
-  const unreadCount = notifications.filter((n) => !n.read).length;
+  const unreadCount = Math.max(
+    notifications.filter((n) => !n.read).length,
+    serverUnreadCount
+  );
 
   return (
     <NotificationContext.Provider
       value={{
         expoPushToken,
         notifications,
+        serverNotifications,
         unreadCount,
+        refreshNotifications,
         showInAppBanner,
         markAllRead,
         sendTestPush,

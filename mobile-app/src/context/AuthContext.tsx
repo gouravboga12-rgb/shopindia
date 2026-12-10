@@ -292,6 +292,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const logout = useCallback(async () => {
     await stopBackgroundLocationTracking().catch(() => {});
+    try {
+      const pushToken = await AsyncStorage.getItem('shopindia_expo_push_token');
+      await api
+        .post('/api/notifications/unregister-token', pushToken ? { expoPushToken: pushToken } : {})
+        .catch(() => {});
+      await AsyncStorage.removeItem('shopindia_expo_push_token');
+    } catch {}
     await setStoredToken(null);
     await AsyncStorage.removeItem(SESSION_META_KEY);
     setActivePortal(null);

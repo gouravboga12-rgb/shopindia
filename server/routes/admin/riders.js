@@ -90,6 +90,41 @@ router.patch('/:id', async (req, res) => {
       broadcastAdminBadgeCounts();
     } catch (e) {}
 
+    if (isApproved !== undefined || status !== undefined) {
+      try {
+        const { saveAndPushUserNotification } = require('../../lib/expoPush');
+        const { notifyUserAlert } = require('../../lib/socket');
+        let alertTitle = 'Account Status Updated';
+        let alertBody = 'Your ShopIndia Partner account status has been updated by admin.';
+        if (isApproved === true) {
+          alertTitle = 'KYC Approved! Welcome Aboard 🎉';
+          alertBody = 'Your Rider / Technician account has been verified. Go online to receive jobs!';
+        } else if (isApproved === false || status === 'suspended' || status === 'blocked') {
+          alertTitle = 'Account / KYC Hold ⚠️';
+          alertBody = 'Your partner account requires verification review. Contact regional support.';
+        }
+        await saveAndPushUserNotification({
+          userId: id,
+          category: 'kyc',
+          title: alertTitle,
+          message: alertBody,
+          link: '/rider',
+          data: { type: 'rider_status', isApproved, status },
+          channelId: 'rider_radar',
+          targetPortal: 'rider',
+        });
+        notifyUserAlert({
+          userId: id,
+          riderProfileId: updatedProfile?.id,
+          title: alertTitle,
+          body: alertBody,
+          category: 'kyc',
+          data: { isApproved, status },
+          targetPortal: 'rider',
+        });
+      } catch (_) {}
+    }
+
     res.json({ message: 'Rider updated successfully', profile: updatedProfile });
   } catch (error) {
     console.error('Error updating rider:', error);
@@ -137,6 +172,41 @@ router.delete('/:id', async (req, res) => {
       const { broadcastAdminBadgeCounts } = require('../../lib/adminBadges');
       broadcastAdminBadgeCounts();
     } catch (e) {}
+
+    if (isApproved !== undefined || status !== undefined) {
+      try {
+        const { saveAndPushUserNotification } = require('../../lib/expoPush');
+        const { notifyUserAlert } = require('../../lib/socket');
+        let alertTitle = 'Account Status Updated';
+        let alertBody = 'Your ShopIndia Partner account status has been updated by admin.';
+        if (isApproved === true) {
+          alertTitle = 'KYC Approved! Welcome Aboard 🎉';
+          alertBody = 'Your Rider / Technician account has been verified. Go online to receive jobs!';
+        } else if (isApproved === false || status === 'suspended' || status === 'blocked') {
+          alertTitle = 'Account / KYC Hold ⚠️';
+          alertBody = 'Your partner account requires verification review. Contact regional support.';
+        }
+        await saveAndPushUserNotification({
+          userId: id,
+          category: 'kyc',
+          title: alertTitle,
+          message: alertBody,
+          link: '/rider',
+          data: { type: 'rider_status', isApproved, status },
+          channelId: 'rider_radar',
+          targetPortal: 'rider',
+        });
+        notifyUserAlert({
+          userId: id,
+          riderProfileId: updatedProfile?.id,
+          title: alertTitle,
+          body: alertBody,
+          category: 'kyc',
+          data: { isApproved, status },
+          targetPortal: 'rider',
+        });
+      } catch (_) {}
+    }
 
     res.json({
       success: true,

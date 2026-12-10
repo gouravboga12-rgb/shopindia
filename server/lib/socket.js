@@ -1,4 +1,7 @@
 const { Server } = require('socket.io');
+const jwt = require('jsonwebtoken');
+
+const JWT_SECRET = process.env.JWT_SECRET || 'shopindia_dev_secret';
 
 let io = null;
 const activeLocations = new Map(); // deliveryId -> { lat, lng, bearing, speed, updatedAt }
@@ -22,25 +25,60 @@ function initSocket(server) {
     transports: ['websocket', 'polling'],
   });
 
+  io.use((socket, next) => {
+    const rawToken = socket.handshake?.auth?.token;
+    if (rawToken && typeof rawToken === 'string') {
+      try {
+        const decoded = jwt.verify(rawToken, JWT_SECRET);
+        socket.data.verifiedUser = decoded;
+      } catch (_) {
+        socket.data.verifiedUser = null;
+      }
+    }
+    next();
+  });
+
   io.on('connection', (socket) => {
     // 1. Join panel-specific room on login / session start
-    socket.on('join_panel', ({ role, userId, vendorId, riderProfileId, branchId }) => {
-      if (role === 'super_admin') {
+    socket.on('join_panel', ({ role, userId, vendorId, riderProfileId, branchId, token } = {}) => {
+      // Leave any existing panel rooms before joining so account switches stay isolated
+      for (const room of socket.rooms) {
+        if (room.startsWith('panel:')) {
+          socket.leave(room);
+        }
+      }
+
+      let verified = socket.data.verifiedUser || null;
+      if (!verified && token && typeof token === 'string') {
+        try {
+          verified = jwt.verify(token, JWT_SECRET);
+          socket.data.verifiedUser = verified;
+        } catch (_) {}
+      }
+
+      // If client authenticated with JWT, strictly bind rooms to verified token identity
+      const effectiveRole = verified?.role || role;
+      const effectiveUserId = verified ? (verified.userId || verified.id) : userId;
+      const effectiveVendorId = verified ? (verified.vendorId || null) : vendorId;
+      const effectiveRiderProfileId = verified ? (verified.riderProfileId || riderProfileId) : riderProfileId;
+      const effectiveBranchId = verified ? (verified.branchId || branchId) : branchId;
+
+      if (effectiveRole === 'super_admin') {
         socket.join('panel:admin');
       }
-      if (role === 'regional_admin') {
+      if (effectiveRole === 'regional_admin') {
         socket.join('panel:regional');
-        if (branchId) socket.join(`panel:regional:${branchId}`);
+        if (effectiveBranchId) socket.join(`panel:regional:${effectiveBranchId}`);
       }
-      if (vendorId) {
-        socket.join(`panel:vendor:${vendorId}`);
+      if (effectiveVendorId) {
+        socket.join(`panel:vendor:${effectiveVendorId}`);
       }
-      if (riderProfileId) {
-        socket.join(`panel:rider:${riderProfileId}`);
+      if (effectiveRiderProfileId) {
+        socket.join(`panel:rider:${effectiveRiderProfileId}`);
         socket.join('panel:rider:radar');
       }
-      if (userId) {
-        socket.join(`panel:customer:${userId}`);
+      if (effectiveUserId) {
+        socket.join(`panel:customer:${effectiveUserId}`);
       }
     });
 
@@ -217,8 +255,8 @@ function notifyNewOrder(order) {
     const { sendExpoPushMessages } = require('./expoPush');
     if (order.vendorId) {
       prisma.user.findMany({
-        where: { vendorId: order.vendorId, expoPushToken: { not: null } },
-        select: { expoPushToken: true },
+        where: { vendorId: order.vendorId, status: { not: 'blocked' }, expoPushToken: { not: null } },
+        select: { id: true, expoPushToken: true },
       }).then((users) => {
         if (users.length > 0) {
           sendExpoPushMessages(users.map((u) => ({
@@ -227,14 +265,28 @@ function notifyNewOrder(order) {
             body: `Order total ₹${Number(order.total || 0).toLocaleString('en-IN')} received.`,
             data: { type: 'new_order', orderId: order.id },
             channelId: 'orders',
+            targetUserId: u.id,
+            targetPortal: 'vendor',
           })));
         }
       }).catch(() => {});
     }
     if (order.type === 'quick_commerce' || order.type === 'hvac_service') {
+      const allowedPartnerTypes =
+        order.type === 'hvac_service' ? ['service', 'both'] : ['delivery', 'both'];
       prisma.user.findMany({
-        where: { role: 'rider', expoPushToken: { not: null }, riderProfile: { isOnline: true } },
-        select: { expoPushToken: true },
+        where: {
+          role: 'rider',
+          status: { not: 'blocked' },
+          expoPushToken: { not: null },
+          riderProfile: {
+            isOnline: true,
+            isApproved: true,
+            isActive: true,
+            partnerType: { in: allowedPartnerTypes },
+          },
+        },
+        select: { id: true, expoPushToken: true },
         take: 50,
       }).then((riders) => {
         if (riders.length > 0) {
@@ -244,6 +296,8 @@ function notifyNewOrder(order) {
             body: `Order #${order.orderNumber || ''} • ₹${Number(order.total || 0).toLocaleString('en-IN')}`,
             data: { type: 'radar_dispatch', orderId: order.id },
             channelId: 'rider_radar',
+            targetUserId: r.id,
+            targetPortal: 'rider',
           })));
         }
       }).catch(() => {});
@@ -252,32 +306,93 @@ function notifyNewOrder(order) {
 }
 
 function notifyOrderStatus(orderId, status, meta = {}) {
-  if (!io) return;
-  const payload = { orderId, status, ...meta, timestamp: new Date().toISOString() };
+  const {
+    title: customTitle,
+    body: customBody,
+    skipDb = false,
+    riderTitle,
+    riderBody,
+    notifyRider = false,
+  } = meta;
 
-  io.to('panel:admin').emit('order:status_changed', payload);
-  if (meta.branchId) io.to(`panel:regional:${meta.branchId}`).emit('order:status_changed', payload);
-  if (meta.vendorId) io.to(`panel:vendor:${meta.vendorId}`).emit('order:status_changed', payload);
-  if (meta.customerId) io.to(`panel:customer:${meta.customerId}`).emit('order:status_changed', payload);
-  if (meta.riderProfileId) io.to(`panel:rider:${meta.riderProfileId}`).emit('order:status_changed', payload);
+  const statusText = String(status || '').replace(/_/g, ' ');
+  const resolvedTitle =
+    customTitle || `Order Update: ${statusText.toUpperCase()}`;
+  const resolvedBody =
+    customBody ||
+    (meta.orderNumber
+      ? `Your order #${meta.orderNumber} is now ${statusText}.`
+      : `Your order status is now ${statusText}.`);
 
-  // Also emit to the specific delivery room if tracked live
-  if (meta.deliveryId) {
-    io.to(`delivery:${meta.deliveryId}`).emit('delivery:stage_changed', payload);
+  const payload = {
+    orderId,
+    status,
+    ...meta,
+    title: resolvedTitle,
+    body: resolvedBody,
+    timestamp: new Date().toISOString(),
+  };
+
+  if (io) {
+    io.to('panel:admin').emit('order:status_changed', payload);
+    if (meta.branchId) io.to(`panel:regional:${meta.branchId}`).emit('order:status_changed', payload);
+    if (meta.vendorId) io.to(`panel:vendor:${meta.vendorId}`).emit('order:status_changed', payload);
+    if (meta.customerId) io.to(`panel:customer:${meta.customerId}`).emit('order:status_changed', payload);
+    if (meta.riderProfileId) io.to(`panel:rider:${meta.riderProfileId}`).emit('order:status_changed', payload);
+
+    // Also emit to the specific delivery room if tracked live
+    if (meta.deliveryId) {
+      io.to(`delivery:${meta.deliveryId}`).emit('delivery:stage_changed', payload);
+    }
   }
 
-  // External Expo Push Notification to Customer on status changes (non-blocking)
+  // Persist DB notification + External Expo Push Notification to Customer on status changes
   if (meta.customerId) {
     try {
-      const { sendExpoPushToUser } = require('./expoPush');
-      sendExpoPushToUser(meta.customerId, {
-        title: `Order Update: ${String(status).replace(/_/g, ' ').toUpperCase()}`,
-        body: meta.orderNumber
-          ? `Your order #${meta.orderNumber} is now ${String(status).replace(/_/g, ' ')}.`
-          : `Your order status is now ${String(status).replace(/_/g, ' ')}.`,
-        data: { type: 'order_status', orderId, status },
+      const { saveAndPushUserNotification } = require('./expoPush');
+      saveAndPushUserNotification({
+        userId: meta.customerId,
+        category: 'order',
+        title: resolvedTitle,
+        message: resolvedBody,
+        link: `/orders/${orderId}`,
+        data: { type: 'order_status', orderId, status, orderNumber: meta.orderNumber },
         channelId: 'orders',
+        targetPortal: 'customer',
+        skipDb,
       }).catch(() => {});
+    } catch (_) {}
+  }
+
+  // Optional external push + DB notification to Rider (handover, cancellation, admin updates)
+  if (notifyRider && meta.riderProfileId) {
+    try {
+      const prisma = require('./prisma');
+      const { saveAndPushUserNotification } = require('./expoPush');
+      prisma.riderProfile
+        .findUnique({
+          where: { id: meta.riderProfileId },
+          select: { userId: true },
+        })
+        .then((rp) => {
+          if (rp?.userId) {
+            return saveAndPushUserNotification({
+              userId: rp.userId,
+              category: 'order',
+              title: riderTitle || `Delivery Update: ${statusText.toUpperCase()}`,
+              message:
+                riderBody ||
+                (meta.orderNumber
+                  ? `Order #${meta.orderNumber} status is now ${statusText}.`
+                  : `Assigned trip status updated to ${statusText}.`),
+              link: '/rider',
+              data: { type: 'rider_order_update', orderId, deliveryId: meta.deliveryId, status },
+              channelId: 'rider_radar',
+              targetPortal: 'rider',
+            });
+          }
+        })
+        .catch(() => {});
     } catch (_) {}
   }
 }
@@ -300,6 +415,66 @@ function notifyPayoutStatus(payout) {
   }
   if (payout.riderProfileId) {
     io.to(`panel:rider:${payout.riderProfileId}`).emit('payout:updated', payout);
+    try {
+      const prisma = require('./prisma');
+      const { saveAndPushUserNotification } = require('./expoPush');
+      const st = String(payout.status || 'updated').toLowerCase();
+      const amt = Number(payout.amount || 0).toLocaleString('en-IN');
+      const title =
+        st === 'completed' || st === 'paid'
+          ? `Payout Credited: ₹${amt} 💸`
+          : st === 'approved'
+          ? `Payout Approved: ₹${amt} ✅`
+          : st === 'rejected'
+          ? `Payout Declined: ₹${amt}`
+          : `Payout Update: ₹${amt}`;
+      const body =
+        st === 'rejected' && payout.rejectionReason
+          ? `Your payout request was rejected: ${payout.rejectionReason}`
+          : `Your payout request of ₹${amt} is now ${st.replace(/_/g, ' ')}.`;
+      prisma.riderProfile
+        .findUnique({ where: { id: payout.riderProfileId }, select: { userId: true } })
+        .then((rp) => {
+          if (rp?.userId) {
+            io.to(`panel:customer:${rp.userId}`).emit('user:notification', {
+              title,
+              body,
+              category: 'payout',
+              targetUserId: rp.userId,
+              targetPortal: 'rider',
+              timestamp: new Date().toISOString(),
+            });
+            return saveAndPushUserNotification({
+              userId: rp.userId,
+              category: 'payout',
+              title,
+              message: body,
+              link: '/rider',
+              data: { type: 'payout_updated', payoutId: payout.id, status: st },
+              channelId: 'orders',
+              targetPortal: 'rider',
+            });
+          }
+        })
+        .catch(() => {});
+    } catch (_) {}
+  }
+}
+
+function notifyUserAlert({ userId, riderProfileId, title, body, category = 'alert', data = {}, targetPortal }) {
+  if (!io || !userId) return;
+  const payload = {
+    title,
+    body,
+    category,
+    data,
+    targetUserId: userId,
+    targetPortal,
+    timestamp: new Date().toISOString(),
+  };
+  io.to(`panel:customer:${userId}`).emit('user:notification', payload);
+  if (riderProfileId) {
+    io.to(`panel:rider:${riderProfileId}`).emit('user:notification', payload);
   }
 }
 
@@ -348,4 +523,5 @@ module.exports = {
   notifyVendorStatus,
   notifyTicketUpdate,
   notifyTreasuryUpdate,
+  notifyUserAlert,
 };

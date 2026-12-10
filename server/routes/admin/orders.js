@@ -125,6 +125,19 @@ router.patch('/:id/status', async (req, res) => {
           link: `/orders/${order.id}`,
         }
       }).catch(err => console.error('Failed to notify customer', err));
+
+      try {
+        const { notifyOrderStatus } = require('../../lib/socket');
+        notifyOrderStatus(order.id, status, {
+          customerId: order.customerId,
+          vendorId: order.vendorId,
+          branchId: order.branchId,
+          orderNumber: order.orderNumber,
+          title,
+          body: message,
+          skipDb: true,
+        });
+      } catch (_) {}
     }
 
     res.json(order);
@@ -214,17 +227,39 @@ router.post('/:id/refund', async (req, res) => {
 
     // Notify customer
     if (existing.customerId) {
+      const refundTitle = 'Refund Initiated! 💳';
+      const refundBody = `Your refund of ₹${amt.toLocaleString('en-IN')} for order #${existing.orderNumber} has been initiated via Razorpay (Ref: ${rzpRefundId}). It will reflect in your original payment account in 3–5 working days.`;
       await prisma.userNotification.create({
         data: {
           userId: existing.customerId,
           category: 'refund',
-          title: 'Refund Initiated! 💳',
-          message: `Your refund of ₹${amt.toLocaleString('en-IN')} for order #${existing.orderNumber} has been initiated via Razorpay (Ref: ${rzpRefundId}). It will reflect in your original payment account in 3–5 working days.`,
+          title: refundTitle,
+          message: refundBody,
           channel: 'IN_APP',
           isRead: false,
           link: `/orders/${existing.id}`,
         },
       }).catch(() => {});
+
+      try {
+        const { sendExpoPushToUser } = require('../../lib/expoPush');
+        const { notifyUserAlert } = require('../../lib/socket');
+        sendExpoPushToUser(existing.customerId, {
+          title: refundTitle,
+          body: refundBody,
+          data: { type: 'refund', orderId: existing.id },
+          channelId: 'orders',
+          targetPortal: 'customer',
+        }).catch(() => {});
+        notifyUserAlert({
+          userId: existing.customerId,
+          title: refundTitle,
+          body: refundBody,
+          category: 'refund',
+          data: { orderId: existing.id },
+          targetPortal: 'customer',
+        });
+      } catch (_) {}
     }
 
     res.json({

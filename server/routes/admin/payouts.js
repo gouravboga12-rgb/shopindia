@@ -161,6 +161,10 @@ router.post('/:id/approve', requireRole('super_admin'), async (req, res) => {
       },
     });
 
+    try {
+      notifyPayoutStatus(updated);
+    } catch (_) {}
+
     res.json({ success: true, message: 'Payout request approved for execution.', payout: updated });
   } catch (err) {
     console.error('[AdminPayouts] Approve error:', err);

@@ -350,17 +350,39 @@ router.post('/tickets/:id/reply', async (req, res) => {
     // In-App Alert Notification to Customer
     if (ticket.customerId) {
       const preview = text.trim().length > 100 ? text.trim().slice(0, 100) + '...' : text.trim();
+      const repTitle = `Support Specialist Replied #${ticket.ticketNumber} 💬`;
+      const repBody = `Support Desk: "${preview}"`;
       await prisma.userNotification.create({
         data: {
           userId: ticket.customerId,
           category: 'order',
-          title: `Support Specialist Replied #${ticket.ticketNumber} 💬`,
-          message: `Support Desk: "${preview}"`,
+          title: repTitle,
+          message: repBody,
           channel: 'IN_APP',
           isRead: false,
           link: '/dashboard?tab=support'
         }
       }).catch(err => console.error('Admin reply userNotification error:', err));
+
+      try {
+        const { sendExpoPushToUser } = require('../../lib/expoPush');
+        const { notifyUserAlert } = require('../../lib/socket');
+        sendExpoPushToUser(ticket.customerId, {
+          title: repTitle,
+          body: repBody,
+          data: { type: 'support_reply', ticketId: ticket.id },
+          channelId: 'orders',
+          targetPortal: 'customer',
+        }).catch(() => {});
+        notifyUserAlert({
+          userId: ticket.customerId,
+          title: repTitle,
+          body: repBody,
+          category: 'support',
+          data: { ticketId: ticket.id },
+          targetPortal: 'customer',
+        });
+      } catch (_) {}
     }
 
     notifyTicketUpdate(ticket.id, { hasNewMessage: true });
@@ -455,17 +477,39 @@ router.post('/tickets/:id/refund', async (req, res) => {
 
       // In-App Alert Notification for Refund Rejection
       if (ticket.customerId) {
+        const decTitle = `Refund Request Declined #${ticket.ticketNumber}`;
+        const decBody = `Your refund request was declined: ${adminNotes || 'Does not meet refund criteria'}.`;
         await prisma.userNotification.create({
           data: {
             userId: ticket.customerId,
             category: 'order',
-            title: `Refund Request Declined #${ticket.ticketNumber}`,
-            message: `Your refund request was declined: ${adminNotes || 'Does not meet refund criteria'}.`,
+            title: decTitle,
+            message: decBody,
             channel: 'IN_APP',
             isRead: false,
             link: '/dashboard?tab=support'
           }
         }).catch(e => console.error('Refund rejection userNotification error:', e));
+
+        try {
+          const { sendExpoPushToUser } = require('../../lib/expoPush');
+          const { notifyUserAlert } = require('../../lib/socket');
+          sendExpoPushToUser(ticket.customerId, {
+            title: decTitle,
+            body: decBody,
+            data: { type: 'refund_status', ticketId: ticket.id },
+            channelId: 'orders',
+            targetPortal: 'customer',
+          }).catch(() => {});
+          notifyUserAlert({
+            userId: ticket.customerId,
+            title: decTitle,
+            body: decBody,
+            category: 'refund',
+            data: { ticketId: ticket.id },
+            targetPortal: 'customer',
+          });
+        } catch (_) {}
       }
 
       return res.json({ success: true, ticket: updated });
@@ -545,17 +589,39 @@ router.post('/tickets/:id/refund', async (req, res) => {
 
       // In-App Alert Notification for Refund Approval
       if (ticket.customerId) {
+        const appTitle = `Refund Approved: ₹${finalRefundAmt} 🎉`;
+        const appBody = `Your refund request for Ticket #${ticket.ticketNumber} has been approved and processed.`;
         await prisma.userNotification.create({
           data: {
             userId: ticket.customerId,
             category: 'order',
-            title: `Refund Approved: ₹${finalRefundAmt} 🎉`,
-            message: `Your refund request for Ticket #${ticket.ticketNumber} has been approved and processed.`,
+            title: appTitle,
+            message: appBody,
             channel: 'IN_APP',
             isRead: false,
             link: '/dashboard?tab=support'
           }
         }).catch(e => console.error('Refund approval userNotification error:', e));
+
+        try {
+          const { sendExpoPushToUser } = require('../../lib/expoPush');
+          const { notifyUserAlert } = require('../../lib/socket');
+          sendExpoPushToUser(ticket.customerId, {
+            title: appTitle,
+            body: appBody,
+            data: { type: 'refund_status', ticketId: ticket.id },
+            channelId: 'orders',
+            targetPortal: 'customer',
+          }).catch(() => {});
+          notifyUserAlert({
+            userId: ticket.customerId,
+            title: appTitle,
+            body: appBody,
+            category: 'refund',
+            data: { ticketId: ticket.id },
+            targetPortal: 'customer',
+          });
+        } catch (_) {}
       }
 
       const refreshed = await prisma.ticket.findUnique({

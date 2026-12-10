@@ -323,11 +323,17 @@ router.post(['/:id/accept', '/orders/:id/accept'], async (req, res) => {
 
     try {
       const { notifyOrderStatus, getIo } = require('../../lib/socket');
+      const ordNum = delivery.order?.orderNumber || '';
       notifyOrderStatus(delivery.orderId, isServiceJob ? 'confirmed' : 'in_transit', {
         deliveryId: delivery.id,
+        orderNumber: ordNum,
         customerId: delivery.order?.customer?.id,
         vendorId: delivery.order?.vendor?.id,
         riderProfileId: profile.id,
+        title: isServiceJob ? 'Technician Assigned! 🛠️' : 'Delivery Partner Assigned! 🛵',
+        body: isServiceJob
+          ? `A certified technician accepted your booking #${ordNum}.`
+          : `Your Captain is heading to the store to pick up order #${ordNum}.`,
       });
 
       // Broadcast to ALL riders on the radar: this delivery is now taken.
@@ -497,6 +503,20 @@ router.post(['/:id/start-service', '/orders/:id/start-service'], async (req, res
       },
     });
 
+    try {
+      const { notifyOrderStatus } = require('../../lib/socket');
+      const ordNum = updated.order?.orderNumber || '';
+      notifyOrderStatus(updated.orderId, 'in_transit', {
+        deliveryId: updated.id,
+        orderNumber: ordNum,
+        customerId: updated.order?.customer?.id,
+        vendorId: updated.order?.vendorId,
+        riderProfileId: profile.id,
+        title: 'Technician On The Way! 🛠️',
+        body: `Your technician is en route to your address for booking #${ordNum}.`,
+      });
+    } catch (_) {}
+
     res.json({ success: true, message: 'En route to customer site!', delivery: updated });
   } catch (err) {
     console.error('Start service error:', err);
@@ -585,8 +605,8 @@ router.patch(['/:id/stage', '/orders/:id/stage'], async (req, res) => {
         order: {
           include: {
             items: true,
-            customer: { select: { name: true, phone: true } },
-            vendor: { select: { businessName: true, phone: true } },
+            customer: { select: { id: true, name: true, phone: true } },
+            vendor: { select: { id: true, businessName: true, phone: true } },
           },
         },
       },
@@ -596,11 +616,29 @@ router.patch(['/:id/stage', '/orders/:id/stage'], async (req, res) => {
 
     try {
       const { notifyOrderStatus } = require('../../lib/socket');
+      const ordNum = updated.order?.orderNumber || '';
+      const stageMeta = {
+        arrived_pickup: {
+          title: 'Captain Reached Store 🏪',
+          body: `Your delivery partner arrived at the store to pick up order #${ordNum}.`,
+        },
+        picked_up: {
+          title: 'Order Picked Up — On The Way! ⚡🛵',
+          body: `Your Captain picked up order #${ordNum} and is heading to your address.`,
+        },
+        arrived_customer: {
+          title: 'Captain Arrived at Your Location! 📍',
+          body: `Your Captain is at your doorstep for order #${ordNum}. Please share your 4-digit OTP.`,
+        },
+      };
       notifyOrderStatus(updated.orderId, updated.status, {
         deliveryId: updated.id,
+        orderNumber: ordNum,
         customerId: updated.order?.customer?.id,
         vendorId: updated.order?.vendor?.id,
         riderProfileId: profile.id,
+        title: stageMeta[stage]?.title,
+        body: stageMeta[stage]?.body,
       });
     } catch (_) {}
 
@@ -1005,11 +1043,18 @@ router.post(['/:id/complete', '/orders/:id/complete'], async (req, res) => {
 
     try {
       const { notifyOrderStatus, notifyWalletUpdate } = require('../../lib/socket');
+      const ordNum = delivery.order?.orderNumber || '';
       notifyOrderStatus(delivery.orderId, 'delivered', {
         deliveryId: delivery.id,
+        orderNumber: ordNum,
         customerId: delivery.order?.customerId,
         vendorId: delivery.order?.vendorId,
         riderProfileId: profile.id,
+        title: delivery.order?.type === 'hvac_service' ? 'Service Completed! ✅' : 'Order Delivered! 🥳',
+        body:
+          delivery.order?.type === 'hvac_service'
+            ? `Your service job #${ordNum} has been completed. Thank you for choosing ShopIndia!`
+            : `Order #${ordNum} has been delivered to your doorstep. Enjoy!`,
       });
       notifyWalletUpdate('RIDER', profile.id, null, { delta: feeToCredit });
       if (delivery.order?.vendorId) {

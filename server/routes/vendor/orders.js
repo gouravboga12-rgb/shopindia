@@ -184,6 +184,19 @@ router.patch('/:id/status', async (req, res) => {
           link: `/orders/${existing.id}`,
         }
       }).catch(err => console.error('Failed to notify customer from vendor update', err));
+
+      try {
+        const { notifyOrderStatus } = require('../../lib/socket');
+        notifyOrderStatus(order.id, status, {
+          customerId: existing.customerId,
+          vendorId: existing.vendorId,
+          branchId: existing.branchId,
+          orderNumber: existing.orderNumber,
+          title,
+          body: message,
+          skipDb: true,
+        });
+      } catch (_) {}
     }
 
     res.json(order);
@@ -440,9 +453,16 @@ router.post('/:id/handover', async (req, res) => {
       }
       notifyOrderStatus(order.id, 'in_transit', {
         deliveryId: order.delivery.id,
+        orderNumber: order.orderNumber,
         customerId: order.customerId,
         vendorId: order.vendorId,
+        branchId: order.branchId,
         riderProfileId: order.delivery.riderProfileId,
+        title: 'Order Picked Up — On The Way! ⚡🛵',
+        body: `Store handed over order #${order.orderNumber} to your Captain. Track live on the map!`,
+        notifyRider: true,
+        riderTitle: 'Handover Confirmed! 📦',
+        riderBody: `Store confirmed handover for order #${order.orderNumber}. Head to customer address.`,
       });
     } catch (wsErr) {
       console.error('[Handover WS Error]:', wsErr.message);
@@ -525,22 +545,43 @@ router.post('/:id/cancel', async (req, res) => {
       cancelShiprocketOrder([order.shiprocketShipment.shiprocketOrderId]).catch(() => {});
     }
 
-    // 4. Notify customer
+    // 4. Notify customer & any assigned rider
+    const isPrepaid = order.paymentStatus === 'paid';
+    const refundMsg = isPrepaid ? ' Your refund will be processed back to your original payment method in 3–5 working days.' : '';
+    const cancelTitle = `Order #${order.orderNumber} Cancelled by Store`;
+    const cancelMsg = `The store cancelled your order. Reason: "${reason.trim()}".${refundMsg}`;
+
     if (order.customerId) {
-      const isPrepaid = order.paymentStatus === 'paid';
-      const refundMsg = isPrepaid ? ' Your refund will be processed back to your original payment method in 3–5 working days.' : '';
       await prisma.userNotification.create({
         data: {
           userId: order.customerId,
           category: 'order',
-          title: `Order #${order.orderNumber} Cancelled by Store`,
-          message: `The store cancelled your order. Reason: "${reason.trim()}".${refundMsg}`,
+          title: cancelTitle,
+          message: cancelMsg,
           channel: 'in_app',
           isRead: false,
           link: `/orders/${order.id}`,
         },
       }).catch(() => {});
     }
+
+    try {
+      const { notifyOrderStatus } = require('../../lib/socket');
+      notifyOrderStatus(order.id, 'cancelled', {
+        deliveryId: order.delivery?.id,
+        orderNumber: order.orderNumber,
+        customerId: order.customerId,
+        vendorId: order.vendorId,
+        branchId: order.branchId,
+        riderProfileId: order.delivery?.riderProfileId,
+        title: cancelTitle,
+        body: cancelMsg,
+        skipDb: true,
+        notifyRider: Boolean(order.delivery?.riderProfileId),
+        riderTitle: `Trip Cancelled #${order.orderNumber}`,
+        riderBody: `Store cancelled order #${order.orderNumber}. Reason: "${reason.trim()}".`,
+      });
+    } catch (_) {}
 
     res.json({
       success: true,
