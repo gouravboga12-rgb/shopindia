@@ -41,6 +41,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useRider } from '../../context/RiderContext';
 import { useNotifications } from '../../context/NotificationContext';
 import { resolveImageUrl } from '../../components/ProductDetailModal';
+import { SwipeableNotificationRow } from '../../components/SwipeableNotificationRow';
 import { isValidPhone } from '../../utils/phone';
 import { COLORS } from '../../constants/theme';
 
@@ -75,6 +76,8 @@ export const RiderProfileScreen: React.FC = () => {
     serverNotifications,
     unreadCount,
     markAllRead,
+    deleteNotification,
+    clearAllNotifications,
     refreshNotifications,
     showInAppBanner,
   } = useNotifications();
@@ -794,12 +797,24 @@ export const RiderProfileScreen: React.FC = () => {
 
         {activeTab === 'alerts' && (
           <View style={styles.card}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 }}>
-              <Text style={styles.cardTitle}>Partner Alerts & Updates ({unreadCount})</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8, flexWrap: 'wrap', gap: 8 }}>
+              <Text style={styles.cardTitle}>Partner Alerts ({unreadCount})</Text>
               {allRiderAlerts.length > 0 && (
-                <TouchableOpacity onPress={markAllRead}>
-                  <Text style={{ fontSize: 12, fontWeight: '800', color: COLORS.quickOrange }}>Mark all read</Text>
-                </TouchableOpacity>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+                  <TouchableOpacity onPress={markAllRead}>
+                    <Text style={{ fontSize: 12, fontWeight: '800', color: COLORS.quickOrange }}>Mark all read</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    onPress={() =>
+                      Alert.alert('Clear All Notifications?', 'Remove all alerts from your Rider notifications list?', [
+                        { text: 'Cancel', style: 'cancel' },
+                        { text: 'Clear All', style: 'destructive', onPress: () => clearAllNotifications() },
+                      ])
+                    }
+                  >
+                    <Text style={{ fontSize: 12, fontWeight: '800', color: COLORS.danger }}>Clear All</Text>
+                  </TouchableOpacity>
+                </View>
               )}
             </View>
             {allRiderAlerts.length === 0 ? (
@@ -807,23 +822,28 @@ export const RiderProfileScreen: React.FC = () => {
                 No alerts yet. Dispatch, KYC, handover, and payout updates appear here.
               </Text>
             ) : (
-              allRiderAlerts.slice(0, 30).map((n: any, idx: number) => (
-                <View
-                  key={n.id || `ra-${idx}`}
-                  style={{
-                    borderTopWidth: idx === 0 ? 0 : 1,
-                    borderTopColor: '#F1F5F9',
-                    paddingVertical: 10,
-                  }}
-                >
-                  <Text style={{ fontSize: 13, fontWeight: '800', color: COLORS.graphite }}>
-                    {n.title || 'Partner Update'}
-                  </Text>
-                  <Text style={{ fontSize: 12, color: COLORS.slate, marginTop: 2 }}>
-                    {n.body || n.message || ''}
-                  </Text>
-                </View>
-              ))
+              allRiderAlerts.slice(0, 30).map((n: any, idx: number) => {
+                const alertId = String(n.id || '');
+                const timeTxt = n.createdAt || n.timestamp
+                  ? new Date(n.createdAt || n.timestamp).toLocaleString([], {
+                      month: 'short',
+                      day: 'numeric',
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    })
+                  : '';
+                return (
+                  <SwipeableNotificationRow
+                    key={alertId || `ra-${idx}`}
+                    title={n.title || 'Partner Update'}
+                    body={n.body || n.message || ''}
+                    timeText={timeTxt}
+                    isUnread={n.isRead === false || n.read === false}
+                    accentColor={COLORS.quickOrange}
+                    onDelete={() => alertId && deleteNotification(alertId)}
+                  />
+                );
+              })
             )}
           </View>
         )}

@@ -132,7 +132,7 @@ router.post('/broadcast', async (req, res) => {
                 title: title.trim(),
                 body: message.trim(),
                 data: { type: 'admin_broadcast', category: category || 'alert', priority },
-                channelId: u.role === 'rider' ? 'rider_radar' : 'orders',
+                channelId: u.role === 'rider' ? 'rider_radar_v2' : 'orders_v2',
                 targetUserId: u.id,
                 targetPortal: u.role,
               }))

@@ -77,5 +77,49 @@ router.put('/read-all', async (req, res) => {
   }
 });
 
+/**
+ * DELETE /api/rider/notifications/clear-all
+ * Delete all notifications for this rider
+ */
+router.delete('/clear-all', async (req, res) => {
+  try {
+    const userId = req.user.userId;
+
+    await prisma.userNotification.deleteMany({
+      where: { userId },
+    });
+
+    res.json({ success: true, message: 'All notifications cleared' });
+  } catch (error) {
+    console.error('[RIDER NOTIFICATIONS CLEAR ALL ERROR]:', error);
+    res.status(500).json({ error: 'Failed to clear notifications' });
+  }
+});
+
+/**
+ * DELETE /api/rider/notifications/:id
+ * Delete a single notification for this rider
+ */
+router.delete('/:id', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const userId = req.user.userId;
+
+    const existing = await prisma.userNotification.findUnique({ where: { id } });
+    if (!existing) {
+      return res.status(404).json({ error: 'Notification not found' });
+    }
+    if (existing.userId !== userId) {
+      return res.status(403).json({ error: 'Unauthorized' });
+    }
+
+    await prisma.userNotification.delete({ where: { id } });
+    res.json({ success: true });
+  } catch (error) {
+    console.error('[RIDER NOTIFICATIONS DELETE ERROR]:', error);
+    res.status(500).json({ error: 'Failed to delete notification' });
+  }
+});
+
 module.exports = router;
 

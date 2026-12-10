@@ -919,7 +919,7 @@ router.post('/', async (req, res) => {
           title: placeTitle,
           body: placeMsg,
           data: { type: 'order_placed', orderId: finalCreatedOrders[0].id, orderNumber: notifOrderRef },
-          channelId: 'orders',
+          channelId: 'orders_v2',
           targetPortal: 'customer',
         }).catch(() => {});
         notifyUserAlert({

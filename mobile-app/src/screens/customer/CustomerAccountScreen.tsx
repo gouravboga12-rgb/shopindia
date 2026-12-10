@@ -29,14 +29,22 @@ import {
   Camera,
   Package,
   ChevronRight,
+  ChevronDown,
+  ChevronUp,
   Eye,
   EyeOff,
+  Edit3,
+  Send,
+  MessageSquare,
+  HelpCircle,
+  X,
 } from 'lucide-react-native';
 import { api } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
 import { useNotifications } from '../../context/NotificationContext';
 import { useCart } from '../../context/CartContext';
 import { resolveImageUrl } from '../../components/ProductDetailModal';
+import { SwipeableNotificationRow } from '../../components/SwipeableNotificationRow';
 import { isValidPhone } from '../../utils/phone';
 import { COLORS } from '../../constants/theme';
 
@@ -51,6 +59,8 @@ export const CustomerAccountScreen: React.FC = () => {
     serverNotifications,
     unreadCount,
     markAllRead,
+    deleteNotification,
+    clearAllNotifications,
     refreshNotifications,
     showInAppBanner,
   } = useNotifications();
@@ -71,18 +81,20 @@ export const CustomerAccountScreen: React.FC = () => {
   const [ordersCount, setOrdersCount] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
 
-  // Profile form
+  // Profile form (collapsed view-first matching website ProfileSettings.tsx)
   const [profName, setProfName] = useState(user?.name || '');
   const [profPhone, setProfPhone] = useState(user?.phone || '');
   const [profAvatar, setProfAvatar] = useState('');
   const [savingProfile, setSavingProfile] = useState(false);
+  const [isEditingProfile, setIsEditingProfile] = useState(false);
 
-  // Password form
+  // Password form (collapsed until Change tapped)
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPass, setShowPass] = useState(false);
   const [savingPassword, setSavingPassword] = useState(false);
+  const [isEditingPassword, setIsEditingPassword] = useState(false);
 
   // Add address modal
   const [addrModal, setAddrModal] = useState(false);
@@ -92,7 +104,16 @@ export const CustomerAccountScreen: React.FC = () => {
   const [stateName, setStateName] = useState('Telangana');
   const [pincode, setPincode] = useState('500060');
 
-  // Support ticket
+  // Support Center (matching website Support.tsx)
+  const [supportView, setSupportView] = useState<'tickets' | 'new' | 'faqs'>('tickets');
+  const [tickets, setTickets] = useState<any[]>([]);
+  const [activeTicket, setActiveTicket] = useState<any | null>(null);
+  const [ticketReply, setTicketReply] = useState('');
+  const [sendingReply, setSendingReply] = useState(false);
+  const [faqs, setFaqs] = useState<any[]>([]);
+  const [expandedFaqId, setExpandedFaqId] = useState<string | null>(null);
+  const [ticketCategory, setTicketCategory] = useState<string>('order_issue');
+  const [selectedOrderId, setSelectedOrderId] = useState<string>('');
   const [subject, setSubject] = useState('');
   const [message, setMessage] = useState('');
   const [sendingTicket, setSendingTicket] = useState(false);
@@ -114,12 +135,14 @@ export const CustomerAccountScreen: React.FC = () => {
       return;
     }
     try {
-      const [profRes, notifRes, addrRes, wishRes, ordersRes] = await Promise.all([
+      const [profRes, notifRes, addrRes, wishRes, ordersRes, ticketsRes, faqsRes] = await Promise.all([
         api.get<any>('/api/customer/profile').catch(() => null),
         api.get<any>('/api/customer/notifications').catch(() => ({ notifications: [] })),
         api.get<any>('/api/customer/addresses').catch(() => ({ addresses: [] })),
         api.get<any>('/api/customer/wishlist').catch(() => ({ wishlist: [] })),
         api.get<any[]>('/api/orders').catch(() => []),
+        api.get<any>('/api/support/tickets').catch(() => ({ tickets: [] })),
+        api.get<any>('/api/support/faqs').catch(() => ({ faqs: [] })),
       ]);
 
       if (profRes?.user) {
@@ -130,6 +153,8 @@ export const CustomerAccountScreen: React.FC = () => {
 
       setServerNotifs(notifRes?.notifications || []);
       setAddresses(addrRes?.addresses || []);
+      setTickets(Array.isArray(ticketsRes?.tickets) ? ticketsRes.tickets : []);
+      setFaqs(Array.isArray(faqsRes?.faqs) ? faqsRes.faqs : []);
       const wList = Array.isArray(wishRes?.wishlist)
         ? wishRes.wishlist
         : Array.isArray(wishRes)
@@ -252,6 +277,7 @@ export const CustomerAccountScreen: React.FC = () => {
         phone: profPhone.trim(),
       });
       showInAppBanner({ title: 'Profile Updated', body: 'Your personal details have been saved.' });
+      setIsEditingProfile(false);
       loadAccount();
     } catch (err: any) {
       Alert.alert('Profile Error', err?.message || 'Could not save profile.');
@@ -278,6 +304,7 @@ export const CustomerAccountScreen: React.FC = () => {
       setCurrentPassword('');
       setNewPassword('');
       setConfirmPassword('');
+      setIsEditingPassword(false);
       showInAppBanner({ title: 'Password Updated', body: 'Your password was changed cleanly.' });
     } catch (err: any) {
       Alert.alert('Password Error', err?.message || 'Current password incorrect.');
@@ -293,23 +320,63 @@ export const CustomerAccountScreen: React.FC = () => {
     }
     setSendingTicket(true);
     try {
-      await api.post('/api/support/tickets', {
+      const payload: any = {
         subject: subject.trim(),
+        category: ticketCategory,
+        priority: 'medium',
         message: message.trim(),
         name: profName || user?.name,
         email: user?.email,
         phone: profPhone || user?.phone,
-      });
+      };
+      if (selectedOrderId) payload.orderId = selectedOrderId;
+
+      const res = await api.post<any>('/api/support/ticket', payload);
       setSubject('');
       setMessage('');
+      setSelectedOrderId('');
       showInAppBanner({
-        title: 'Support Ticket Created',
+        title: `Ticket #${res?.ticket?.ticketNumber || ''} Raised`,
         body: 'Our support team received your inquiry.',
       });
+      await loadAccount();
+      if (res?.ticket) {
+        setActiveTicket(res.ticket);
+      }
+      setSupportView('tickets');
     } catch (err: any) {
       Alert.alert('Support Error', err?.message || 'Could not submit ticket.');
     } finally {
       setSendingTicket(false);
+    }
+  };
+
+  const handleOpenTicket = async (ticket: any) => {
+    setActiveTicket(ticket);
+    try {
+      const res = await api.get<any>(`/api/support/tickets/${ticket.id || ticket.ticketNumber}`);
+      if (res?.ticket) setActiveTicket(res.ticket);
+    } catch {}
+  };
+
+  const handleSendTicketReply = async () => {
+    if (!ticketReply.trim() || !activeTicket) return;
+    const text = ticketReply.trim();
+    setTicketReply('');
+    setSendingReply(true);
+    try {
+      const res = await api.post<any>(
+        `/api/support/tickets/${activeTicket.id || activeTicket.ticketNumber}/reply`,
+        { text }
+      );
+      if (res?.ticket) {
+        setActiveTicket(res.ticket);
+      }
+      loadAccount();
+    } catch (err: any) {
+      Alert.alert('Reply Error', err?.message || 'Could not send reply.');
+    } finally {
+      setSendingReply(false);
     }
   };
 
@@ -427,92 +494,168 @@ export const CustomerAccountScreen: React.FC = () => {
               </View>
 
               <View style={styles.card}>
-                <View style={styles.rowTitle}>
-                  <UserCheck size={16} color={COLORS.shopBlue} />
-                  <Text style={styles.cardTitle}>Personal Information</Text>
+                <View style={styles.cardHead}>
+                  <View style={styles.rowTitle}>
+                    <UserCheck size={16} color={COLORS.shopBlue} />
+                    <Text style={styles.cardTitle}>Personal Information</Text>
+                  </View>
+                  <TouchableOpacity
+                    onPress={() => {
+                      if (isEditingProfile) {
+                        setProfName(user?.name || '');
+                        setProfPhone(user?.phone || '');
+                      }
+                      setIsEditingProfile((v) => !v);
+                    }}
+                    style={styles.pillEditBtn}
+                  >
+                    <Edit3 size={12} color={COLORS.shopBlue} />
+                    <Text style={styles.pillEditTxt}>
+                      {isEditingProfile ? 'Cancel' : 'Edit'}
+                    </Text>
+                  </TouchableOpacity>
                 </View>
 
-                <Text style={styles.fieldLabel}>Full Name</Text>
-                <TextInput
-                  value={profName}
-                  onChangeText={setProfName}
-                  placeholder="Full Name"
-                  style={styles.input}
-                />
+                {!isEditingProfile ? (
+                  <TouchableOpacity
+                    activeOpacity={0.8}
+                    onPress={() => setIsEditingProfile(true)}
+                    style={styles.readOnlyBlock}
+                  >
+                    <View style={styles.readOnlyRow}>
+                      <Text style={styles.readOnlyLbl}>Full Name</Text>
+                      <Text style={styles.readOnlyVal}>{profName || user?.name || '—'}</Text>
+                    </View>
+                    <View style={styles.readOnlyRow}>
+                      <Text style={styles.readOnlyLbl}>Email Address</Text>
+                      <Text style={styles.readOnlyVal} numberOfLines={1}>
+                        {user?.email || '—'}
+                      </Text>
+                    </View>
+                    <View style={[styles.readOnlyRow, { borderBottomWidth: 0, paddingBottom: 0 }]}>
+                      <Text style={styles.readOnlyLbl}>Mobile Number</Text>
+                      <Text style={styles.readOnlyVal}>{profPhone || 'Add mobile number'}</Text>
+                    </View>
+                  </TouchableOpacity>
+                ) : (
+                  <>
+                    <Text style={styles.fieldLabel}>Full Name</Text>
+                    <TextInput
+                      value={profName}
+                      onChangeText={setProfName}
+                      placeholder="Full Name"
+                      style={styles.input}
+                    />
 
-                <Text style={styles.fieldLabel}>Email Address</Text>
-                <TextInput
-                  value={user?.email || ''}
-                  editable={false}
-                  style={[styles.input, { color: COLORS.slate, backgroundColor: '#F1F5F9' }]}
-                />
+                    <Text style={styles.fieldLabel}>Email Address</Text>
+                    <TextInput
+                      value={user?.email || ''}
+                      editable={false}
+                      style={[styles.input, { color: COLORS.slate, backgroundColor: '#F1F5F9' }]}
+                    />
 
-                <Text style={styles.fieldLabel}>Mobile Number</Text>
-                <TextInput
-                  value={profPhone}
-                  onChangeText={setProfPhone}
-                  placeholder="10-digit mobile number"
-                  keyboardType="phone-pad"
-                  style={styles.input}
-                />
+                    <Text style={styles.fieldLabel}>Mobile Number</Text>
+                    <TextInput
+                      value={profPhone}
+                      onChangeText={setProfPhone}
+                      placeholder="10-digit mobile number"
+                      keyboardType="phone-pad"
+                      style={styles.input}
+                    />
 
-                <TouchableOpacity
-                  disabled={savingProfile}
-                  onPress={handleSaveProfile}
-                  style={[styles.primaryBtn, { marginTop: 14 }]}
-                >
-                  <Text style={styles.primaryBtnText}>
-                    {savingProfile ? 'Saving...' : 'Save Profile'}
-                  </Text>
-                </TouchableOpacity>
+                    <TouchableOpacity
+                      disabled={savingProfile}
+                      onPress={handleSaveProfile}
+                      style={[styles.primaryBtn, { marginTop: 14 }]}
+                    >
+                      <Text style={styles.primaryBtnText}>
+                        {savingProfile ? 'Saving...' : 'Save Profile'}
+                      </Text>
+                    </TouchableOpacity>
+                  </>
+                )}
               </View>
 
               <View style={styles.card}>
                 <View style={styles.cardHead}>
                   <View style={styles.rowTitle}>
                     <Lock size={16} color={COLORS.navy} />
-                    <Text style={styles.cardTitle}>Change Password & Security</Text>
+                    <Text style={styles.cardTitle}>Password & Security</Text>
                   </View>
-                  <TouchableOpacity onPress={() => setShowPass((v) => !v)}>
-                    {showPass ? (
-                      <EyeOff size={16} color={COLORS.slate} />
-                    ) : (
-                      <Eye size={16} color={COLORS.slate} />
-                    )}
+                  <TouchableOpacity
+                    onPress={() => {
+                      if (isEditingPassword) {
+                        setCurrentPassword('');
+                        setNewPassword('');
+                        setConfirmPassword('');
+                      }
+                      setIsEditingPassword((v) => !v);
+                    }}
+                    style={styles.pillEditBtn}
+                  >
+                    <Text style={styles.pillEditTxt}>
+                      {isEditingPassword ? 'Cancel' : 'Change'}
+                    </Text>
                   </TouchableOpacity>
                 </View>
 
-                <TextInput
-                  value={currentPassword}
-                  onChangeText={setCurrentPassword}
-                  placeholder="Current Password"
-                  secureTextEntry={!showPass}
-                  style={styles.input}
-                />
-                <TextInput
-                  value={newPassword}
-                  onChangeText={setNewPassword}
-                  placeholder="New Password (min 6 characters)"
-                  secureTextEntry={!showPass}
-                  style={styles.input}
-                />
-                <TextInput
-                  value={confirmPassword}
-                  onChangeText={setConfirmPassword}
-                  placeholder="Confirm New Password"
-                  secureTextEntry={!showPass}
-                  style={styles.input}
-                />
+                {!isEditingPassword ? (
+                  <TouchableOpacity
+                    activeOpacity={0.8}
+                    onPress={() => setIsEditingPassword(true)}
+                    style={styles.securityCollapsed}
+                  >
+                    <View>
+                      <Text style={styles.readOnlyLbl}>Account Password</Text>
+                      <Text style={styles.readOnlyVal}>••••••••••••</Text>
+                    </View>
+                    <ChevronRight size={16} color="#94A3B8" />
+                  </TouchableOpacity>
+                ) : (
+                  <>
+                    <View style={styles.passVisRow}>
+                      <Text style={styles.fieldLabel}>Update Password</Text>
+                      <TouchableOpacity onPress={() => setShowPass((v) => !v)}>
+                        {showPass ? (
+                          <EyeOff size={16} color={COLORS.slate} />
+                        ) : (
+                          <Eye size={16} color={COLORS.slate} />
+                        )}
+                      </TouchableOpacity>
+                    </View>
+                    <TextInput
+                      value={currentPassword}
+                      onChangeText={setCurrentPassword}
+                      placeholder="Current Password"
+                      secureTextEntry={!showPass}
+                      style={styles.input}
+                    />
+                    <TextInput
+                      value={newPassword}
+                      onChangeText={setNewPassword}
+                      placeholder="New Password (min 6 characters)"
+                      secureTextEntry={!showPass}
+                      style={styles.input}
+                    />
+                    <TextInput
+                      value={confirmPassword}
+                      onChangeText={setConfirmPassword}
+                      placeholder="Confirm New Password"
+                      secureTextEntry={!showPass}
+                      style={styles.input}
+                    />
 
-                <TouchableOpacity
-                  disabled={savingPassword}
-                  onPress={handleChangePassword}
-                  style={[styles.secondaryBtn, { marginTop: 12 }]}
-                >
-                  <Text style={styles.secondaryBtnText}>
-                    {savingPassword ? 'Updating...' : 'Update Password'}
-                  </Text>
-                </TouchableOpacity>
+                    <TouchableOpacity
+                      disabled={savingPassword}
+                      onPress={handleChangePassword}
+                      style={[styles.secondaryBtn, { marginTop: 12 }]}
+                    >
+                      <Text style={styles.secondaryBtnText}>
+                        {savingPassword ? 'Updating...' : 'Update Password'}
+                      </Text>
+                    </TouchableOpacity>
+                  </>
+                )}
               </View>
 
               <TouchableOpacity onPress={handleSignOut} style={styles.signOutCardBtn}>
@@ -706,63 +849,357 @@ export const CustomerAccountScreen: React.FC = () => {
           </View>
         )}
 
-        {/* ALERTS TAB (Clean Notifications List — No Dev Push Buttons) */}
+        {/* ALERTS TAB (Swipe Left/Right + Long-Press Delete + Clear All) */}
         {section === 'notifications' && (
           <View style={styles.card}>
-            <View style={styles.cardHead}>
+            <View style={[styles.cardHead, { flexWrap: 'wrap', gap: 8 }]}>
               <View style={styles.rowTitle}>
                 <Bell size={16} color={COLORS.navy} />
-                <Text style={styles.cardTitle}>Alerts & Order Updates ({unreadCount})</Text>
+                <Text style={styles.cardTitle}>Alerts ({unreadCount})</Text>
               </View>
               {allAlerts.length > 0 && (
-                <TouchableOpacity onPress={handleMarkAllRead}>
-                  <Text style={styles.linkText}>Mark all read</Text>
-                </TouchableOpacity>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+                  <TouchableOpacity onPress={handleMarkAllRead}>
+                    <Text style={styles.linkText}>Mark all read</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    onPress={() =>
+                      Alert.alert('Clear All Notifications?', 'Remove all notifications from your account?', [
+                        { text: 'Cancel', style: 'cancel' },
+                        {
+                          text: 'Clear All',
+                          style: 'destructive',
+                          onPress: async () => {
+                            setServerNotifs([]);
+                            await clearAllNotifications();
+                          },
+                        },
+                      ])
+                    }
+                  >
+                    <Text style={[styles.linkText, { color: COLORS.danger }]}>Clear All</Text>
+                  </TouchableOpacity>
+                </View>
               )}
             </View>
             {allAlerts.length === 0 ? (
               <Text style={styles.emptyMini}>You have no notifications yet.</Text>
             ) : (
-              allAlerts.slice(0, 20).map((n, idx) => (
-                <View key={n.id || `n-${idx}`} style={styles.notifRow}>
-                  <Text style={styles.notifTitle}>{n.title || 'Update'}</Text>
-                  <Text style={styles.notifBody}>{n.body || n.message || ''}</Text>
-                </View>
-              ))
+              allAlerts.slice(0, 30).map((n: any, idx: number) => {
+                const nid = String(n.id || '');
+                const timeTxt = n.createdAt || n.timestamp
+                  ? new Date(n.createdAt || n.timestamp).toLocaleString([], {
+                      month: 'short',
+                      day: 'numeric',
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    })
+                  : '';
+                return (
+                  <SwipeableNotificationRow
+                    key={nid || `n-${idx}`}
+                    title={n.title || 'Update'}
+                    body={n.body || n.message || ''}
+                    timeText={timeTxt}
+                    isUnread={n.isRead === false || n.read === false}
+                    accentColor={COLORS.shopBlue}
+                    onDelete={() => {
+                      if (!nid) return;
+                      setServerNotifs((prev) => prev.filter((item) => item.id !== nid));
+                      deleteNotification(nid);
+                    }}
+                  />
+                );
+              })
             )}
           </View>
         )}
 
-        {/* SUPPORT TAB */}
+        {/* SUPPORT TAB (Full Website Support.tsx Clone: My Tickets, Thread Reply, Raise Ticket, FAQs) */}
         {section === 'support' && (
-          <View style={styles.card}>
-            <View style={styles.rowTitle}>
-              <Headphones size={16} color={COLORS.quickGreen} />
-              <Text style={styles.cardTitle}>Support Center</Text>
+          <View style={{ gap: 12 }}>
+            <View style={styles.card}>
+              <View style={styles.cardHead}>
+                <View style={styles.rowTitle}>
+                  <Headphones size={16} color={COLORS.quickGreen} />
+                  <Text style={styles.cardTitle}>Support Center</Text>
+                </View>
+                <Text style={{ fontSize: 11, fontWeight: '700', color: COLORS.slate }}>
+                  24x7 Resolution Desk
+                </Text>
+              </View>
+
+              {/* Sub-navigation pills */}
+              <View style={styles.supportSubTabs}>
+                {[
+                  { id: 'tickets' as const, label: `My Tickets (${tickets.length})` },
+                  { id: 'new' as const, label: '+ Raise Ticket' },
+                  { id: 'faqs' as const, label: 'FAQs' },
+                ].map((t) => {
+                  const active = supportView === t.id;
+                  return (
+                    <TouchableOpacity
+                      key={t.id}
+                      onPress={() => {
+                        setSupportView(t.id);
+                        if (t.id !== 'tickets') setActiveTicket(null);
+                      }}
+                      style={[styles.supportSubPill, active && styles.supportSubPillActive]}
+                    >
+                      <Text style={[styles.supportSubTxt, active && { color: COLORS.white }]}>
+                        {t.label}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
             </View>
-            <TextInput
-              value={subject}
-              onChangeText={setSubject}
-              placeholder="Issue Subject"
-              style={styles.input}
-            />
-            <TextInput
-              value={message}
-              onChangeText={setMessage}
-              placeholder="Describe your issue..."
-              multiline
-              numberOfLines={3}
-              style={[styles.input, { height: 78, textAlignVertical: 'top' }]}
-            />
-            <TouchableOpacity
-              disabled={sendingTicket}
-              onPress={handleSendTicket}
-              style={[styles.primaryBtn, { marginTop: 10 }, sendingTicket && { opacity: 0.6 }]}
-            >
-              <Text style={styles.primaryBtnText}>
-                {sendingTicket ? 'Submitting...' : 'Submit Support Ticket'}
-              </Text>
-            </TouchableOpacity>
+
+            {/* 1. My Tickets & Thread */}
+            {supportView === 'tickets' && (
+              activeTicket ? (
+                <View style={styles.card}>
+                  <View style={styles.cardHead}>
+                    <TouchableOpacity
+                      onPress={() => setActiveTicket(null)}
+                      style={styles.backTicketBtn}
+                    >
+                      <Text style={styles.linkText}>← Back to Tickets</Text>
+                    </TouchableOpacity>
+                    <View style={styles.ticketStatusPill}>
+                      <Text style={styles.ticketStatusTxt}>
+                        {String(activeTicket.status || 'open').replace(/_/g, ' ').toUpperCase()}
+                      </Text>
+                    </View>
+                  </View>
+
+                  <Text style={[styles.cardTitle, { marginTop: 4 }]}>
+                    #{activeTicket.ticketNumber} • {activeTicket.subject}
+                  </Text>
+                  {activeTicket.order?.orderNumber ? (
+                    <Text style={{ fontSize: 11.5, color: COLORS.shopBlue, fontWeight: '700', marginTop: 2 }}>
+                      Linked Order: #{activeTicket.order.orderNumber}
+                    </Text>
+                  ) : null}
+
+                  <View style={styles.threadBox}>
+                    {(!activeTicket.messages || activeTicket.messages.length === 0) ? (
+                      <Text style={styles.emptyMini}>No conversation messages yet.</Text>
+                    ) : (
+                      activeTicket.messages.map((m: any, mIdx: number) => {
+                        const isMine = m.senderRole === 'customer' || m.senderRole === 'user';
+                        return (
+                          <View
+                            key={m.id || `tm-${mIdx}`}
+                            style={[styles.msgBubble, isMine ? styles.msgMine : styles.msgAgent]}
+                          >
+                            <Text style={[styles.msgSender, isMine && { color: '#DBEAFE' }]}>
+                              {isMine ? 'You' : 'Support Desk'}
+                            </Text>
+                            <Text style={[styles.msgText, isMine && { color: COLORS.white }]}>
+                              {m.text}
+                            </Text>
+                          </View>
+                        );
+                      })
+                    )}
+                  </View>
+
+                  <View style={styles.replyRow}>
+                    <TextInput
+                      value={ticketReply}
+                      onChangeText={setTicketReply}
+                      placeholder="Write a reply..."
+                      style={[styles.input, { flex: 1, marginTop: 0 }]}
+                    />
+                    <TouchableOpacity
+                      disabled={sendingReply || !ticketReply.trim()}
+                      onPress={handleSendTicketReply}
+                      style={[styles.replySendBtn, (!ticketReply.trim() || sendingReply) && { opacity: 0.5 }]}
+                    >
+                      <Send size={15} color={COLORS.white} />
+                    </TouchableOpacity>
+                  </View>
+                </View>
+              ) : (
+                <View style={styles.card}>
+                  <View style={styles.cardHead}>
+                    <View style={styles.rowTitle}>
+                      <MessageSquare size={15} color={COLORS.navy} />
+                      <Text style={styles.cardTitle}>My Support Tickets</Text>
+                    </View>
+                    <TouchableOpacity onPress={() => setSupportView('new')}>
+                      <Text style={styles.linkText}>+ New Ticket</Text>
+                    </TouchableOpacity>
+                  </View>
+                  {tickets.length === 0 ? (
+                    <View style={{ paddingVertical: 14, alignItems: 'center' }}>
+                      <Text style={styles.emptyMini}>No support tickets raised yet.</Text>
+                      <TouchableOpacity
+                        onPress={() => setSupportView('new')}
+                        style={[styles.primaryBtn, { marginTop: 12, paddingHorizontal: 18 }]}
+                      >
+                        <Text style={styles.primaryBtnText}>Raise a Support Ticket</Text>
+                      </TouchableOpacity>
+                    </View>
+                  ) : (
+                    tickets.map((t: any) => (
+                      <TouchableOpacity
+                        key={t.id}
+                        onPress={() => handleOpenTicket(t)}
+                        style={styles.ticketRow}
+                      >
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.notifTitle} numberOfLines={1}>
+                            #{t.ticketNumber} • {t.subject}
+                          </Text>
+                          <Text style={styles.notifBody} numberOfLines={1}>
+                            {String(t.category || 'other').replace(/_/g, ' ')} •{' '}
+                            {new Date(t.createdAt).toLocaleDateString()}
+                          </Text>
+                        </View>
+                        <View style={styles.ticketStatusPill}>
+                          <Text style={styles.ticketStatusTxt}>
+                            {String(t.status || 'open').replace(/_/g, ' ').toUpperCase()}
+                          </Text>
+                        </View>
+                      </TouchableOpacity>
+                    ))
+                  )}
+                </View>
+              )
+            )}
+
+            {/* 2. Raise New Ticket */}
+            {supportView === 'new' && (
+              <View style={styles.card}>
+                <Text style={styles.cardTitle}>Raise a Support Ticket</Text>
+                <Text style={styles.fieldLabel}>Issue Category</Text>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipScroll}>
+                  {[
+                    { id: 'order_issue', label: 'Order Issue' },
+                    { id: 'delivery', label: 'Delivery' },
+                    { id: 'payment', label: 'Payment' },
+                    { id: 'refund', label: 'Refund' },
+                    { id: 'product', label: 'Product' },
+                    { id: 'other', label: 'Other' },
+                  ].map((c) => {
+                    const active = ticketCategory === c.id;
+                    return (
+                      <TouchableOpacity
+                        key={c.id}
+                        onPress={() => setTicketCategory(c.id)}
+                        style={[styles.catChip, active && styles.catChipActive]}
+                      >
+                        <Text style={[styles.catChipTxt, active && { color: COLORS.white }]}>
+                          {c.label}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </ScrollView>
+
+                {recentOrders.length > 0 && (
+                  <>
+                    <Text style={styles.fieldLabel}>Link Recent Order (Optional)</Text>
+                    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipScroll}>
+                      {recentOrders.map((o: any) => {
+                        const active = selectedOrderId === o.id;
+                        return (
+                          <TouchableOpacity
+                            key={o.id}
+                            onPress={() => setSelectedOrderId(active ? '' : o.id)}
+                            style={[styles.catChip, active && styles.catChipActive]}
+                          >
+                            <Text style={[styles.catChipTxt, active && { color: COLORS.white }]}>
+                              #{o.orderNumber} (₹{Math.round(Number(o.total || 0))})
+                            </Text>
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </ScrollView>
+                  </>
+                )}
+
+                <Text style={styles.fieldLabel}>Subject</Text>
+                <TextInput
+                  value={subject}
+                  onChangeText={setSubject}
+                  placeholder="Brief summary of your issue"
+                  style={styles.input}
+                />
+                <Text style={styles.fieldLabel}>Description</Text>
+                <TextInput
+                  value={message}
+                  onChangeText={setMessage}
+                  placeholder="Describe what happened..."
+                  multiline
+                  numberOfLines={3}
+                  style={[styles.input, { height: 84, textAlignVertical: 'top' }]}
+                />
+                <TouchableOpacity
+                  disabled={sendingTicket}
+                  onPress={handleSendTicket}
+                  style={[styles.primaryBtn, { marginTop: 12 }, sendingTicket && { opacity: 0.6 }]}
+                >
+                  <Text style={styles.primaryBtnText}>
+                    {sendingTicket ? 'Submitting...' : 'Submit Support Ticket'}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            )}
+
+            {/* 3. FAQs */}
+            {supportView === 'faqs' && (
+              <View style={styles.card}>
+                <View style={styles.rowTitle}>
+                  <HelpCircle size={16} color={COLORS.shopBlue} />
+                  <Text style={styles.cardTitle}>Frequently Asked Questions</Text>
+                </View>
+                {faqs.length === 0 ? (
+                  <Text style={styles.emptyMini}>Loading help topics...</Text>
+                ) : (
+                  faqs.map((faq: any, fIdx: number) => {
+                    const fId = String(faq.id || fIdx);
+                    const open = expandedFaqId === fId;
+                    return (
+                      <TouchableOpacity
+                        key={fId}
+                        onPress={() => setExpandedFaqId(open ? null : fId)}
+                        style={styles.faqRow}
+                      >
+                        <View style={styles.cardHead}>
+                          <Text style={[styles.notifTitle, { flex: 1, paddingRight: 8 }]}>
+                            {faq.question}
+                          </Text>
+                          {open ? (
+                            <ChevronUp size={15} color={COLORS.slate} />
+                          ) : (
+                            <ChevronDown size={15} color={COLORS.slate} />
+                          )}
+                        </View>
+                        {open && (
+                          <View style={{ marginTop: 6 }}>
+                            <Text style={styles.notifBody}>{faq.answer}</Text>
+                            {faq.canRaiseTicket && (
+                              <TouchableOpacity
+                                onPress={() => {
+                                  setSubject(faq.ticketSubject || faq.question);
+                                  setSupportView('new');
+                                }}
+                                style={{ marginTop: 6 }}
+                              >
+                                <Text style={styles.linkText}>Raise ticket for this issue →</Text>
+                              </TouchableOpacity>
+                            )}
+                          </View>
+                        )}
+                      </TouchableOpacity>
+                    );
+                  })
+                )}
+              </View>
+            )}
           </View>
         )}
       </ScrollView>
@@ -963,4 +1400,130 @@ const styles = StyleSheet.create({
   modalBackdrop: { flex: 1, backgroundColor: 'rgba(15, 23, 42, 0.5)', justifyContent: 'center', padding: 20 },
   modalCard: { backgroundColor: COLORS.white, borderRadius: 20, padding: 18 },
   modalTitle: { fontSize: 16, fontWeight: '900', color: COLORS.graphite, marginBottom: 6 },
+  pillEditBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#EFF6FF',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 99,
+    borderWidth: 1,
+    borderColor: '#BFDBFE',
+  },
+  pillEditTxt: { fontSize: 11.5, fontWeight: '800', color: COLORS.shopBlue },
+  readOnlyBlock: { marginTop: 4 },
+  readOnlyRow: {
+    paddingVertical: 9,
+    borderBottomWidth: 1,
+    borderBottomColor: '#F1F5F9',
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 10,
+  },
+  readOnlyLbl: { fontSize: 11.5, fontWeight: '700', color: COLORS.slate },
+  readOnlyVal: { fontSize: 13, fontWeight: '800', color: COLORS.graphite, flexShrink: 1, textAlign: 'right' },
+  securityCollapsed: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingTop: 6,
+  },
+  passVisRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  supportSubTabs: {
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: 6,
+  },
+  supportSubPill: {
+    flex: 1,
+    backgroundColor: '#F1F5F9',
+    paddingVertical: 8,
+    paddingHorizontal: 8,
+    borderRadius: 10,
+    alignItems: 'center',
+  },
+  supportSubPillActive: {
+    backgroundColor: COLORS.navy,
+  },
+  supportSubTxt: {
+    fontSize: 11.5,
+    fontWeight: '800',
+    color: COLORS.navy,
+  },
+  ticketRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    borderTopWidth: 1,
+    borderTopColor: COLORS.border,
+    paddingTop: 10,
+    marginTop: 10,
+  },
+  ticketStatusPill: {
+    backgroundColor: '#EFF6FF',
+    borderRadius: 99,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderWidth: 1,
+    borderColor: '#BFDBFE',
+  },
+  ticketStatusTxt: { fontSize: 10, fontWeight: '800', color: COLORS.shopBlue },
+  backTicketBtn: { paddingVertical: 4 },
+  threadBox: { marginTop: 10, gap: 8 },
+  msgBubble: {
+    padding: 10,
+    borderRadius: 12,
+    maxWidth: '88%',
+  },
+  msgMine: {
+    alignSelf: 'flex-end',
+    backgroundColor: COLORS.navy,
+  },
+  msgAgent: {
+    alignSelf: 'flex-start',
+    backgroundColor: '#F1F5F9',
+  },
+  msgSender: { fontSize: 10, fontWeight: '800', color: COLORS.slate, marginBottom: 2 },
+  msgText: { fontSize: 12.5, color: COLORS.graphite, lineHeight: 17 },
+  replyRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 12,
+  },
+  replySendBtn: {
+    backgroundColor: COLORS.navy,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  chipScroll: { gap: 8, paddingVertical: 6 },
+  catChip: {
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 99,
+    backgroundColor: '#F1F5F9',
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+  catChipActive: {
+    backgroundColor: COLORS.navy,
+    borderColor: COLORS.navy,
+  },
+  catChipTxt: { fontSize: 11.5, fontWeight: '800', color: COLORS.graphite },
+  faqRow: {
+    borderTopWidth: 1,
+    borderTopColor: COLORS.border,
+    paddingTop: 10,
+    marginTop: 10,
+  },
 });

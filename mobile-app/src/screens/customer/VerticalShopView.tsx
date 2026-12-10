@@ -23,6 +23,7 @@ import {
 } from 'lucide-react-native';
 import { COLORS } from '../../constants/theme';
 import { resolveImageUrl } from '../../components/ProductDetailModal';
+import { BrandLogo } from '../../components/BrandLogo';
 import type { Product } from '../../types';
 
 const PASTEL_COLORS = [
@@ -559,17 +560,7 @@ export const VerticalShopView: React.FC<Props> = ({
                   style={styles.brandCardTile}
                 >
                   <View style={styles.brandLogoFrame}>
-                    {b.logo && !b.logo.endsWith('.svg') ? (
-                      <Image
-                        source={{ uri: resolveImageUrl(b.logo) }}
-                        style={styles.brandLogoImg}
-                        resizeMode="contain"
-                      />
-                    ) : (
-                      <Text style={[styles.brandInitialTxt, { color: badgeColor }]} numberOfLines={1}>
-                        {b.name}
-                      </Text>
-                    )}
+                    <BrandLogo name={b.name} logo={b.logo} color={badgeColor} />
                   </View>
                   <Text style={styles.brandNameTxt} numberOfLines={1}>
                     {b.name}

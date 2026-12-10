@@ -3,7 +3,7 @@ import { useRider } from '../context/RiderContext';
 import { useAuth } from '../../context/AuthContext';
 import { api } from '../../lib/api';
 import { useSocketEvent } from '../../lib/socket';
-import { Power, Wallet, AlertCircle, LogOut, Bell, X, CheckCheck, Clock, ExternalLink, Zap, Wrench, CheckCircle2 } from 'lucide-react';
+import { Power, Wallet, AlertCircle, LogOut, Bell, X, CheckCheck, Clock, ExternalLink, Zap, Wrench, CheckCircle2, Trash2 } from 'lucide-react';
 
 interface RiderHeaderProps {
   onLogout?: () => void;
@@ -69,6 +69,26 @@ export const RiderHeader: React.FC<RiderHeaderProps> = ({ onNavigateToTab }) => 
       await api.put('/api/rider/notifications/read-all', {});
       setNotifications(prev => prev.map(n => ({ ...n, isRead: true })));
       setUnreadCount(0);
+    } catch {}
+  };
+
+  const handleDeleteNotification = async (id: string, e: React.MouseEvent) => {
+    e.stopPropagation();
+    const removed = notifications.find(n => n.id === id);
+    setNotifications(prev => prev.filter(n => n.id !== id));
+    if (removed && !removed.isRead) {
+      setUnreadCount(prev => Math.max(0, prev - 1));
+    }
+    try {
+      await api.delete(`/api/rider/notifications/${id}`);
+    } catch {}
+  };
+
+  const handleClearAll = async () => {
+    setNotifications([]);
+    setUnreadCount(0);
+    try {
+      await api.delete('/api/rider/notifications/clear-all');
     } catch {}
   };
 
@@ -177,6 +197,16 @@ export const RiderHeader: React.FC<RiderHeaderProps> = ({ onNavigateToTab }) => 
                           <span>Mark read</span>
                         </button>
                       )}
+                      {notifications.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={handleClearAll}
+                          className="text-[11px] font-bold text-rose-600 hover:text-rose-700 flex items-center gap-1 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>Clear all</span>
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => setShowDrawer(false)}
@@ -222,9 +252,19 @@ export const RiderHeader: React.FC<RiderHeaderProps> = ({ onNavigateToTab }) => 
                               )}
                               <h4 className="text-xs font-black text-slate-900 leading-snug">{n.title}</h4>
                             </div>
-                            {!n.isRead && (
-                              <span className="w-2 h-2 rounded-full bg-orange-600 shrink-0 mt-1" />
-                            )}
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              {!n.isRead && (
+                                <span className="w-2 h-2 rounded-full bg-orange-600 shrink-0" />
+                              )}
+                              <button
+                                type="button"
+                                onClick={(e) => handleDeleteNotification(n.id, e)}
+                                title="Delete notification"
+                                className="p-1 text-slate-400 hover:text-rose-600 rounded-md cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
                           </div>
                           <p className="text-xs text-slate-600 leading-relaxed pl-5">{n.message}</p>
                           <div className="mt-2 pl-5 flex items-center justify-between text-[10px] text-slate-400 font-medium">

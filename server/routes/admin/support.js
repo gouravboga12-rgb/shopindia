@@ -371,7 +371,7 @@ router.post('/tickets/:id/reply', async (req, res) => {
           title: repTitle,
           body: repBody,
           data: { type: 'support_reply', ticketId: ticket.id },
-          channelId: 'orders',
+          channelId: 'orders_v2',
           targetPortal: 'customer',
         }).catch(() => {});
         notifyUserAlert({
@@ -498,7 +498,7 @@ router.post('/tickets/:id/refund', async (req, res) => {
             title: decTitle,
             body: decBody,
             data: { type: 'refund_status', ticketId: ticket.id },
-            channelId: 'orders',
+            channelId: 'orders_v2',
             targetPortal: 'customer',
           }).catch(() => {});
           notifyUserAlert({
@@ -610,7 +610,7 @@ router.post('/tickets/:id/refund', async (req, res) => {
             title: appTitle,
             body: appBody,
             data: { type: 'refund_status', ticketId: ticket.id },
-            channelId: 'orders',
+            channelId: 'orders_v2',
             targetPortal: 'customer',
           }).catch(() => {});
           notifyUserAlert({

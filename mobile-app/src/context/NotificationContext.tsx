@@ -46,8 +46,10 @@ interface NotificationContextValue {
   serverNotifications: any[];
   unreadCount: number;
   refreshNotifications: () => Promise<void>;
-  showInAppBanner: (n: Omit<InAppNotification, 'id' | 'timestamp'>) => void;
+  showInAppBanner: (n: Omit<InAppNotification, 'id' | 'timestamp'>, options?: { playSound?: boolean }) => void;
   markAllRead: () => void;
+  deleteNotification: (id: string) => Promise<void>;
+  clearAllNotifications: () => Promise<void>;
   sendTestPush: () => Promise<void>;
 }
 
@@ -62,31 +64,75 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
   const [banner, setBanner] = useState<InAppNotification | null>(null);
   const slideAnim = useRef(new Animated.Value(-120)).current;
   const socketRef = useRef<Socket | null>(null);
+  const lastSoundRef = useRef<{ key: string; ts: number }>({ key: '', ts: 0 });
 
-  const showInAppBanner = useCallback((n: Omit<InAppNotification, 'id' | 'timestamp'>) => {
-    const item: InAppNotification = {
-      id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      timestamp: new Date().toISOString(),
-      read: false,
-      ...n,
-    };
-    setNotifications((prev) => [item, ...prev].slice(0, 50));
-    setBanner(item);
-    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+  const playSystemAlertSound = useCallback(
+    (title: string, body: string, type?: string, data?: any) => {
+      if (!activeSessionGuard.userId) return;
+      const sig = `${title}|${body}`;
+      const now = Date.now();
+      if (lastSoundRef.current.key === sig && now - lastSoundRef.current.ts < 4500) {
+        return;
+      }
+      lastSoundRef.current = { key: sig, ts: now };
 
-    Animated.spring(slideAnim, {
-      toValue: 0,
-      useNativeDriver: true,
-    }).start();
+      const channelId =
+        activeSessionGuard.portal === 'rider' || type === 'radar'
+          ? 'rider_radar_v2'
+          : 'orders_v2';
 
-    setTimeout(() => {
-      Animated.timing(slideAnim, {
-        toValue: -120,
-        duration: 240,
+      Notifications.scheduleNotificationAsync({
+        content: {
+          title: title || 'ShopIndia Alert',
+          body: body || '',
+          sound: 'default',
+          data: {
+            ...(data || {}),
+            targetUserId: activeSessionGuard.userId,
+            targetPortal: activeSessionGuard.portal,
+            localSocketEcho: true,
+          },
+        },
+        trigger: Platform.OS === 'android' ? { channelId } : null,
+      }).catch(() => {});
+    },
+    []
+  );
+
+  const showInAppBanner = useCallback(
+    (
+      n: Omit<InAppNotification, 'id' | 'timestamp'>,
+      options?: { playSound?: boolean }
+    ) => {
+      const item: InAppNotification = {
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        timestamp: new Date().toISOString(),
+        read: false,
+        ...n,
+      };
+      setNotifications((prev) => [item, ...prev].slice(0, 50));
+      setBanner(item);
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+
+      if (options?.playSound) {
+        playSystemAlertSound(n.title, n.body, n.type, n.data);
+      }
+
+      Animated.spring(slideAnim, {
+        toValue: 0,
         useNativeDriver: true,
-      }).start(() => setBanner(null));
-    }, 4500);
-  }, [slideAnim]);
+      }).start();
+
+      setTimeout(() => {
+        Animated.timing(slideAnim, {
+          toValue: -120,
+          duration: 240,
+          useNativeDriver: true,
+        }).start(() => setBanner(null));
+      }, 4500);
+    },
+    [slideAnim, playSystemAlertSound]
+  );
 
   const refreshNotifications = useCallback(async () => {
     if (!isAuthenticated || isGuest || !user?.id || !activePortal) {
@@ -122,6 +168,48 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
     }
   }, [isAuthenticated, isGuest, user?.id, activePortal]);
 
+  const deleteNotification = useCallback(
+    async (id: string) => {
+      if (!id) return;
+      const inLocal = notifications.find((n) => n.id === id);
+      const inServer = serverNotifications.find((n) => n.id === id);
+      if (inServer && !inServer.isRead) {
+        setServerUnreadCount((c) => Math.max(0, c - 1));
+      }
+      setNotifications((prev) => prev.filter((n) => n.id !== id));
+      setServerNotifications((prev) => prev.filter((n) => n.id !== id));
+
+      if (inServer && isAuthenticated && !isGuest && user?.id) {
+        if (activePortal === 'rider') {
+          await api.delete(`/api/rider/notifications/${id}`).catch(() => {});
+        } else {
+          await api.delete(`/api/customer/notifications/${id}`).catch(() => {});
+        }
+      } else if (!inLocal && isAuthenticated && !isGuest && user?.id) {
+        if (activePortal === 'rider') {
+          await api.delete(`/api/rider/notifications/${id}`).catch(() => {});
+        } else {
+          await api.delete(`/api/customer/notifications/${id}`).catch(() => {});
+        }
+      }
+    },
+    [notifications, serverNotifications, isAuthenticated, isGuest, user?.id, activePortal]
+  );
+
+  const clearAllNotifications = useCallback(async () => {
+    setNotifications([]);
+    setServerNotifications([]);
+    setServerUnreadCount(0);
+    Notifications.dismissAllNotificationsAsync().catch(() => {});
+    if (isAuthenticated && !isGuest && user?.id) {
+      if (activePortal === 'rider') {
+        await api.delete('/api/rider/notifications/clear-all').catch(() => {});
+      } else {
+        await api.delete('/api/customer/notifications/clear-all').catch(() => {});
+      }
+    }
+  }, [isAuthenticated, isGuest, user?.id, activePortal]);
+
   // Keep session guard synced and wipe local alerts immediately on logout / account switch
   useEffect(() => {
     if (!isAuthenticated || isGuest || !user?.id || !activePortal) {
@@ -149,17 +237,25 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
     (async () => {
       try {
         if (Platform.OS === 'android') {
-          await Notifications.setNotificationChannelAsync('orders', {
+          await Notifications.deleteNotificationChannelAsync('orders').catch(() => {});
+          await Notifications.deleteNotificationChannelAsync('rider_radar').catch(() => {});
+          await Notifications.setNotificationChannelAsync('orders_v2', {
             name: 'Order & Booking Updates',
             importance: Notifications.AndroidImportance.MAX,
-            vibrationPattern: [0, 250, 250, 250],
+            sound: 'default',
+            enableVibrate: true,
+            vibrationPattern: [0, 250, 200, 250],
             lightColor: '#0F2C59',
+            lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
           });
-          await Notifications.setNotificationChannelAsync('rider_radar', {
+          await Notifications.setNotificationChannelAsync('rider_radar_v2', {
             name: 'Rider & Technician Radar Alerts',
             importance: Notifications.AndroidImportance.MAX,
+            sound: 'default',
+            enableVibrate: true,
             vibrationPattern: [0, 400, 200, 400],
             lightColor: '#F97316',
+            lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
           });
         }
 
@@ -243,50 +339,62 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
               (payload.orderNumber
                 ? `Order #${payload.orderNumber} is now ${String(payload.status || '').replace(/_/g, ' ')}.`
                 : 'Order status has been updated.');
-        showInAppBanner({ title, body, type: 'order', data: payload });
+        showInAppBanner({ title, body, type: 'order', data: payload }, { playSound: true });
         refreshNotifications();
       });
 
       socket.on('user:notification', (payload: any) => {
         if (payload?.targetUserId && payload.targetUserId !== user.id) return;
-        showInAppBanner({
-          title: payload?.title || 'ShopIndia Alert',
-          body: payload?.body || payload?.message || '',
-          type: (payload?.category as any) || 'order',
-          data: payload,
-        });
+        showInAppBanner(
+          {
+            title: payload?.title || 'ShopIndia Alert',
+            body: payload?.body || payload?.message || '',
+            type: (payload?.category as any) || 'order',
+            data: payload,
+          },
+          { playSound: true }
+        );
         refreshNotifications();
       });
 
       socket.on('payout:updated', (payout: any) => {
         if (activePortal !== 'rider') return;
         const amt = Number(payout?.amount || 0).toLocaleString('en-IN');
-        showInAppBanner({
-          title: `Payout ${String(payout?.status || 'updated').toUpperCase()}`,
-          body: `Payout of ₹${amt} updated.`,
-          type: 'order',
-          data: payout,
-        });
+        showInAppBanner(
+          {
+            title: `Payout ${String(payout?.status || 'updated').toUpperCase()}`,
+            body: `Payout of ₹${amt} updated.`,
+            type: 'order',
+            data: payout,
+          },
+          { playSound: true }
+        );
         refreshNotifications();
       });
 
       socket.on('order:created', (order: any) => {
-        showInAppBanner({
-          title: `New Order #${order.orderNumber || ''}`,
-          body: `Amount ₹${Number(order.total || 0).toLocaleString('en-IN')}`,
-          type: 'new_order',
-          data: order,
-        });
+        showInAppBanner(
+          {
+            title: `New Order #${order.orderNumber || ''}`,
+            body: `Amount ₹${Number(order.total || 0).toLocaleString('en-IN')}`,
+            type: 'new_order',
+            data: order,
+          },
+          { playSound: true }
+        );
       });
 
       socket.on('radar:new_dispatch', (dispatch: any) => {
         if (activePortal !== 'rider') return;
-        showInAppBanner({
-          title: dispatch.type === 'hvac_service' ? 'New Service Job Nearby' : 'New Delivery Dispatch',
-          body: `Order #${dispatch.orderNumber || ''} • ₹${Number(dispatch.total || 0).toLocaleString('en-IN')}`,
-          type: 'radar',
-          data: dispatch,
-        });
+        showInAppBanner(
+          {
+            title: dispatch.type === 'hvac_service' ? 'New Service Job Nearby' : 'New Delivery Dispatch',
+            body: `Order #${dispatch.orderNumber || ''} • ₹${Number(dispatch.total || 0).toLocaleString('en-IN')}`,
+            type: 'radar',
+            data: dispatch,
+          },
+          { playSound: true }
+        );
       });
     })();
 
@@ -316,6 +424,8 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
         refreshNotifications,
         showInAppBanner,
         markAllRead,
+        deleteNotification,
+        clearAllNotifications,
         sendTestPush,
       }}
     >

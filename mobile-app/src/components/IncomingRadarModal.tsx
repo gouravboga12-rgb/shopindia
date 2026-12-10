@@ -8,9 +8,11 @@ import {
   StyleSheet,
   Text,
   TouchableOpacity,
+  Vibration,
   View,
 } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
+import * as Speech from 'expo-speech';
 import {
   ArrowRight,
   Calendar,
@@ -27,6 +29,7 @@ import {
   X,
   Zap,
 } from 'lucide-react-native';
+import { useAuth } from '../context/AuthContext';
 import { useRider } from '../context/RiderContext';
 import { COLORS } from '../constants/theme';
 
@@ -51,6 +54,7 @@ function calculateHaversineKm(
 
 export const IncomingRadarModal: React.FC = () => {
   const navigation = useNavigation<any>();
+  const { activePortal, user } = useAuth();
   const {
     incomingBroadcast,
     missedOrderReason,
@@ -68,6 +72,9 @@ export const IncomingRadarModal: React.FC = () => {
   const [scheduledNotice, setScheduledNotice] = useState<string | null>(null);
   const missedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const progressAnim = useRef(new Animated.Value(1)).current;
+  const spokenIdsRef = useRef<Set<string>>(new Set());
+
+  const isStrictRider = activePortal === 'rider' && user?.role === 'rider';
 
   const broadcastId = incomingBroadcast?.id;
   const ord = incomingBroadcast?.order || {};
@@ -79,6 +86,58 @@ export const IncomingRadarModal: React.FC = () => {
     isServiceJob &&
     (incomingBroadcast?.pickupName?.toLowerCase().includes('instant') ||
       slotTimeStr.toLowerCase().includes('instant'));
+
+  // Strictly isolated Rider-only English Voice Alert (once per deliveryId) + Rapido-style Vibration Loop
+  useEffect(() => {
+    if (!broadcastId || !isStrictRider || missedOrderReason || scheduledNotice) {
+      Vibration.cancel();
+      Speech.stop();
+      return;
+    }
+
+    // Start repeating Rapido captain vibration pattern
+    Vibration.vibrate([0, 500, 250, 500], true);
+
+    if (!spokenIdsRef.current.has(broadcastId)) {
+      spokenIdsRef.current.add(broadcastId);
+      if (spokenIdsRef.current.size > 60) {
+        const firstKey = spokenIdsRef.current.values().next().value;
+        if (firstKey) spokenIdsRef.current.delete(firstKey);
+      }
+
+      const earningRs = Math.round(Number(incomingBroadcast?.deliveryFee || 50));
+      const orderItems: any[] = Array.isArray(ord.items) ? ord.items : [];
+      const itemCount = orderItems.reduce((s, it) => s + (Number(it.quantity) || 1), 0);
+      const firstItemName = orderItems[0]?.name ? String(orderItems[0].name) : '';
+      const extraCount = orderItems.length > 1 ? ` and ${orderItems.length - 1} more` : '';
+      const itemSummary =
+        itemCount > 0
+          ? `${itemCount} item${itemCount > 1 ? 's' : ''}${firstItemName ? `, ${firstItemName}${extraCount}` : ''}`
+          : 'order package';
+      const pickupPlace = vendor.businessName || incomingBroadcast?.pickupName || 'store pickup';
+      const dropPlace =
+        incomingBroadcast?.dropoffName ||
+        incomingBroadcast?.dropoffAddress ||
+        ord.deliveryLine1 ||
+        'customer address';
+
+      const phrase = isServiceJob
+        ? `New service job alert. Pay ${earningRs} rupees. Service ${incomingBroadcast?.pickupName || 'appointment'}, at ${dropPlace}. Accept first to claim.`
+        : `New delivery order alert. You earn ${earningRs} rupees. ${itemSummary}. Pickup from ${pickupPlace}, deliver to ${dropPlace}. Accept first to claim.`;
+
+      Speech.stop();
+      Speech.speak(phrase, {
+        language: 'en-IN',
+        pitch: 1.0,
+        rate: 0.96,
+      });
+    }
+
+    return () => {
+      Vibration.cancel();
+      Speech.stop();
+    };
+  }, [broadcastId, isStrictRider, missedOrderReason, scheduledNotice]);
 
   // 66-second countdown timer locked per unique broadcast ID
   useEffect(() => {
@@ -171,8 +230,19 @@ export const IncomingRadarModal: React.FC = () => {
     }
   };
 
+  const stopVoiceAndVibrate = () => {
+    Vibration.cancel();
+    Speech.stop();
+  };
+
+  const handleDecline = () => {
+    stopVoiceAndVibrate();
+    declineOrder(incomingBroadcast.id);
+  };
+
   const handleAccept = async () => {
     if (missedOrderReason || scheduledNotice) return;
+    stopVoiceAndVibrate();
     setClaimError(null);
     setClaiming(true);
     const res = await acceptOrder(incomingBroadcast.id);
@@ -264,7 +334,7 @@ export const IncomingRadarModal: React.FC = () => {
                   {secondsLeft}s left
                 </Text>
               </View>
-              <TouchableOpacity onPress={() => declineOrder(incomingBroadcast.id)} style={styles.closeBtn}>
+              <TouchableOpacity onPress={handleDecline} style={styles.closeBtn}>
                 <X size={18} color={COLORS.slate} />
               </TouchableOpacity>
             </View>
@@ -437,7 +507,7 @@ export const IncomingRadarModal: React.FC = () => {
           <View style={styles.footer}>
             <TouchableOpacity
               disabled={claiming}
-              onPress={() => declineOrder(incomingBroadcast.id)}
+              onPress={handleDecline}
               style={styles.passBtn}
             >
               <Text style={styles.passTxt}>Pass Offer</Text>

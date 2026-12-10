@@ -235,22 +235,28 @@ export const CustomerHomeScreen: React.FC = () => {
                 ]}
               >
                 <View style={styles.shopWordmarkWrap}>
-                  <Svg width={86} height={28} viewBox="0 0 110 34">
+                  <Svg width={94} height={32} viewBox="0 0 120 38">
                     <SvgText
-                      x="55"
-                      y="20"
+                      x="60"
+                      y="21"
                       textAnchor="middle"
-                      fontSize="16.5"
+                      fontSize="18.5"
                       fontWeight="900"
+                      letterSpacing="-0.3"
                       fill={active ? '#FFFFFF' : '#0F2C59'}
                     >
                       ShopIndia
                     </SvgText>
                     <Path
-                      d="M36 25 Q55 32 74 25"
+                      d="M35 26 C48 33.5, 72 33.5, 85 26 C72 30.8, 48 30.8, 35 26 Z"
+                      fill={active ? '#FBBF24' : '#EA580C'}
+                    />
+                    <Path
+                      d="M82 25 L86.5 26 L83.5 29.5"
                       stroke={active ? '#FBBF24' : '#EA580C'}
-                      strokeWidth="2.4"
+                      strokeWidth="1.6"
                       strokeLinecap="round"
+                      strokeLinejoin="round"
                       fill="none"
                     />
                   </Svg>

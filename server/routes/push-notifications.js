@@ -106,7 +106,7 @@ router.post('/test-push', authenticateAnyPortal, async (req, res) => {
       title: 'ShopIndia Push Ready',
       body: 'External push notifications are active on this device.',
       data: { type: 'test' },
-      channelId: 'orders',
+      channelId: 'orders_v2',
     });
     res.json({ success: true, result });
   } catch (err) {

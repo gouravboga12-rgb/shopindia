@@ -264,7 +264,7 @@ function notifyNewOrder(order) {
             title: `New Order #${order.orderNumber || ''}`,
             body: `Order total ₹${Number(order.total || 0).toLocaleString('en-IN')} received.`,
             data: { type: 'new_order', orderId: order.id },
-            channelId: 'orders',
+            channelId: 'orders_v2',
             targetUserId: u.id,
             targetPortal: 'vendor',
           })));
@@ -295,7 +295,7 @@ function notifyNewOrder(order) {
             title: order.type === 'hvac_service' ? 'New Service Job Nearby' : 'New Quick Delivery Alert',
             body: `Order #${order.orderNumber || ''} • ₹${Number(order.total || 0).toLocaleString('en-IN')}`,
             data: { type: 'radar_dispatch', orderId: order.id },
-            channelId: 'rider_radar',
+            channelId: 'rider_radar_v2',
             targetUserId: r.id,
             targetPortal: 'rider',
           })));
@@ -357,7 +357,7 @@ function notifyOrderStatus(orderId, status, meta = {}) {
         message: resolvedBody,
         link: `/orders/${orderId}`,
         data: { type: 'order_status', orderId, status, orderNumber: meta.orderNumber },
-        channelId: 'orders',
+        channelId: 'orders_v2',
         targetPortal: 'customer',
         skipDb,
       }).catch(() => {});
@@ -387,7 +387,7 @@ function notifyOrderStatus(orderId, status, meta = {}) {
                   : `Assigned trip status updated to ${statusText}.`),
               link: '/rider',
               data: { type: 'rider_order_update', orderId, deliveryId: meta.deliveryId, status },
-              channelId: 'rider_radar',
+              channelId: 'rider_radar_v2',
               targetPortal: 'rider',
             });
           }
@@ -451,7 +451,7 @@ function notifyPayoutStatus(payout) {
               message: body,
               link: '/rider',
               data: { type: 'payout_updated', payoutId: payout.id, status: st },
-              channelId: 'orders',
+              channelId: 'orders_v2',
               targetPortal: 'rider',
             });
           }

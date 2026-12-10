@@ -110,7 +110,7 @@ router.patch('/:id', async (req, res) => {
           message: alertBody,
           link: '/rider',
           data: { type: 'rider_status', isApproved, status },
-          channelId: 'rider_radar',
+          channelId: 'rider_radar_v2',
           targetPortal: 'rider',
         });
         notifyUserAlert({
@@ -193,7 +193,7 @@ router.delete('/:id', async (req, res) => {
           message: alertBody,
           link: '/rider',
           data: { type: 'rider_status', isApproved, status },
-          channelId: 'rider_radar',
+          channelId: 'rider_radar_v2',
           targetPortal: 'rider',
         });
         notifyUserAlert({

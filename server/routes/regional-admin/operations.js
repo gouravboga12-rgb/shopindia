@@ -267,7 +267,7 @@ router.patch('/riders/:id/verify', async (req, res) => {
           message: kycBody,
           link: '/rider',
           data: { type: 'kyc_status', approved: Boolean(approved) },
-          channelId: 'rider_radar',
+          channelId: 'rider_radar_v2',
           targetPortal: 'rider',
         });
         notifyUserAlert({

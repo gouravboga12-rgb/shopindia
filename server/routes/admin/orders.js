@@ -248,7 +248,7 @@ router.post('/:id/refund', async (req, res) => {
           title: refundTitle,
           body: refundBody,
           data: { type: 'refund', orderId: existing.id },
-          channelId: 'orders',
+          channelId: 'orders_v2',
           targetPortal: 'customer',
         }).catch(() => {});
         notifyUserAlert({
