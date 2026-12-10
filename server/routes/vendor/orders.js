@@ -5,6 +5,7 @@ const { requireRole } = require('../../middleware/rbac');
 const { recordVendorCredit } = require('../../lib/ledger');
 const { settleTraditionalOrderDelivery } = require('../../lib/settlement');
 const { cancelShiprocketOrder } = require('../../lib/shiprocket');
+const { geocodeIndianAddress } = require('../../lib/geocode');
 
 const router = express.Router();
 router.use(verifyToken, requireRole('vendor'));
@@ -326,9 +327,29 @@ router.post('/:id/broadcast', async (req, res) => {
       dropoffAddress = 'Customer Doorstep, Dilsukhnagar, Hyderabad';
     }
 
-    // Dropoff coordinates: use exact customer GPS pin from order if present, else fallback
-    const dropoffLat = order.deliveryLat || (pickupLat + 0.015);
-    const dropoffLng = order.deliveryLng || (pickupLng - 0.008);
+    // Dropoff coordinates: use exact customer GPS pin from order if present, else geocode address once
+    let dropoffLat = order.deliveryLat ?? null;
+    let dropoffLng = order.deliveryLng ?? null;
+    if (dropoffLat == null || dropoffLng == null) {
+      const geo = await geocodeIndianAddress({
+        addressLine: dropoffAddress,
+        line1: order.deliveryLine1,
+        line2: order.deliveryLine2,
+        city: order.deliveryCity,
+        state: order.deliveryState,
+        pincode: order.deliveryPincode,
+      }).catch(() => null);
+      if (geo) {
+        dropoffLat = geo.lat;
+        dropoffLng = geo.lng;
+        prisma.order
+          .update({
+            where: { id: order.id },
+            data: { deliveryLat: dropoffLat, deliveryLng: dropoffLng },
+          })
+          .catch(() => {});
+      }
+    }
 
     const pickupAddress = [order.vendor.street, order.vendor.city, order.vendor.state, order.vendor.pincode]
       .filter(p => typeof p === 'string' && p.trim() && p.trim() !== ',')

@@ -543,7 +543,7 @@ export const RiderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           {
             accuracy: Location.Accuracy.BestForNavigation,
             timeInterval: 5000,
-            distanceInterval: 8,
+            distanceInterval: 4,
           },
           (pos) => {
             if (cancelled) return;
@@ -624,6 +624,23 @@ export const RiderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     if (!orderId || !activeDelivery?.id) return;
     if (!locationGranted) {
       await requestLocationPrompt();
+    }
+    const bgPerm = await Location.getBackgroundPermissionsAsync().catch(() => ({ granted: false }));
+    if (!bgPerm.granted) {
+      const requested = await requestBackgroundLocationPermissionOnly();
+      setBackgroundLocationGranted(requested);
+      if (!requested) {
+        Alert.alert(
+          'Allow Background GPS for Navigation',
+          'Select "Allow all the time" in Location settings so customer live tracking keeps moving while you navigate in Google Maps.',
+          [
+            { text: 'Continue Anyway', style: 'cancel' },
+            { text: 'Open Settings', onPress: () => Linking.openSettings() },
+          ]
+        );
+      }
+    } else {
+      setBackgroundLocationGranted(true);
     }
     await startBackgroundLocationTracking([
       { orderId, deliveryId: activeDelivery.id, stage: activeDelivery.status },
@@ -788,6 +805,23 @@ export const RiderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       const res = await api.patch<any>(`/api/rider/orders/${deliveryId}/stage`, { stage });
       if (res?.delivery) {
         setActiveDelivery(res.delivery);
+        const orderId = res.delivery?.orderId || res.delivery?.order?.id;
+        if (orderId && lastCoordsRef.current) {
+          const { lat, lng, heading, speed } = lastCoordsRef.current;
+          if (socketRef.current?.connected) {
+            socketRef.current.emit('rider:location_ping', {
+              deliveryId,
+              orderId,
+              lat,
+              lng,
+              lon: lng,
+              bearing: heading,
+              heading,
+              speed,
+              stage,
+            });
+          }
+        }
       }
       await refreshData();
     },

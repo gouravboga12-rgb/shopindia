@@ -75,6 +75,7 @@ export const CustomerCartScreen: React.FC = () => {
   const [pincode, setPincode] = useState(selectedLocation.pincode || '500060');
   const [savingAddr, setSavingAddr] = useState(false);
   const [detectingGps, setDetectingGps] = useState(false);
+  const [pinnedCoords, setPinnedCoords] = useState<{ lat: number; lng: number } | null>(null);
 
   // Coupons state
   const [couponCode, setCouponCode] = useState('');
@@ -177,6 +178,9 @@ export const CustomerCartScreen: React.FC = () => {
       if (list.length > 0) {
         const def = list.find((a) => a.isDefault) || list[0];
         setSelectedAddressId(def.id);
+        setPinnedCoords(
+          def.latitude && def.longitude ? { lat: Number(def.latitude), lng: Number(def.longitude) } : null
+        );
         setFullName(def.fullName || user?.name || '');
         setPhone(def.mobile || user?.phone || '');
         setAddressLine([def.line1, def.line2, def.landmark].filter(Boolean).join(', '));
@@ -312,8 +316,8 @@ export const CustomerCartScreen: React.FC = () => {
         })),
         addressId: selAddr?.id || undefined,
         deliveryPincode: cleanPin,
-        latitude: selAddr?.latitude ?? selectedLocation.lat,
-        longitude: selAddr?.longitude ?? selectedLocation.lng,
+        latitude: selAddr?.latitude ?? pinnedCoords?.lat ?? undefined,
+        longitude: selAddr?.longitude ?? pinnedCoords?.lng ?? undefined,
         couponCode: couponApplied && appliedCouponData?.code ? appliedCouponData.code : undefined,
         location: [addressLine, city, cleanPin].filter(Boolean).join(', '),
         vertical: verticalChannel,
@@ -329,8 +333,8 @@ export const CustomerCartScreen: React.FC = () => {
     pincode,
     addresses,
     selectedAddressId,
-    selectedLocation.lat,
-    selectedLocation.lng,
+    pinnedCoords?.lat,
+    pinnedCoords?.lng,
     couponApplied,
     appliedCouponData?.code,
     addressLine,
@@ -344,6 +348,9 @@ export const CustomerCartScreen: React.FC = () => {
   const handleSelectSavedAddress = (addr: any) => {
     setIsAddingAddress(false);
     setSelectedAddressId(addr.id);
+    setPinnedCoords(
+      addr.latitude && addr.longitude ? { lat: Number(addr.latitude), lng: Number(addr.longitude) } : null
+    );
     setFullName(addr.fullName || fullName);
     setPhone(addr.mobile || phone);
     setAddressLine([addr.line1, addr.line2, addr.landmark].filter(Boolean).join(', '));
@@ -358,6 +365,7 @@ export const CustomerCartScreen: React.FC = () => {
       const loc = await detectGpsLocation();
       if (loc) {
         if (loc.lat && loc.lng) {
+          setPinnedCoords({ lat: loc.lat, lng: loc.lng });
           const rev = await api
             .get<any>(`/api/tracking/reverse-geocode?lat=${loc.lat}&lng=${loc.lng}`)
             .catch(() => null);
@@ -400,8 +408,8 @@ export const CustomerCartScreen: React.FC = () => {
         city: city.trim() || 'Hyderabad',
         state: stateName.trim() || 'Telangana',
         pincode: cleanPin,
-        latitude: selectedLocation.lat,
-        longitude: selectedLocation.lng,
+        latitude: pinnedCoords?.lat ?? undefined,
+        longitude: pinnedCoords?.lng ?? undefined,
       });
       await loadAddresses();
       if (res?.address?.id) setSelectedAddressId(res.address.id);
@@ -615,8 +623,8 @@ export const CustomerCartScreen: React.FC = () => {
       vertical,
       addressId: selAddr?.id || undefined,
       deliveryPincode: cleanPin,
-      latitude: selAddr?.latitude ?? selectedLocation.lat,
-      longitude: selAddr?.longitude ?? selectedLocation.lng,
+      latitude: selAddr?.latitude ?? pinnedCoords?.lat ?? undefined,
+      longitude: selAddr?.longitude ?? pinnedCoords?.lng ?? undefined,
       couponCode: couponApplied && appliedCouponData?.code ? appliedCouponData.code : undefined,
       location: `${addressLine.trim()}, ${city.trim() || 'Hyderabad'} - ${cleanPin}`,
       total: grandTotal,
@@ -876,6 +884,7 @@ export const CustomerCartScreen: React.FC = () => {
             value={addressLine}
             onChangeText={(t) => {
               setSelectedAddressId(null);
+              setPinnedCoords(null);
               setAddressLine(t);
             }}
             placeholder="House / Flat No, Street, Landmark"
@@ -884,13 +893,21 @@ export const CustomerCartScreen: React.FC = () => {
           <View style={styles.rowInputs}>
             <TextInput
               value={city}
-              onChangeText={setCity}
+              onChangeText={(t) => {
+                setSelectedAddressId(null);
+                setPinnedCoords(null);
+                setCity(t);
+              }}
               placeholder="City"
               style={[styles.input, { flex: 1 }]}
             />
             <TextInput
               value={pincode}
-              onChangeText={setPincode}
+              onChangeText={(t) => {
+                setSelectedAddressId(null);
+                setPinnedCoords(null);
+                setPincode(t);
+              }}
               placeholder="Pincode"
               keyboardType="number-pad"
               maxLength={6}

@@ -76,6 +76,8 @@ export const CustomerOrdersScreen: React.FC = () => {
     bearing: number;
     speed: number;
   } | null>(null);
+  const trackSocketRef = React.useRef<any>(null);
+  const joinedDeliveryIdRef = React.useRef<string | null>(null);
 
   const fetchOrders = useCallback(async () => {
     if (!isAuthenticated || isGuest || !user?.email) {
@@ -113,6 +115,14 @@ export const CustomerOrdersScreen: React.FC = () => {
       const json = await api.get<any>(`/api/tracking/order/${orderId}`);
       setTrackData(json);
       if (json?.status) setLiveStage(json.status);
+      if (
+        json?.deliveryId &&
+        trackSocketRef.current?.connected &&
+        joinedDeliveryIdRef.current !== json.deliveryId
+      ) {
+        joinedDeliveryIdRef.current = json.deliveryId;
+        trackSocketRef.current.emit('join_delivery', { deliveryId: json.deliveryId });
+      }
       if (json?.isDelivered || isOrderTerminal(json?.status)) {
         setRiderCoords(null);
       } else if (json?.currentLocation?.lat && json?.currentLocation?.lng) {
@@ -134,6 +144,7 @@ export const CustomerOrdersScreen: React.FC = () => {
       setTrackData(null);
       setRiderCoords(null);
       setMapTouching(false);
+      joinedDeliveryIdRef.current = null;
       return;
     }
 
@@ -155,11 +166,17 @@ export const CustomerOrdersScreen: React.FC = () => {
     });
 
     const socket = io(API_BASE, { transports: ['websocket'] });
+    trackSocketRef.current = socket;
     const stopTrackingChannel = () => {
       try {
         socket.emit('leave_order', { orderId: trackingOrder.id });
-        if (trackingOrder.delivery?.id) {
-          socket.emit('leave_delivery', { deliveryId: trackingOrder.delivery.id });
+        const dId = joinedDeliveryIdRef.current || trackingOrder.delivery?.id;
+        if (dId) {
+          socket.emit('leave_delivery', { deliveryId: dId });
+        }
+        joinedDeliveryIdRef.current = null;
+        if (trackSocketRef.current === socket) {
+          trackSocketRef.current = null;
         }
         socket.disconnect();
       } catch {
@@ -169,8 +186,10 @@ export const CustomerOrdersScreen: React.FC = () => {
 
     socket.on('connect', () => {
       socket.emit('join_order', { orderId: trackingOrder.id });
-      if (trackingOrder.delivery?.id) {
-        socket.emit('join_delivery', { deliveryId: trackingOrder.delivery.id });
+      const dId = joinedDeliveryIdRef.current || trackingOrder.delivery?.id;
+      if (dId) {
+        joinedDeliveryIdRef.current = dId;
+        socket.emit('join_delivery', { deliveryId: dId });
       }
     });
 
@@ -200,18 +219,34 @@ export const CustomerOrdersScreen: React.FC = () => {
         clearInterval(pollTimer);
         stopTrackingChannel();
         fetchOrders();
+      } else {
+        loadTrackingSnapshot(trackingOrder.id);
+      }
+    };
+
+    const handleOrderStatusChanged = (p: any) => {
+      if (p?.orderId && p.orderId !== trackingOrder.id) return;
+      const nextSt = p?.status;
+      if (nextSt) setLiveStage(nextSt);
+      if (isOrderTerminal(nextSt)) {
+        setRiderCoords(null);
+        clearInterval(pollTimer);
+        stopTrackingChannel();
+        fetchOrders();
+      } else {
+        loadTrackingSnapshot(trackingOrder.id);
       }
     };
 
     socket.on('captain_location_changed', handleCoords);
     socket.on('delivery:location_update', handleCoords);
     socket.on('delivery:stage_changed', handleStage);
+    socket.on('order:status_changed', handleOrderStatusChanged);
 
+    // Light 20s fallback sync ONLY while the Live Tracking modal is open & active
     const pollTimer = setInterval(() => {
-      if (!socket.connected) {
-        loadTrackingSnapshot(trackingOrder.id);
-      }
-    }, 15000);
+      loadTrackingSnapshot(trackingOrder.id);
+    }, 20000);
 
     return () => {
       cancelled = true;
@@ -219,6 +254,7 @@ export const CustomerOrdersScreen: React.FC = () => {
       socket.off('captain_location_changed', handleCoords);
       socket.off('delivery:location_update', handleCoords);
       socket.off('delivery:stage_changed', handleStage);
+      socket.off('order:status_changed', handleOrderStatusChanged);
       stopTrackingChannel();
     };
   }, [trackingOrder?.id, trackingOrder?.status, trackingOrder?.delivery?.id, trackingOrder?.delivery?.status, loadTrackingSnapshot, fetchOrders]);
@@ -304,7 +340,10 @@ export const CustomerOrdersScreen: React.FC = () => {
   const canShowLiveMap =
     !isTrackingTerminal &&
     Boolean(trackData) &&
-    ['picked_up', 'out_for_delivery', 'arrived_customer', 'arrived'].includes(normalizedStage);
+    (Boolean(trackData?.rider) ||
+      ['assigned', 'arrived_pickup', 'picked_up', 'in_transit', 'out_for_delivery', 'arrived_customer', 'arrived'].includes(
+        normalizedStage
+      ));
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
@@ -602,15 +641,28 @@ export const CustomerOrdersScreen: React.FC = () => {
 
               <View style={styles.stageList}>
                 {TRACK_STAGES.map((st, idx) => {
-                  const orderSt = String(trackingOrder?.status || normalizedStage).toLowerCase();
-                  const curIdx = TRACK_STAGES.indexOf(orderSt);
-                  const done =
-                    curIdx >= idx ||
-                    orderSt === 'delivered' ||
-                    (st === 'out_for_delivery' &&
-                      ['picked_up', 'out_for_delivery', 'arrived_customer', 'delivered'].includes(
-                        normalizedStage
-                      ));
+                  const stageProgressMap: Record<string, number> = {
+                    placed: 0,
+                    confirmed: 1,
+                    assigned: 1,
+                    arrived_pickup: 1,
+                    packed: 2,
+                    ready_to_ship: 2,
+                    picked_up: 3,
+                    in_transit: 3,
+                    shipped: 3,
+                    out_for_delivery: 3,
+                    arrived_customer: 3,
+                    arrived: 3,
+                    delivered: 4,
+                    completed: 4,
+                  };
+                  const orderSt = String(trackingOrder?.status || 'placed').toLowerCase();
+                  const curIdx = Math.max(
+                    stageProgressMap[normalizedStage] ?? 0,
+                    stageProgressMap[orderSt] ?? 0
+                  );
+                  const done = curIdx >= idx;
                   return (
                     <View key={st} style={styles.stageRow}>
                       <CheckCircle2 size={17} color={done ? COLORS.quickGreen : '#CBD5E1'} />

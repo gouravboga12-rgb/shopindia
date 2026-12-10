@@ -13,6 +13,7 @@ const { calculateCartTotals, getCachedRules } = require('./pricing');
 const { isValidIndianPincode } = require('./shiprocket');
 const { routeTraditionalItems } = require('./vendorRouter');
 const { evaluateCouponForItems, doesCouponMatchVertical } = require('./couponValidator');
+const { geocodeIndianAddress } = require('./geocode');
 
 function calculateHaversineDistanceKm(lat1, lon1, lat2, lon2) {
   if (!lat1 || !lon1 || !lat2 || !lon2) return 3.5;
@@ -31,10 +32,12 @@ function calculateHaversineDistanceKm(lat1, lon1, lat2, lon2) {
 
 // Legacy wrapper removed in favor of evaluateCouponForItems (vertical-isolated DB coupon validation)
 
-async function resolveDeliveryContext({ addressId, deliveryPincode, latitude, longitude, location }) {
+async function resolveDeliveryContext({ addressId, deliveryPincode, latitude, longitude, location, geocodeIfMissing = false }) {
   let resolvedPin = deliveryPincode ? String(deliveryPincode).trim() : null;
-  let userLat = latitude != null && latitude !== '' ? parseFloat(latitude) : null;
-  let userLng = longitude != null && longitude !== '' ? parseFloat(longitude) : null;
+  const parsedLat = latitude != null && latitude !== '' ? parseFloat(latitude) : NaN;
+  const parsedLng = longitude != null && longitude !== '' ? parseFloat(longitude) : NaN;
+  let userLat = Number.isFinite(parsedLat) && Math.abs(parsedLat) > 0.1 ? parsedLat : null;
+  let userLng = Number.isFinite(parsedLng) && Math.abs(parsedLng) > 0.1 ? parsedLng : null;
   let resolvedAddress = null;
 
   if (addressId) {
@@ -43,8 +46,11 @@ async function resolveDeliveryContext({ addressId, deliveryPincode, latitude, lo
       if (addr) {
         resolvedAddress = addr;
         if (!resolvedPin && addr.pincode) resolvedPin = String(addr.pincode).trim();
-        if (userLat == null && addr.latitude != null) userLat = addr.latitude;
-        if (userLng == null && addr.longitude != null) userLng = addr.longitude;
+        // Prefer saved coordinates stored on the selected address record when present
+        if (addr.latitude != null && addr.longitude != null && Math.abs(addr.latitude) > 0.1) {
+          userLat = addr.latitude;
+          userLng = addr.longitude;
+        }
       }
     } catch (_) {}
   }
@@ -52,6 +58,33 @@ async function resolveDeliveryContext({ addressId, deliveryPincode, latitude, lo
   if (!resolvedPin && location) {
     const m = String(location).match(/\b[1-9]\d{5}\b/);
     if (m) resolvedPin = m[0];
+  }
+
+  // Only forward-geocode missing address coordinates when explicitly creating an order (1x lookup, zero polling load)
+  if (geocodeIfMissing && (userLat == null || userLng == null) && (resolvedAddress || location || resolvedPin)) {
+    try {
+      const geo = await geocodeIndianAddress({
+        addressLine: typeof location === 'string' ? location : undefined,
+        line1: resolvedAddress?.line1,
+        line2: resolvedAddress?.line2,
+        landmark: resolvedAddress?.landmark,
+        city: resolvedAddress?.city,
+        state: resolvedAddress?.state,
+        pincode: resolvedPin,
+      });
+      if (geo) {
+        userLat = geo.lat;
+        userLng = geo.lng;
+        if (resolvedAddress && (resolvedAddress.latitude == null || resolvedAddress.longitude == null)) {
+          prisma.address
+            .update({
+              where: { id: resolvedAddress.id },
+              data: { latitude: geo.lat, longitude: geo.lng },
+            })
+            .catch(() => {});
+        }
+      }
+    } catch (_) {}
   }
 
   // Resolve Regional Branch ID from pincode (for existing order tracking)
@@ -93,8 +126,16 @@ async function buildAuthoritativeQuote({
   longitude = null,
   location = null,
   couponCode = null,
+  geocodeIfMissing = false,
 } = {}) {
-  const ctx = await resolveDeliveryContext({ addressId, deliveryPincode, latitude, longitude, location });
+  const ctx = await resolveDeliveryContext({
+    addressId,
+    deliveryPincode,
+    latitude,
+    longitude,
+    location,
+    geocodeIfMissing,
+  });
   const productIds = Array.from(new Set(items.map((i) => i.productId).filter(Boolean)));
 
   const products = await prisma.product.findMany({

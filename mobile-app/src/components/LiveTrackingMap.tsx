@@ -60,13 +60,16 @@ export const LiveTrackingMap: React.FC<LiveTrackingMapProps> = ({
 
   const pLat = pickup.lat && !isNaN(pickup.lat) ? pickup.lat : 17.3732;
   const pLng = pickup.lng && !isNaN(pickup.lng) ? pickup.lng : 78.5385;
-  const dLat = dropoff.lat && !isNaN(dropoff.lat) ? dropoff.lat : 17.3912;
-  const dLng = dropoff.lng && !isNaN(dropoff.lng) ? dropoff.lng : 78.5285;
+  const hasDropoff = Boolean(dropoff.lat && dropoff.lng && !isNaN(dropoff.lat) && !isNaN(dropoff.lng));
+  const dLat = hasDropoff ? (dropoff.lat as number) : pLat;
+  const dLng = hasDropoff ? (dropoff.lng as number) : pLng;
 
-  const rLat = rider?.lat && !isNaN(rider.lat) ? rider.lat : (pLat + dLat) / 2;
-  const rLng = rider?.lng && !isNaN(rider.lng) ? rider.lng : (pLng + dLng) / 2;
+  const rLat = rider?.lat && !isNaN(rider.lat) ? rider.lat : pLat;
+  const rLng = rider?.lng && !isNaN(rider.lng) ? rider.lng : pLng;
   const heading = rider?.bearing || 0;
   const speed = Math.max(0, Math.round(rider?.speed || 0));
+  const latestCoordsRef = useRef({ rLat, rLng, heading, currentStage });
+  latestCoordsRef.current = { rLat, rLng, heading, currentStage };
 
   const targetLat = currentStage === 'assigned' && viewerRole !== 'customer' ? pLat : dLat;
   const targetLng = currentStage === 'assigned' && viewerRole !== 'customer' ? pLng : dLng;
@@ -211,10 +214,12 @@ export const LiveTrackingMap: React.FC<LiveTrackingMapProps> = ({
              '<span style="position:absolute;top:56px;left:50%;transform:translateX(-50%);background:#0f172a;color:#fdba74;font-size:9px;font-weight:900;padding:1.5px 7px;border-radius:99px;border:1px solid #f97316;white-space:nowrap;box-shadow:0 2px 6px rgba(0,0,0,0.45);">' + riderName + ' • LIVE</span></div>';
     };
 
-    if (viewerRole !== 'customer') {
+    if (viewerRole !== 'customer' || curStage === 'assigned' || curStage === 'arrived_pickup') {
       L.marker([pLat, pLng], { icon: storeIcon }).addTo(map);
     }
-    L.marker([dLat, dLng], { icon: custIcon }).addTo(map);
+    if (${hasDropoff ? 'true' : 'false'}) {
+      L.marker([dLat, dLng], { icon: custIcon }).addTo(map);
+    }
     var riderMarker = L.marker([rLat, rLng], {
       icon: L.divIcon({ className: '', html: bikeHtml(currentAngle), iconSize: [56, 56], iconAnchor: [28, 28] }),
       zIndexOffset: 1000
@@ -373,6 +378,12 @@ export const LiveTrackingMap: React.FC<LiveTrackingMapProps> = ({
         nestedScrollEnabled
         javaScriptEnabled
         domStorageEnabled
+        onLoadEnd={() => {
+          const cur = latestCoordsRef.current;
+          webRef.current?.injectJavaScript(
+            `window.updateRider && window.updateRider(${cur.rLat}, ${cur.rLng}, ${Math.round(cur.heading)}, ${JSON.stringify(cur.currentStage)}); true;`
+          );
+        }}
         onMessage={(ev) => {
           const msg = ev.nativeEvent.data;
           if (msg === 'map_touch_start') onInteractionChange?.(true);

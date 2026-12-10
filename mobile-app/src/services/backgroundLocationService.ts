@@ -51,6 +51,7 @@ export function approxDistanceMeters(
 }
 
 let lastBgCoords: { lat: number; lon: number; heading: number } | null = null;
+let lastBgPushAt = 0;
 
 // Register background task at module top-level so Android can wake it reliably
 TaskManager.defineTask(BACKGROUND_LOCATION_TASK, async ({ data, error }) => {
@@ -74,6 +75,13 @@ TaskManager.defineTask(BACKGROUND_LOCATION_TASK, async ({ data, error }) => {
 
     const lat = latest.coords.latitude;
     const lon = latest.coords.longitude;
+    const now = Date.now();
+    const movedMeters = lastBgCoords
+      ? approxDistanceMeters(lastBgCoords.lat, lastBgCoords.lon, lat, lon)
+      : Infinity;
+    // Lightweight server guard: skip stationary micro-jitter under 6 seconds
+    if (movedMeters < 4 && now - lastBgPushAt < 6000) return;
+    lastBgPushAt = now;
     const rawHd = latest.coords.heading;
     let heading = lastBgCoords?.heading ?? 0;
 
@@ -177,7 +185,7 @@ export async function startBackgroundLocationTracking(
       await Location.startLocationUpdatesAsync(BACKGROUND_LOCATION_TASK, {
         accuracy: Location.Accuracy.BestForNavigation,
         timeInterval: 5000,
-        distanceInterval: 10,
+        distanceInterval: 5,
         deferredUpdatesInterval: 5000,
         showsBackgroundLocationIndicator: true,
         foregroundService: {

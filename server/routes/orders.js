@@ -400,6 +400,7 @@ router.post('/', async (req, res) => {
       longitude,
       location,
       couponCode,
+      geocodeIfMissing: true,
     });
 
     if (authoritativeQuote.pincodeRequired) {
@@ -789,8 +790,8 @@ router.post('/', async (req, res) => {
       if (groupIsQuickOrder && gVendorId && vendorRecord) {
         const pickupLat = vendorRecord.lat || 17.3732;
         const pickupLng = vendorRecord.lng || 78.5385;
-        const dropoffLat = orderLat || (pickupLat + 0.015);
-        const dropoffLng = orderLng || (pickupLng - 0.008);
+        const dropoffLat = orderLat ?? null;
+        const dropoffLng = orderLng ?? null;
         const pickupAddress = [vendorRecord.street, vendorRecord.city, vendorRecord.state, vendorRecord.pincode].filter(Boolean).join(', ') || 'Merchant Store Address';
         const dropoffAddress = [location, deliveryPincode].filter(Boolean).join(', ') || 'Customer Delivery Address';
 
@@ -819,8 +820,8 @@ router.post('/', async (req, res) => {
       if (groupIsServiceOrder) {
         const serviceTitle = subOrder.items?.[0]?.name || groupItems?.[0]?.name || 'Technician Service';
         const serviceAddress = [location, deliveryPincode].filter(Boolean).join(', ') || 'Customer Service Address';
-        const serviceLat = orderLat || 17.385044;
-        const serviceLng = orderLng || 78.486671;
+        const serviceLat = orderLat ?? null;
+        const serviceLng = orderLng ?? null;
         const technicianGuaranteedFee = groupTotals.totalRiderPayout > 0 ? groupTotals.totalRiderPayout : (groupItems?.[0]?.vendorPrice || Math.round(subOrder.total * 0.8) || 400);
 
         const isInstantService = req.body?.bookingMode === 'instant' || (scheduledSlotInfo && scheduledSlotInfo.toLowerCase().includes('instant'));

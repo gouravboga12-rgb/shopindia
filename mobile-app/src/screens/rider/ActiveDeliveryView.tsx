@@ -103,6 +103,7 @@ export const ActiveDeliveryView: React.FC<ActiveDeliveryViewProps> = ({
   const {
     activeDelivery,
     currentCoords,
+    backgroundLocationGranted,
     advanceStage,
     completeDelivery,
     verifyServiceOtp,
@@ -244,9 +245,18 @@ export const ActiveDeliveryView: React.FC<ActiveDeliveryViewProps> = ({
   const customerPhone = activeDelivery.dropoffPhone || ord.customer?.phone || '';
   const cleanCustDigits = String(customerPhone).replace(/\D/g, '').slice(-10);
 
-  const openGoogleMapsNav = async (lat?: number, lng?: number, fallbackAddr?: string) => {
+  const openGoogleMapsNav = async (lat?: number | null, lng?: number | null, fallbackAddr?: string) => {
     await ensureBackgroundTrackingForNavigation();
-    const dest = lat && lng ? `${lat},${lng}` : encodeURIComponent(fallbackAddr || 'Hyderabad');
+    const validCoords =
+      typeof lat === 'number' &&
+      typeof lng === 'number' &&
+      !isNaN(lat) &&
+      !isNaN(lng) &&
+      Math.abs(lat) > 0.1 &&
+      Math.abs(lng) > 0.1;
+    const dest = validCoords
+      ? `${lat},${lng}`
+      : encodeURIComponent((fallbackAddr && fallbackAddr.trim()) || 'Hyderabad');
     Linking.openURL(
       `https://www.google.com/maps/dir/?api=1&destination=${dest}&travelmode=driving`
     );
@@ -464,10 +474,20 @@ export const ActiveDeliveryView: React.FC<ActiveDeliveryViewProps> = ({
               </View>
             </View>
             <Text style={styles.orderNum}>Order #{ordNum}</Text>
-            <View style={styles.gpsChip}>
-              <Radio size={11} color="#1D4ED8" />
-              <Text style={styles.gpsChipTxt}>Live GPS Broadcasting</Text>
-            </View>
+            <TouchableOpacity
+              onPress={() => {
+                if (!backgroundLocationGranted) ensureBackgroundTrackingForNavigation();
+              }}
+              activeOpacity={backgroundLocationGranted ? 1 : 0.7}
+              style={styles.gpsChip}
+            >
+              <Radio size={11} color={backgroundLocationGranted ? '#1D4ED8' : '#B45309'} />
+              <Text style={[styles.gpsChipTxt, !backgroundLocationGranted && { color: '#B45309' }]}>
+                {backgroundLocationGranted
+                  ? 'Live GPS Broadcasting (BG Ready)'
+                  : 'GPS Active • Tap to Allow Always for Maps'}
+              </Text>
+            </TouchableOpacity>
           </View>
 
           <View style={{ alignItems: 'flex-end', gap: 4 }}>
@@ -530,8 +550,8 @@ export const ActiveDeliveryView: React.FC<ActiveDeliveryViewProps> = ({
         dropoff={{
           name: ord.customer?.name || activeDelivery.dropoffName || 'Customer Doorstep',
           address: cleanDropAddr,
-          lat: activeDelivery.dropoffLat || 17.3912,
-          lng: activeDelivery.dropoffLng || 78.5285,
+          lat: activeDelivery.dropoffLat ?? ord.deliveryLat ?? undefined,
+          lng: activeDelivery.dropoffLng ?? ord.deliveryLng ?? undefined,
         }}
         rider={{
           lat: currentCoords?.lat ?? activeDelivery.riderLat ?? activeDelivery.pickupLat,

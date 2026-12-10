@@ -3,6 +3,7 @@ const https = require('https');
 const jwt = require('jsonwebtoken');
 const prisma = require('../lib/prisma');
 const { getDeliveryLocation } = require('../lib/socket');
+const { resolveVerifiedDropoffCoords } = require('../lib/geocode');
 
 const router = express.Router();
 
@@ -388,6 +389,13 @@ router.get('/order/:orderId', async (req, res) => {
             status: true,
             type: true,
             total: true,
+            deliveryLine1: true,
+            deliveryLine2: true,
+            deliveryCity: true,
+            deliveryState: true,
+            deliveryPincode: true,
+            deliveryLat: true,
+            deliveryLng: true,
             vendor: {
               select: {
                 id: true,
@@ -446,8 +454,9 @@ router.get('/order/:orderId', async (req, res) => {
 
     const pickupLat = delivery.pickupLat || vendorLat;
     const pickupLng = delivery.pickupLng || vendorLng;
-    const dropoffLat = delivery.dropoffLat || (pickupLat + 0.015);
-    const dropoffLng = delivery.dropoffLng || (pickupLng - 0.008);
+    const verifiedDrop = await resolveVerifiedDropoffCoords(delivery, prisma);
+    const dropoffLat = verifiedDrop.lat;
+    const dropoffLng = verifiedDrop.lng;
 
     // Sanitize dropoffAddress so strings like ", , " don't reach customer UI
     let cleanDropoffAddress = delivery.dropoffAddress || '';

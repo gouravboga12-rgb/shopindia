@@ -1,15 +1,16 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import {
-  View,
+  ActivityIndicator,
+  Alert,
+  Image,
+  Modal,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
   Text,
   TextInput,
   TouchableOpacity,
-  ScrollView,
-  RefreshControl,
-  Modal,
-  Alert,
-  Image,
-  StyleSheet,
+  View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation, useRoute } from '@react-navigation/native';
@@ -37,6 +38,7 @@ import {
   Send,
   MessageSquare,
   HelpCircle,
+  Navigation,
   X,
 } from 'lucide-react-native';
 import { api } from '../../api/client';
@@ -103,6 +105,10 @@ export const CustomerAccountScreen: React.FC = () => {
   const [city, setCity] = useState('Hyderabad');
   const [stateName, setStateName] = useState('Telangana');
   const [pincode, setPincode] = useState('500060');
+  const [addrLat, setAddrLat] = useState<number | null>(null);
+  const [addrLng, setAddrLng] = useState<number | null>(null);
+  const [detectingAddrGps, setDetectingAddrGps] = useState(false);
+  const { detectGpsLocation } = useCart();
 
   // Support Center (matching website Support.tsx)
   const [supportView, setSupportView] = useState<'tickets' | 'new' | 'faqs'>('tickets');
@@ -227,6 +233,30 @@ export const CustomerAccountScreen: React.FC = () => {
     ]);
   };
 
+  const handleAutoPinAddress = async () => {
+    setDetectingAddrGps(true);
+    try {
+      const loc = await detectGpsLocation();
+      if (loc?.lat && loc?.lng) {
+        setAddrLat(loc.lat);
+        setAddrLng(loc.lng);
+        const rev = await api
+          .get<any>(`/api/tracking/reverse-geocode?lat=${loc.lat}&lng=${loc.lng}`)
+          .catch(() => null);
+        if (rev?.line1) setLine1([rev.line1, rev.line2].filter(Boolean).join(', '));
+        if (rev?.city) setCity(rev.city);
+        else if (loc.city) setCity(loc.city);
+        if (rev?.state) setStateName(rev.state);
+        if (rev?.pincode && /^\d{6}$/.test(String(rev.pincode))) setPincode(String(rev.pincode));
+        else if (loc.pincode) setPincode(loc.pincode);
+      } else {
+        Alert.alert('GPS Unavailable', 'Enable Location Services to pin exact coordinates.');
+      }
+    } finally {
+      setDetectingAddrGps(false);
+    }
+  };
+
   const handleSaveAddress = async () => {
     if (!line1.trim() || pincode.trim().length !== 6) {
       Alert.alert('Invalid Address', 'Please enter house/street address and a 6-digit pincode.');
@@ -241,9 +271,13 @@ export const CustomerAccountScreen: React.FC = () => {
         city: city.trim(),
         state: stateName.trim(),
         pincode: pincode.trim(),
+        latitude: addrLat ?? undefined,
+        longitude: addrLng ?? undefined,
       });
       setAddrModal(false);
       setLine1('');
+      setAddrLat(null);
+      setAddrLng(null);
       loadAccount();
     } catch (err: any) {
       Alert.alert('Error', err?.message || 'Could not save address.');
@@ -1208,13 +1242,53 @@ export const CustomerAccountScreen: React.FC = () => {
         <View style={styles.modalBackdrop}>
           <View style={styles.modalCard}>
             <Text style={styles.modalTitle}>Add Delivery Address</Text>
+            <TouchableOpacity
+              disabled={detectingAddrGps}
+              onPress={handleAutoPinAddress}
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 6,
+                backgroundColor: '#EFF6FF',
+                borderWidth: 1,
+                borderColor: '#BFDBFE',
+                borderRadius: 10,
+                paddingVertical: 10,
+                marginBottom: 8,
+              }}
+            >
+              {detectingAddrGps ? (
+                <ActivityIndicator size="small" color={COLORS.shopBlue} />
+              ) : (
+                <>
+                  <Navigation size={14} color={COLORS.shopBlue} />
+                  <Text style={{ fontSize: 12.5, fontWeight: '800', color: COLORS.shopBlue }}>
+                    {addrLat ? 'GPS Pinned ✓ (Tap to Re-detect)' : 'Pin Current GPS Location'}
+                  </Text>
+                </>
+              )}
+            </TouchableOpacity>
             <TextInput value={label} onChangeText={setLabel} placeholder="Label (Home / Work)" style={styles.input} />
-            <TextInput value={line1} onChangeText={setLine1} placeholder="House / Street / Area" style={styles.input} />
+            <TextInput
+              value={line1}
+              onChangeText={(t) => {
+                setLine1(t);
+                setAddrLat(null);
+                setAddrLng(null);
+              }}
+              placeholder="House / Street / Area"
+              style={styles.input}
+            />
             <TextInput value={city} onChangeText={setCity} placeholder="City" style={styles.input} />
             <TextInput value={stateName} onChangeText={setStateName} placeholder="State" style={styles.input} />
             <TextInput
               value={pincode}
-              onChangeText={setPincode}
+              onChangeText={(t) => {
+                setPincode(t);
+                setAddrLat(null);
+                setAddrLng(null);
+              }}
               placeholder="6-digit Pincode"
               keyboardType="number-pad"
               maxLength={6}

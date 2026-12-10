@@ -6,6 +6,7 @@ const { emitDeliveryStageChange, cleanDeliveryTracking, getIo, notifyOrderStatus
 const { pushRideBroadcastToNearbyRiders } = require('../../lib/expoPush');
 const { recordRiderCredit } = require('../../lib/ledger');
 const { createOrder: createRazorpayOrder, verifyPaymentSignature } = require('../../lib/razorpay');
+const { resolveVerifiedDropoffCoords } = require('../../lib/geocode');
 
 // Comprehensive dictionary of skill IDs to matching keywords, product synonyms, and stems
 const SKILL_KEYWORDS = {
@@ -449,8 +450,9 @@ router.get(['/active-job', '/orders/active-job'], async (req, res) => {
       }
       if (!activeJob.pickupLat) activeJob.pickupLat = activeJob.order?.vendor?.lat || 17.3732;
       if (!activeJob.pickupLng) activeJob.pickupLng = activeJob.order?.vendor?.lng || 78.5385;
-      if (!activeJob.dropoffLat) activeJob.dropoffLat = activeJob.pickupLat + 0.015;
-      if (!activeJob.dropoffLng) activeJob.dropoffLng = activeJob.pickupLng - 0.008;
+      const verifiedDrop = await resolveVerifiedDropoffCoords(activeJob, prisma);
+      activeJob.dropoffLat = verifiedDrop.lat;
+      activeJob.dropoffLng = verifiedDrop.lng;
 
       if (activeJob.order?.type === 'hvac_service') {
         const svcJob = await prisma.serviceJob.findFirst({

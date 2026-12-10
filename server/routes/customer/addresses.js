@@ -1,6 +1,7 @@
 const express = require('express');
 const prisma = require('../../lib/prisma');
 const customerAuth = require('../../middleware/customerAuth');
+const { geocodeIndianAddress } = require('../../lib/geocode');
 
 const router = express.Router();
 
@@ -38,6 +39,26 @@ router.post('/', async (req, res) => {
     if (isDefault) {
       await prisma.address.updateMany({ where: { userId: req.user.userId }, data: { isDefault: false } });
     }
+    const rawLat = b.latitude != null && b.latitude !== '' ? parseFloat(b.latitude) : NaN;
+    const rawLng = b.longitude != null && b.longitude !== '' ? parseFloat(b.longitude) : NaN;
+    let finalLat = Number.isFinite(rawLat) && Math.abs(rawLat) > 0.1 ? rawLat : null;
+    let finalLng = Number.isFinite(rawLng) && Math.abs(rawLng) > 0.1 ? rawLng : null;
+
+    if (finalLat == null || finalLng == null) {
+      const geo = await geocodeIndianAddress({
+        line1: b.line1,
+        line2: b.line2,
+        landmark: b.landmark,
+        city: b.city,
+        state: b.state,
+        pincode: b.pincode,
+      }).catch(() => null);
+      if (geo) {
+        finalLat = geo.lat;
+        finalLng = geo.lng;
+      }
+    }
+
     const address = await prisma.address.create({
       data: {
         userId: req.user.userId,
@@ -52,8 +73,8 @@ router.post('/', async (req, res) => {
         country: b.country || 'India',
         pincode: b.pincode,
         landmark: b.landmark,
-        latitude: b.latitude ? parseFloat(b.latitude) : null,
-        longitude: b.longitude ? parseFloat(b.longitude) : null,
+        latitude: finalLat,
+        longitude: finalLng,
         isDefault,
       },
       select: READ_FIELDS,
@@ -72,6 +93,26 @@ router.put('/:id', async (req, res) => {
     if (isDefault) {
       await prisma.address.updateMany({ where: { userId: req.user.userId }, data: { isDefault: false } });
     }
+    const rawLat = b.latitude != null && b.latitude !== '' ? parseFloat(b.latitude) : NaN;
+    const rawLng = b.longitude != null && b.longitude !== '' ? parseFloat(b.longitude) : NaN;
+    let updLat = b.latitude !== undefined ? (Number.isFinite(rawLat) && Math.abs(rawLat) > 0.1 ? rawLat : null) : undefined;
+    let updLng = b.longitude !== undefined ? (Number.isFinite(rawLng) && Math.abs(rawLng) > 0.1 ? rawLng : null) : undefined;
+
+    if ((updLat == null || updLng == null) && (b.line1 || b.pincode)) {
+      const geo = await geocodeIndianAddress({
+        line1: b.line1,
+        line2: b.line2,
+        landmark: b.landmark,
+        city: b.city,
+        state: b.state,
+        pincode: b.pincode,
+      }).catch(() => null);
+      if (geo) {
+        updLat = geo.lat;
+        updLng = geo.lng;
+      }
+    }
+
     const address = await prisma.address.updateMany({
       where: { id: req.params.id, userId: req.user.userId },
       data: {
@@ -86,8 +127,8 @@ router.put('/:id', async (req, res) => {
         country: b.country,
         pincode: b.pincode,
         landmark: b.landmark,
-        latitude: b.latitude !== undefined ? (b.latitude ? parseFloat(b.latitude) : null) : undefined,
-        longitude: b.longitude !== undefined ? (b.longitude ? parseFloat(b.longitude) : null) : undefined,
+        latitude: updLat,
+        longitude: updLng,
         isDefault,
       },
     });
