@@ -108,7 +108,7 @@ interface RiderContextType {
   uploadRiderDoc: (file: File, docType: string) => Promise<{ success: boolean; url?: string; error?: string }>;
   activeDelivery: ActiveDeliveryData | null;
   incomingBroadcast: BroadcastDelivery | null;
-  acceptOrder: (deliveryId: string) => Promise<{ success: boolean; isScheduled?: boolean; isInstant?: boolean; error?: string; delivery?: any }>;
+  acceptOrder: (deliveryId: string) => Promise<{ success: boolean; isScheduled?: boolean; isInstant?: boolean; isClaimedByOther?: boolean; error?: string; delivery?: any }>;
   declineOrder: (deliveryId: string) => void;
   advanceStage: (nextStage: 'arrived_pickup' | 'picked_up' | 'arrived_customer') => Promise<void>;
   startServiceJob: (deliveryId: string) => Promise<{ success: boolean; error?: string }>;
@@ -163,7 +163,15 @@ export const RiderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [isOnline, setIsOnline] = useState<boolean>(false);
   const [activeDelivery, setActiveDelivery] = useState<ActiveDeliveryData | null>(null);
   const [incomingBroadcast, setIncomingBroadcast] = useState<BroadcastDelivery | null>(null);
-  const dismissedOrderIds = useRef<Set<string>>(new Set());
+  const MODAL_SNOOZE_MS = 25000;
+  const snoozedUntilRef = useRef<Record<string, number>>({});
+  const snoozeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (snoozeTimerRef.current) clearTimeout(snoozeTimerRef.current);
+    };
+  }, []);
 
   const authHeaders = useCallback(() => ({
     'Content-Type': 'application/json',
@@ -338,9 +346,21 @@ export const RiderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       if (res.ok) {
         const data = await res.json();
         const list: BroadcastDelivery[] = data.deliveries || [];
-        const candidate = list.find((d) => !dismissedOrderIds.current.has(d.id));
+        const now = Date.now();
+        const liveIds = new Set(list.map((d) => d.id));
+        for (const id of Object.keys(snoozedUntilRef.current)) {
+          if (!liveIds.has(id) || snoozedUntilRef.current[id] <= now) {
+            delete snoozedUntilRef.current[id];
+          }
+        }
+
+        const candidate = list.find((d) => (snoozedUntilRef.current[d.id] || 0) <= now);
 
         if (candidate) {
+          if (snoozeTimerRef.current) {
+            clearTimeout(snoozeTimerRef.current);
+            snoozeTimerRef.current = null;
+          }
           setIncomingBroadcast((prev) => {
             if (prev?.id !== candidate.id) {
               playDispatchChime();
@@ -350,6 +370,16 @@ export const RiderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           });
         } else {
           setIncomingBroadcast(null);
+          if (list.length > 0) {
+            const earliestDelay = Math.min(
+              ...list.map((d) => Math.max(150, (snoozedUntilRef.current[d.id] || 0) - now + 150))
+            );
+            if (snoozeTimerRef.current) clearTimeout(snoozeTimerRef.current);
+            snoozeTimerRef.current = setTimeout(() => {
+              snoozeTimerRef.current = null;
+              pollBroadcasts();
+            }, earliestDelay);
+          }
         }
       }
     } catch (err) {
@@ -362,7 +392,10 @@ export const RiderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   }, [pollBroadcasts]);
 
   // Real-time WebSocket triggers (0ms latency, zero background polling)
-  useSocketEvent('radar:new_dispatch', () => {
+  useSocketEvent('radar:new_dispatch', (data?: { deliveryId?: string }) => {
+    if (data?.deliveryId) {
+      delete snoozedUntilRef.current[data.deliveryId];
+    }
     pollBroadcasts();
   });
 
@@ -386,10 +419,10 @@ export const RiderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   // Real-time: another rider claimed this delivery
   useSocketEvent('radar:order_claimed', (data: { deliveryId: string; claimedByRiderProfileId: string }) => {
     if (data.deliveryId) {
-      dismissedOrderIds.current.add(data.deliveryId);
+      delete snoozedUntilRef.current[data.deliveryId];
     }
     // If this rider is currently viewing this broadcast in IncomingRadarModal,
-    // IncomingRadarModal handles displaying the "Missed Order" overlay for 3s before calling declineOrder().
+    // IncomingRadarModal handles displaying the "Missed Order" overlay for 3s before closing.
     // If not viewing it, poll for any other broadcasts immediately.
     if (!incomingBroadcast || incomingBroadcast.id !== data.deliveryId) {
       pollBroadcasts();
@@ -398,7 +431,7 @@ export const RiderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   // Atomic claim
   const acceptOrder = async (deliveryId: string) => {
-    if (!token) return { success: false, error: 'Unauthorized' };
+    if (!token) return { success: false, isClaimedByOther: false, error: 'Unauthorized' };
     try {
       const res = await fetch(`/api/rider/orders/${deliveryId}/accept`, {
         method: 'POST',
@@ -406,6 +439,7 @@ export const RiderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       });
       const data = await res.json();
       if (res.ok && data.success) {
+        delete snoozedUntilRef.current[deliveryId];
         const isService = data.delivery?.order?.type === 'hvac_service';
         const notes = (data.delivery?.order?.notes || data.delivery?.pickupAddress || '').toLowerCase();
         const isInstant = notes.includes('instant');
@@ -422,18 +456,25 @@ export const RiderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         setIncomingBroadcast(null);
         return { success: true, isScheduled: isScheduledService, isInstant, delivery: data.delivery };
       } else {
-        dismissedOrderIds.current.add(deliveryId);
-        // Do NOT call setIncomingBroadcast(null) here so IncomingRadarModal stays mounted and displays the missed overlay!
-        return { success: false, error: data.message || 'Already claimed by another partner.' };
+        const isClaimedByOther =
+          res.status === 409 || data.code === 'ALREADY_ASSIGNED' || res.status === 404;
+        if (isClaimedByOther) {
+          delete snoozedUntilRef.current[deliveryId];
+        }
+        return {
+          success: false,
+          isClaimedByOther,
+          error: data.message || data.error || 'Already claimed by another partner.',
+        };
       }
     } catch (err) {
-      return { success: false, error: 'Network error claiming order.' };
+      return { success: false, isClaimedByOther: false, error: 'Network error claiming order.' };
     }
   };
 
-  // Decline order
+  // Snooze dispatch alert temporarily (keeps unclaimed order available until claimed)
   const declineOrder = (deliveryId: string) => {
-    dismissedOrderIds.current.add(deliveryId);
+    snoozedUntilRef.current[deliveryId] = Date.now() + MODAL_SNOOZE_MS;
     setIncomingBroadcast((prev) => (prev?.id === deliveryId ? null : prev));
     pollBroadcasts();
   };

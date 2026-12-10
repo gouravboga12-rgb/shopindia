@@ -26,6 +26,7 @@ interface RiderContextValue {
   scheduledDelivery: any | null;
   totalScheduledCount: number;
   broadcasts: any[];
+  alertBroadcasts: any[];
   incomingBroadcast: any | null;
   missedOrderReason: string | null;
   loading: boolean;
@@ -37,6 +38,7 @@ interface RiderContextValue {
     success: boolean;
     isScheduled?: boolean;
     isInstant?: boolean;
+    isClaimedByOther?: boolean;
     error?: string;
     delivery?: any;
   }>;
@@ -54,7 +56,9 @@ interface RiderContextValue {
   ensureBackgroundTrackingForNavigation: () => Promise<void>;
 }
 
-const DECLINED_STORAGE_KEY = 'shopindia_rider_declined_ids_v1';
+const LEGACY_DECLINED_STORAGE_KEY = 'shopindia_rider_declined_ids_v1';
+const MODAL_SNOOZE_MS = 25000;
+const SELF_CANCEL_SNOOZE_MS = 90000;
 
 const RiderContext = createContext<RiderContextValue | null>(null);
 
@@ -68,23 +72,18 @@ export const RiderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [scheduledDelivery, setScheduledDelivery] = useState<any | null>(null);
   const [totalScheduledCount, setTotalScheduledCount] = useState(0);
   const [broadcasts, setBroadcasts] = useState<any[]>([]);
+  const broadcastsRef = useRef<any[]>([]);
+  broadcastsRef.current = broadcasts;
   const [incomingBroadcast, setIncomingBroadcast] = useState<any | null>(null);
   const [missedOrderReason, setMissedOrderReason] = useState<string | null>(null);
-  const [declinedIds, setDeclinedIds] = useState<string[]>([]);
-  const declinedIdsRef = useRef<string[]>([]);
-  declinedIdsRef.current = declinedIds;
+  // Temporary per-delivery popup snooze timestamps (unclaimed orders always remain visible on Radar)
+  const snoozedUntilRef = useRef<Record<string, number>>({});
+  const selfCancelUntilRef = useRef<Record<string, number>>({});
+  const [snoozeTick, setSnoozeTick] = useState(0);
 
   useEffect(() => {
-    AsyncStorage.getItem(DECLINED_STORAGE_KEY)
-      .then((raw) => {
-        if (!raw) return;
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed)) {
-          declinedIdsRef.current = parsed;
-          setDeclinedIds(parsed);
-        }
-      })
-      .catch(() => {});
+    // Clear legacy permanent block list so previously dismissed unclaimed orders return immediately
+    AsyncStorage.removeItem(LEGACY_DECLINED_STORAGE_KEY).catch(() => {});
   }, []);
   const incomingIdRef = useRef<string | null>(null);
   incomingIdRef.current = incomingBroadcast?.id || null;
@@ -285,18 +284,24 @@ export const RiderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         setTotalScheduledCount(Number(schedRes.totalCount ?? (schedRes.services || []).length));
       }
 
-      const activeDeclined = declinedIdsRef.current;
-      const list = (Array.isArray(feedRes?.deliveries) ? feedRes.deliveries : []).filter(
-        (d: any) => !activeDeclined.includes(d.id)
-      );
+      const list = Array.isArray(feedRes?.deliveries) ? feedRes.deliveries : [];
+      const now = Date.now();
+      const liveIds = new Set(list.map((d: any) => d?.id).filter(Boolean));
+      // Prune stale or expired snooze entries
+      for (const id of Object.keys(snoozedUntilRef.current)) {
+        if (!liveIds.has(id) || snoozedUntilRef.current[id] <= now) {
+          delete snoozedUntilRef.current[id];
+        }
+      }
       setBroadcasts(list);
 
-      // Show incoming radar modal if online, no active job blocking, and unclaimed un-declined dispatch exists
-      const candidate = list[0] || null;
+      // Show incoming radar modal if online, no active job blocking, and any un-snoozed broadcast exists
+      const unSnoozed = list.filter((d: any) => (snoozedUntilRef.current[d.id] || 0) <= now);
+      const candidate = unSnoozed[0] || null;
       if (candidate && !nextActive && (profRes?.profile?.isOnline ?? isOnline)) {
         setIncomingBroadcast((prev: any) => {
-          if (prev && !activeDeclined.includes(prev.id) && list.some((x: any) => x.id === prev.id)) {
-            return list.find((x: any) => x.id === prev.id) || candidate;
+          if (prev && unSnoozed.some((x: any) => x.id === prev.id)) {
+            return unSnoozed.find((x: any) => x.id === prev.id) || candidate;
           }
           if (prev?.id !== candidate.id) {
             Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {});
@@ -310,7 +315,37 @@ export const RiderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     } finally {
       setLoading(false);
     }
-  }, [activePortal, declinedIds, isOnline]);
+  }, [activePortal, isOnline]);
+
+  // Automatically re-surface unclaimed snoozed broadcasts once their 25s snooze expires
+  useEffect(() => {
+    if (activePortal !== 'rider' || !isOnline || activeDelivery || incomingBroadcast || missedOrderReason) {
+      return;
+    }
+    if (broadcasts.length === 0) return;
+
+    const now = Date.now();
+    let earliestRemaining = Infinity;
+    for (const d of broadcasts) {
+      const until = snoozedUntilRef.current[d.id] || 0;
+      const rem = until - now;
+      if (rem <= 0) {
+        earliestRemaining = 100;
+        break;
+      }
+      if (rem < earliestRemaining) {
+        earliestRemaining = rem;
+      }
+    }
+    if (!Number.isFinite(earliestRemaining)) return;
+
+    const timer = setTimeout(() => {
+      setSnoozeTick((t) => t + 1);
+      refreshData();
+    }, Math.max(150, earliestRemaining + 150));
+
+    return () => clearTimeout(timer);
+  }, [activePortal, isOnline, activeDelivery, incomingBroadcast, missedOrderReason, broadcasts, snoozeTick, refreshData]);
 
   useEffect(() => {
     if (activePortal !== 'rider') return;
@@ -370,7 +405,11 @@ export const RiderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         });
       });
 
-      socket.on('radar:new_dispatch', () => {
+      socket.on('radar:new_dispatch', (payload: any) => {
+        const dispatchId = payload?.deliveryId;
+        if (dispatchId && (selfCancelUntilRef.current[dispatchId] || 0) <= Date.now()) {
+          delete snoozedUntilRef.current[dispatchId];
+        }
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {});
         refreshData();
       });
@@ -394,6 +433,7 @@ export const RiderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
       socket.on('radar:order_claimed', (data: { deliveryId: string; claimedByRiderProfileId: string }) => {
         if (data?.deliveryId) {
+          delete snoozedUntilRef.current[data.deliveryId];
           setBroadcasts((prev) => prev.filter((b) => b.id !== data.deliveryId));
           if (
             incomingIdRef.current === data.deliveryId &&
@@ -645,6 +685,7 @@ export const RiderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     async (deliveryId: string) => {
       try {
         const res = await api.post<any>(`/api/rider/orders/${deliveryId}/accept`, {});
+        delete snoozedUntilRef.current[deliveryId];
         const isService = res?.delivery?.order?.type === 'hvac_service';
         const notes = String(
           res?.delivery?.order?.notes || res?.delivery?.pickupAddress || ''
@@ -652,6 +693,7 @@ export const RiderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         const isInstant = Boolean(res?.isInstant ?? notes.includes('instant'));
         const isScheduled = Boolean(res?.isScheduledFuture ?? (isService && !isInstant));
 
+        setBroadcasts((prev) => prev.filter((b) => b.id !== deliveryId));
         if (!isScheduled) {
           if (res?.delivery) setActiveDelivery(res.delivery);
           setIncomingBroadcast(null);
@@ -665,22 +707,38 @@ export const RiderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         };
       } catch (err: any) {
         const msg = err?.message || 'Another nearby partner accepted this opportunity first.';
-        setDeclinedIds((prev) => (prev.includes(deliveryId) ? prev : [...prev, deliveryId]));
-        setMissedOrderReason(msg);
-        return { success: false, error: msg };
+        const isClaimedByOther =
+          err?.status === 409 || err?.code === 'ALREADY_ASSIGNED' || err?.status === 404;
+
+        if (isClaimedByOther) {
+          delete snoozedUntilRef.current[deliveryId];
+          const matchedCard = broadcastsRef.current.find((b) => b.id === deliveryId);
+          setBroadcasts((prev) => prev.filter((b) => b.id !== deliveryId));
+          if (matchedCard) {
+            setIncomingBroadcast((cur: any) => cur || matchedCard);
+          }
+          setMissedOrderReason(msg);
+          return { success: false, isClaimedByOther: true, error: msg };
+        }
+
+        // Validation error (e.g. active delivery/slot conflict) or network failure: keep unclaimed order visible
+        return { success: false, isClaimedByOther: false, error: msg };
       }
     },
     [refreshData]
   );
 
-  const persistDeclinedId = useCallback((deliveryId: string) => {
-    const nextDeclined = declinedIdsRef.current.includes(deliveryId)
-      ? declinedIdsRef.current
-      : [...declinedIdsRef.current, deliveryId].slice(-120);
-    declinedIdsRef.current = nextDeclined;
-    setDeclinedIds(nextDeclined);
-    AsyncStorage.setItem(DECLINED_STORAGE_KEY, JSON.stringify(nextDeclined)).catch(() => {});
-    return nextDeclined;
+  const advanceToNextUnsnoozedModal = useCallback((excludeId: string) => {
+    const now = Date.now();
+    const nextCandidate = broadcastsRef.current.find(
+      (b) => b.id !== excludeId && (snoozedUntilRef.current[b.id] || 0) <= now
+    );
+    setIncomingBroadcast((cur: any) => {
+      if (!cur || cur.id === excludeId) {
+        return nextCandidate || null;
+      }
+      return cur;
+    });
   }, []);
 
   const dismissBroadcastLocally = useCallback(
@@ -689,40 +747,40 @@ export const RiderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         await stopBackgroundLocationTracking().catch(() => {});
         setActiveDelivery((cur: any) => (cur?.id === deliveryId ? null : cur));
       }
-      persistDeclinedId(deliveryId);
+      const now = Date.now();
+      snoozedUntilRef.current[deliveryId] = now + SELF_CANCEL_SNOOZE_MS;
+      selfCancelUntilRef.current[deliveryId] = now + SELF_CANCEL_SNOOZE_MS;
       setMissedOrderReason(null);
-      setBroadcasts((prev) => {
-        const remaining = prev.filter((b) => b.id !== deliveryId);
-        setIncomingBroadcast((cur: any) => {
-          if (!cur || cur.id === deliveryId) {
-            return remaining[0] || null;
-          }
-          return cur;
-        });
-        return remaining;
-      });
+      advanceToNextUnsnoozedModal(deliveryId);
+      setSnoozeTick((t) => t + 1);
     },
-    [persistDeclinedId]
+    [advanceToNextUnsnoozedModal]
   );
 
   const declineOrder = useCallback(
     async (deliveryId: string) => {
-      await dismissBroadcastLocally(deliveryId, false);
+      // Snooze full-screen modal & voice alert briefly while keeping unclaimed order on Radar until claimed
+      snoozedUntilRef.current[deliveryId] = Date.now() + MODAL_SNOOZE_MS;
+      setMissedOrderReason(null);
+      advanceToNextUnsnoozedModal(deliveryId);
+      setSnoozeTick((t) => t + 1);
       await api.post(`/api/rider/orders/${deliveryId}/decline`, {}).catch(() => {});
     },
-    [dismissBroadcastLocally]
+    [advanceToNextUnsnoozedModal]
   );
 
   const clearMissedOrder = useCallback(
     async (deliveryId?: string) => {
       setMissedOrderReason(null);
       if (deliveryId) {
-        await declineOrder(deliveryId);
+        delete snoozedUntilRef.current[deliveryId];
+        setBroadcasts((prev) => prev.filter((b) => b.id !== deliveryId));
+        advanceToNextUnsnoozedModal(deliveryId);
       } else {
         setIncomingBroadcast(null);
       }
     },
-    [declineOrder]
+    [advanceToNextUnsnoozedModal]
   );
 
   const advanceStage = useCallback(
@@ -784,6 +842,11 @@ export const RiderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     [refreshData]
   );
 
+  const alertBroadcasts = React.useMemo(() => {
+    const now = Date.now();
+    return broadcasts.filter((b) => (snoozedUntilRef.current[b.id] || 0) <= now);
+  }, [broadcasts, snoozeTick, incomingBroadcast]);
+
   return (
     <RiderContext.Provider
       value={{
@@ -796,6 +859,7 @@ export const RiderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         scheduledDelivery,
         totalScheduledCount,
         broadcasts,
+        alertBroadcasts,
         incomingBroadcast,
         missedOrderReason,
         loading,

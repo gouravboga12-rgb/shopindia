@@ -90,7 +90,7 @@ export const IncomingRadarModal: React.FC = () => {
   const { activePortal, user } = useAuth();
   const {
     incomingBroadcast,
-    broadcasts,
+    alertBroadcasts,
     activeDelivery,
     isOnline,
     missedOrderReason,
@@ -115,14 +115,14 @@ export const IncomingRadarModal: React.FC = () => {
 
   const isStrictRider = activePortal === 'rider' && user?.role === 'rider';
 
-  // Keep latest unclaimed, un-declined broadcasts ordered for sequential voice queue
+  // Keep latest unclaimed, un-snoozed broadcasts ordered for sequential voice queue
   const queuedBroadcasts = useMemo(() => {
-    const list = Array.isArray(broadcasts) ? broadcasts : [];
+    const list = Array.isArray(alertBroadcasts) ? alertBroadcasts : [];
     if (incomingBroadcast && !list.some((b) => b.id === incomingBroadcast.id)) {
       return [incomingBroadcast, ...list];
     }
     return list;
-  }, [broadcasts, incomingBroadcast]);
+  }, [alertBroadcasts, incomingBroadcast]);
   speechQueueRef.current = queuedBroadcasts;
 
   const broadcastId = incomingBroadcast?.id;
@@ -338,7 +338,7 @@ export const IncomingRadarModal: React.FC = () => {
       setScheduledNotice('Appointment reserved in your Scheduled Services roster! Redirecting...');
       setTimeout(() => {
         setScheduledNotice(null);
-        declineOrder(incomingBroadcast.id);
+        clearMissedOrder(incomingBroadcast.id);
         navigation.navigate('Deliveries', { initialSubTab: 'scheduled_services' });
       }, 1400);
     }

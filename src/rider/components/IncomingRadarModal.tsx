@@ -156,7 +156,11 @@ export const IncomingRadarModal: React.FC<IncomingRadarModalProps> = ({ onNaviga
     const result = await acceptOrder(incomingBroadcast.id);
     setIsClaiming(false);
     if (!result.success) {
-      triggerMissedOrder(result.error || 'Another nearby partner accepted this opportunity first.');
+      if (result.isClaimedByOther === false) {
+        setClaimError(result.error || 'Unable to accept order. Please try again.');
+      } else {
+        triggerMissedOrder(result.error || 'Another nearby partner accepted this opportunity first.');
+      }
     } else if (result.isScheduled) {
       setScheduledSuccessNotice('Appointment reserved in your Scheduled Services roster! Redirecting...');
       setTimeout(() => {

@@ -71,7 +71,24 @@ export const RiderRadarScreen: React.FC = () => {
   const [locFeedback, setLocFeedback] = useState<{ ok: boolean; text: string } | null>(null);
   const [mapTouching, setMapTouching] = useState(false);
   const [startingSvc, setStartingSvc] = useState(false);
+  const [acceptingId, setAcceptingId] = useState<string | null>(null);
+  const [snoozedCardId, setSnoozedCardId] = useState<string | null>(null);
   const [dismissedAlerts, setDismissedAlerts] = useState<string[]>([]);
+
+  const handleAcceptCard = async (deliveryId: string) => {
+    if (acceptingId) return;
+    setAcceptingId(deliveryId);
+    try {
+      const res = await acceptOrder(deliveryId);
+      if (!res.success && !res.isClaimedByOther) {
+        Alert.alert('Unable to Accept Job', res.error || 'Please try again.');
+      } else if (res.success && res.isScheduled) {
+        Alert.alert('Appointment Reserved', 'Added to your Scheduled Services roster.');
+      }
+    } finally {
+      setAcceptingId(null);
+    }
+  };
   const [completedReceipt, setCompletedReceipt] = useState<{
     feeEarned: number;
     orderNumber: string;
@@ -568,11 +585,29 @@ export const RiderRadarScreen: React.FC = () => {
                       </Text>
                     </View>
                     <View style={styles.btnRow}>
-                      <TouchableOpacity onPress={() => declineOrder(d.id)} style={styles.declineBtn}>
-                        <Text style={styles.declineText}>Decline</Text>
+                      <TouchableOpacity
+                        disabled={acceptingId === d.id}
+                        onPress={() => {
+                          declineOrder(d.id);
+                          setSnoozedCardId(d.id);
+                          setTimeout(() => {
+                            setSnoozedCardId((cur) => (cur === d.id ? null : cur));
+                          }, 3000);
+                        }}
+                        style={styles.declineBtn}
+                      >
+                        <Text style={styles.declineText}>
+                          {snoozedCardId === d.id ? 'Muted 25s' : 'Snooze 25s'}
+                        </Text>
                       </TouchableOpacity>
-                      <TouchableOpacity onPress={() => acceptOrder(d.id)} style={styles.acceptBtn}>
-                        <Text style={styles.acceptText}>Accept Job</Text>
+                      <TouchableOpacity
+                        disabled={Boolean(acceptingId)}
+                        onPress={() => handleAcceptCard(d.id)}
+                        style={[styles.acceptBtn, acceptingId === d.id && { opacity: 0.7 }]}
+                      >
+                        <Text style={styles.acceptText}>
+                          {acceptingId === d.id ? 'Accepting...' : 'Accept Job'}
+                        </Text>
                       </TouchableOpacity>
                     </View>
                   </View>

@@ -43,7 +43,10 @@ async function request<T>(method: string, path: string, body?: any): Promise<T> 
 
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    throw new Error(data?.error || data?.message || `Request failed (${res.status})`);
+    const err: any = new Error(data?.error || data?.message || `Request failed (${res.status})`);
+    err.status = res.status;
+    err.code = data?.code;
+    throw err;
   }
   return data as T;
 }
