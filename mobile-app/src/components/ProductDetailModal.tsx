@@ -34,6 +34,13 @@ import { API_BASE, api } from '../api/client';
 import { useCart } from '../context/CartContext';
 import { COLORS } from '../constants/theme';
 import { SafeImage, normalizeImageUri } from './SafeImage';
+import {
+  OperatingHoursModal,
+  OperatingShuttersBanner,
+  getActiveBreakState,
+  getServiceSlotConflict,
+  useOperatingStatus,
+} from './OperatingHoursBannerModal';
 import type { Product } from '../types';
 
 export function resolveImageUrl(raw?: string): string {
@@ -73,6 +80,8 @@ export const ProductDetailModal: React.FC<Props> = ({
   onBuyNow,
 }) => {
   const { selectedLocation } = useCart();
+  const { operatingStatus, refreshOperatingStatus } = useOperatingStatus();
+  const [operatingModalOpen, setOperatingModalOpen] = useState(false);
   const [bookingMode, setBookingMode] = useState<'instant' | 'scheduled'>('instant');
   const [selectedDay, setSelectedDay] = useState<string>('Today');
   const [selectedSlot, setSelectedSlot] = useState<string>(DEFAULT_SERVICE_SLOTS[0]);
@@ -183,7 +192,10 @@ export const ProductDetailModal: React.FC<Props> = ({
     if (visible && product.vertical === 'shop' && /^\d{6}$/.test(defaultPin)) {
       checkPinAvailability(defaultPin);
     }
-  }, [product?.id, visible]);
+    if (visible && (product.vertical === 'quick' || product.vertical === 'services')) {
+      refreshOperatingStatus();
+    }
+  }, [product?.id, visible, refreshOperatingStatus]);
 
   if (!product) return null;
 
@@ -198,6 +210,18 @@ export const ProductDetailModal: React.FC<Props> = ({
       : DEFAULT_SERVICE_SLOTS;
 
   const isService = product.vertical === 'services';
+  const isQuick = product.vertical === 'quick';
+  const { isShuttersDown } = isQuick
+    ? getActiveBreakState(operatingStatus, 'quick')
+    : isService
+    ? getActiveBreakState(operatingStatus, 'services')
+    : { isShuttersDown: false };
+
+  const scheduledConflict =
+    isService && bookingMode === 'scheduled'
+      ? getServiceSlotConflict(operatingStatus, selectedDay, selectedSlot)
+      : { hasConflict: false, reason: '', windowLabel: '' };
+
   const showRxSection = Boolean(product.requiresPrescription || product.prescriptionOptional);
   const outOfStock = Boolean(product.isOutOfStock || (typeof product.stock === 'number' && product.stock <= 0));
 
@@ -249,6 +273,21 @@ export const ProductDetailModal: React.FC<Props> = ({
   };
 
   const buildPreparedProduct = (): Product | null => {
+    if (isQuick && isShuttersDown) {
+      setOperatingModalOpen(true);
+      return null;
+    }
+    if (isService && bookingMode === 'instant' && isShuttersDown) {
+      setOperatingModalOpen(true);
+      return null;
+    }
+    if (scheduledConflict.hasConflict) {
+      Alert.alert(
+        scheduledConflict.reason,
+        `Slot unavailable during ${scheduledConflict.windowLabel} IST. Please select another time slot.`
+      );
+      return null;
+    }
     if (product.requiresPrescription && !rxUrl) {
       Alert.alert(
         'Prescription Required',
@@ -291,7 +330,7 @@ export const ProductDetailModal: React.FC<Props> = ({
           <View style={styles.topHandleRow}>
             <Text style={styles.verticalTag}>
               {product.vertical === 'quick'
-                ? '⚡ QUICK 10-MIN'
+                ? '⚡ QUICK EXPRESS'
                 : isService
                 ? '🛠 DOORSTEP SERVICE'
                 : '🛍 SHOPINDIA'}
@@ -523,7 +562,24 @@ export const ProductDetailModal: React.FC<Props> = ({
                         </TouchableOpacity>
                       ))}
                     </View>
+                    {scheduledConflict.hasConflict && (
+                      <View style={styles.slotConflictBox}>
+                        <Text style={styles.slotConflictTxt}>
+                          ⏸ {scheduledConflict.reason} ({scheduledConflict.windowLabel} IST) — please pick another slot.
+                        </Text>
+                      </View>
+                    )}
                   </>
+                )}
+
+                {bookingMode === 'instant' && isShuttersDown && (
+                  <View style={{ marginTop: 8 }}>
+                    <OperatingShuttersBanner
+                      status={operatingStatus}
+                      vertical="services"
+                      onPress={() => setOperatingModalOpen(true)}
+                    />
+                  </View>
                 )}
 
                 <TextInput
@@ -593,6 +649,16 @@ export const ProductDetailModal: React.FC<Props> = ({
             ) : null}
           </ScrollView>
 
+          {isQuick && isShuttersDown && (
+            <View style={{ paddingHorizontal: 14, paddingBottom: 8 }}>
+              <OperatingShuttersBanner
+                status={operatingStatus}
+                vertical="quick"
+                onPress={() => setOperatingModalOpen(true)}
+              />
+            </View>
+          )}
+
           <View style={styles.footer}>
             {outOfStock ? (
               <View style={styles.oosBanner}>
@@ -646,6 +712,13 @@ export const ProductDetailModal: React.FC<Props> = ({
           </View>
         </View>
       </View>
+
+      <OperatingHoursModal
+        visible={operatingModalOpen}
+        onClose={() => setOperatingModalOpen(false)}
+        status={operatingStatus}
+        vertical={isService ? 'services' : 'quick'}
+      />
     </Modal>
   );
 };
@@ -770,6 +843,16 @@ const styles = StyleSheet.create({
   slotChipActive: { backgroundColor: COLORS.navy, borderColor: COLORS.navy },
   slotChipText: { fontSize: 11.5, fontWeight: '700', color: COLORS.graphite },
   slotChipTextActive: { color: COLORS.white },
+  slotConflictBox: {
+    marginTop: 8,
+    backgroundColor: '#FEF3C7',
+    borderWidth: 1,
+    borderColor: '#FDE68A',
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+  },
+  slotConflictTxt: { fontSize: 11.5, fontWeight: '700', color: '#92400E' },
   input: {
     borderWidth: 1,
     borderColor: COLORS.border,

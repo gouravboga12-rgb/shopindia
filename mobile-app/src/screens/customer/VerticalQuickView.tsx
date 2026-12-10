@@ -9,11 +9,17 @@ import {
   StyleSheet,
 } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
-import { Clock, Zap, Plus, Minus, FileText, Heart, AlertTriangle, Store } from 'lucide-react-native';
-import { API_BASE, api } from '../../api/client';
+import { Clock, Zap, Plus, Minus, FileText, Heart, Store } from 'lucide-react-native';
+import { API_BASE } from '../../api/client';
 import { COLORS } from '../../constants/theme';
 import { SafeImage } from '../../components/SafeImage';
 import { AnimatedEntranceCard } from '../../components/AnimatedEntranceCard';
+import {
+  OperatingHoursModal,
+  OperatingShuttersBanner,
+  getActiveBreakState,
+  useOperatingStatus,
+} from '../../components/OperatingHoursBannerModal';
 import type { Product } from '../../types';
 
 const QUICK_DEPARTMENTS = [
@@ -51,23 +57,10 @@ export const VerticalQuickView: React.FC<Props> = ({
   const [activeCat, setActiveCat] = useState<string>('All');
   const [dietFilter, setDietFilter] = useState<'all' | 'veg' | 'non_veg'>('all');
   const [rxUploadedUrl, setRxUploadedUrl] = useState<string | null>(null);
-  const [shuttersClosedMsg, setShuttersClosedMsg] = useState<string | null>(null);
+  const { operatingStatus } = useOperatingStatus();
+  const [operatingModalOpen, setOperatingModalOpen] = useState(false);
 
-  useEffect(() => {
-    api
-      .get<any>('/api/orders/pricing-config')
-      .then((res) => {
-        const op = res?.operatingStatus;
-        if (op?.midnightBlackout?.isActive && (op.midnightBlackout.verticals === 'quick' || op.midnightBlackout.verticals === 'both')) {
-          setShuttersClosedMsg('Quick Delivery stores are paused for Midnight Operating Hours.');
-        } else if (op?.fridayBreak?.isActive && (op.fridayBreak.verticals === 'quick' || op.fridayBreak.verticals === 'both')) {
-          setShuttersClosedMsg('Quick Delivery stores are temporarily paused for Friday Break.');
-        } else {
-          setShuttersClosedMsg(null);
-        }
-      })
-      .catch(() => {});
-  }, []);
+  const { isShuttersDown } = getActiveBreakState(operatingStatus, 'quick');
 
   // Strictly vertical === 'quick' and strictly separated by department (matching website VerticalQuickCommerceMobile)
   const deptProducts = useMemo(() => {
@@ -161,12 +154,11 @@ export const VerticalQuickView: React.FC<Props> = ({
 
   return (
     <View style={styles.wrap}>
-      {shuttersClosedMsg && (
-        <View style={styles.closedBanner}>
-          <AlertTriangle size={15} color="#B45309" />
-          <Text style={styles.closedText}>{shuttersClosedMsg}</Text>
-        </View>
-      )}
+      <OperatingShuttersBanner
+        status={operatingStatus}
+        vertical="quick"
+        onPress={() => setOperatingModalOpen(true)}
+      />
 
       {/* Department Banner */}
       <View style={[styles.deptBanner, { backgroundColor: activeDeptMeta.accent }]}>
@@ -324,19 +316,42 @@ export const VerticalQuickView: React.FC<Props> = ({
                             <Minus size={12} color={COLORS.white} />
                           </TouchableOpacity>
                           <Text style={styles.qtyVal}>{qty}</Text>
-                          <TouchableOpacity onPress={() => onUpdateQty(p.id, qty + 1)}>
+                          <TouchableOpacity
+                            onPress={() => {
+                              if (isShuttersDown) {
+                                setOperatingModalOpen(true);
+                                return;
+                              }
+                              onUpdateQty(p.id, qty + 1);
+                            }}
+                          >
                             <Plus size={12} color={COLORS.white} />
                           </TouchableOpacity>
                         </View>
                       ) : (
                         <TouchableOpacity
-                          onPress={() => onAddToCart(p)}
+                          onPress={() => {
+                            if (isShuttersDown) {
+                              setOperatingModalOpen(true);
+                              return;
+                            }
+                            onAddToCart(p);
+                          }}
                           style={[styles.addBtn, { borderColor: activeDeptMeta.accent }]}
                         >
                           <Text style={[styles.addText, { color: activeDeptMeta.accent }]}>ADD</Text>
                         </TouchableOpacity>
                       )}
-                      <TouchableOpacity onPress={() => onBuyNow(p)} style={styles.buyBtn}>
+                      <TouchableOpacity
+                        onPress={() => {
+                          if (isShuttersDown) {
+                            setOperatingModalOpen(true);
+                            return;
+                          }
+                          onBuyNow(p);
+                        }}
+                        style={styles.buyBtn}
+                      >
                         <Text style={styles.buyBtnText}>⚡ Buy</Text>
                       </TouchableOpacity>
                     </View>
@@ -347,6 +362,13 @@ export const VerticalQuickView: React.FC<Props> = ({
           })}
         </View>
       )}
+
+      <OperatingHoursModal
+        visible={operatingModalOpen}
+        onClose={() => setOperatingModalOpen(false)}
+        status={operatingStatus}
+        vertical="quick"
+      />
     </View>
   );
 };

@@ -13,6 +13,11 @@ import { api } from '../../api/client';
 import { COLORS } from '../../constants/theme';
 import { SafeImage } from '../../components/SafeImage';
 import { AnimatedEntranceCard } from '../../components/AnimatedEntranceCard';
+import {
+  OperatingHoursModal,
+  OperatingShuttersBanner,
+  useOperatingStatus,
+} from '../../components/OperatingHoursBannerModal';
 import type { Product } from '../../types';
 
 const HOME_CATEGORIES = [
@@ -65,6 +70,8 @@ export const VerticalServicesView: React.FC<Props> = ({
   const [subType, setSubType] = useState<'all' | 'home' | 'vehicle'>('all');
   const [selectedCat, setSelectedCat] = useState<string>('All');
   const [notifiedIds, setNotifiedIds] = useState<Record<string, boolean>>({});
+  const { operatingStatus } = useOperatingStatus();
+  const [operatingModalOpen, setOperatingModalOpen] = useState(false);
 
   const allServices = useMemo(
     () => products.filter((p: any) => p.vertical === 'services'),
@@ -166,6 +173,11 @@ export const VerticalServicesView: React.FC<Props> = ({
 
   return (
     <View style={styles.wrap}>
+      <OperatingShuttersBanner
+        status={operatingStatus}
+        vertical="services"
+        onPress={() => setOperatingModalOpen(true)}
+      />
       <View style={styles.heroBanner}>
         <Text style={styles.heroEyebrow}>GLACONS BY SHOPINDIA</Text>
         <Text style={styles.heroTitle}>Doorstep Home & Vehicle Experts</Text>
@@ -285,6 +297,13 @@ export const VerticalServicesView: React.FC<Props> = ({
           })}
         </View>
       )}
+
+      <OperatingHoursModal
+        visible={operatingModalOpen}
+        onClose={() => setOperatingModalOpen(false)}
+        status={operatingStatus}
+        vertical="services"
+      />
     </View>
   );
 };

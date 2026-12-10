@@ -8,10 +8,11 @@ import {
   Image,
   ActivityIndicator,
   Alert,
+  AppState,
   StyleSheet,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useNavigation } from '@react-navigation/native';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import * as ImagePicker from 'expo-image-picker';
 import {
   Trash2,
@@ -36,6 +37,7 @@ import { useNotifications } from '../../context/NotificationContext';
 import { COLORS } from '../../constants/theme';
 import { resolveImageUrl } from '../../components/ProductDetailModal';
 import { FreeDeliveryProgressBar } from '../../components/FreeDeliveryProgressBar';
+import { OperatingHoursModal } from '../../components/OperatingHoursBannerModal';
 import {
   RazorpayCheckoutModal,
   type RazorpaySuccessPayload,
@@ -84,6 +86,7 @@ export const CustomerCartScreen: React.FC = () => {
 
   // Operating status & free delivery rule fallback + live quote
   const [operatingStatus, setOperatingStatus] = useState<any>(null);
+  const [operatingModalOpen, setOperatingModalOpen] = useState(false);
   const [freeRules, setFreeRules] = useState({
     shopEnabled: false,
     shopThreshold: 0,
@@ -125,8 +128,8 @@ export const CustomerCartScreen: React.FC = () => {
     if (user?.phone) setPhone(user.phone);
   }, [user?.name, user?.phone]);
 
-  // Fetch platform operating status & free delivery rules
-  useEffect(() => {
+  // Fetch platform operating status & free delivery rules (initial, focus, foreground & 30s poll)
+  const loadPricingConfig = useCallback(() => {
     api
       .get<any>('/api/orders/pricing-config')
       .then((res) => {
@@ -142,6 +145,24 @@ export const CustomerCartScreen: React.FC = () => {
       })
       .catch(() => {});
   }, []);
+
+  useEffect(() => {
+    loadPricingConfig();
+    const timer = setInterval(loadPricingConfig, 30000);
+    const sub = AppState.addEventListener('change', (s) => {
+      if (s === 'active') loadPricingConfig();
+    });
+    return () => {
+      clearInterval(timer);
+      sub.remove();
+    };
+  }, [loadPricingConfig]);
+
+  useFocusEffect(
+    useCallback(() => {
+      loadPricingConfig();
+    }, [loadPricingConfig])
+  );
 
   const loadAddresses = useCallback(async () => {
     if (!isAuthenticated || isGuest) {
@@ -686,10 +707,14 @@ export const CustomerCartScreen: React.FC = () => {
 
       <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
         {operatingBlockReason && (
-          <View style={styles.warnBanner}>
+          <TouchableOpacity
+            activeOpacity={0.85}
+            onPress={() => setOperatingModalOpen(true)}
+            style={styles.warnBanner}
+          >
             <Clock size={16} color="#B45309" />
-            <Text style={styles.warnText}>{operatingBlockReason}</Text>
-          </View>
+            <Text style={styles.warnText}>{operatingBlockReason} Tap for reopening countdown.</Text>
+          </TouchableOpacity>
         )}
 
         {/* Cart Items */}
@@ -1233,6 +1258,13 @@ export const CustomerCartScreen: React.FC = () => {
           }}
         />
       )}
+
+      <OperatingHoursModal
+        visible={operatingModalOpen}
+        onClose={() => setOperatingModalOpen(false)}
+        status={operatingStatus}
+        vertical={items.some((it) => it.product.vertical === 'services') ? 'services' : 'quick'}
+      />
     </SafeAreaView>
   );
 };
