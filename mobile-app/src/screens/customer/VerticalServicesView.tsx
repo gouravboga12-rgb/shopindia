@@ -8,58 +8,146 @@ import {
   Alert,
   StyleSheet,
 } from 'react-native';
-import { Home, Wrench, Star, Clock, ShieldCheck, Calendar, Bell } from 'lucide-react-native';
+import { Home, Wrench, Star, Clock, ShieldCheck, Calendar, Bell, LayoutGrid } from 'lucide-react-native';
 import { api } from '../../api/client';
 import { COLORS } from '../../constants/theme';
 import { resolveImageUrl } from '../../components/ProductDetailModal';
+import { AnimatedEntranceCard } from '../../components/AnimatedEntranceCard';
 import type { Product } from '../../types';
+
+const HOME_CATEGORIES = [
+  'All',
+  'AC Repair & Service',
+  'Electrician & Home Wiring',
+  'Plumber & Sanitary Care',
+  'Deep House Cleaning & Pest',
+  'Appliance Maintenance',
+  'Salon & Grooming at Home',
+  'Carpentry & Woodwork',
+  'Painting & Waterproofing',
+];
+
+const VEHICLE_CATEGORIES = [
+  'All',
+  'Periodic Car/Bike Service',
+  'Doorstep Foam Wash & Spa',
+  'Emergency Roadside Towing (24x7)',
+  'Battery Jumpstart & Check',
+  'Brakes, Tyres & Wheel Balancing',
+];
 
 interface Props {
   products: Product[];
+  categories?: any[];
   city: string;
   pincode: string;
   onOpenService: (p: Product) => void;
 }
 
+function isVehicleService(p: any): boolean {
+  return (
+    p.subVertical === 'vehicle_service' ||
+    p.serviceType === 'vehicle' ||
+    String(p.category || '').toLowerCase().includes('vehicle') ||
+    String(p.category || '').toLowerCase().includes('car') ||
+    String(p.category || '').toLowerCase().includes('bike') ||
+    String(p.title || '').toLowerCase().includes('towing')
+  );
+}
+
 export const VerticalServicesView: React.FC<Props> = ({
   products,
+  categories: apiCategories = [],
   city,
   pincode,
   onOpenService,
 }) => {
-  const [subType, setSubType] = useState<'home' | 'vehicle'>('home');
+  const [subType, setSubType] = useState<'all' | 'home' | 'vehicle'>('all');
   const [selectedCat, setSelectedCat] = useState<string>('All');
   const [notifiedIds, setNotifiedIds] = useState<Record<string, boolean>>({});
 
-  // Strictly vertical === 'services' separated into Home vs Vehicle Services
-  const filteredServices = useMemo(() => {
-    return products.filter((p: any) => {
-      if (p.vertical !== 'services') return false;
-      const isVehicle =
-        p.subVertical === 'vehicle_service' ||
-        p.serviceType === 'vehicle' ||
-        String(p.category || '').toLowerCase().includes('vehicle') ||
-        String(p.category || '').toLowerCase().includes('car') ||
-        String(p.category || '').toLowerCase().includes('bike') ||
-        String(p.title || '').toLowerCase().includes('towing');
+  const allServices = useMemo(
+    () => products.filter((p: any) => p.vertical === 'services'),
+    [products]
+  );
+  const homeCount = useMemo(
+    () => allServices.filter((p: any) => !isVehicleService(p)).length,
+    [allServices]
+  );
+  const vehicleCount = useMemo(
+    () => allServices.filter((p: any) => isVehicleService(p)).length,
+    [allServices]
+  );
 
-      if (subType === 'vehicle' ? !isVehicle : isVehicle) return false;
-      if (selectedCat !== 'All' && p.category !== selectedCat) return false;
+  // Scoped services list: All Services OR Home Services OR Vehicle Care + smart keyword matching
+  const filteredServices = useMemo(() => {
+    const scoped = allServices.filter((p: any) => {
+      const veh = isVehicleService(p);
+      if (subType === 'vehicle') return veh;
+      if (subType === 'home') return !veh;
       return true;
     });
-  }, [products, subType, selectedCat]);
 
+    if (!selectedCat || selectedCat === 'All') return scoped;
+    const selLower = selectedCat.toLowerCase();
+
+    return scoped.filter((p: any) => {
+      if (p.category === selectedCat || (Array.isArray(p.tags) && p.tags.includes(selectedCat))) return true;
+      const catLower = String(p.category || '').toLowerCase();
+      const titleLower = String(p.title || '').toLowerCase();
+
+      if (selLower.includes('electric') && (catLower.includes('electric') || titleLower.includes('electric') || titleLower.includes('wiring'))) return true;
+      if (selLower.includes('plumb') && (catLower.includes('plumb') || titleLower.includes('plumb') || titleLower.includes('pipe') || titleLower.includes('leak') || titleLower.includes('tap'))) return true;
+      if (selLower.includes('ac') && (catLower.includes('ac') || titleLower.includes('ac') || titleLower.includes('cooling'))) return true;
+      if (selLower.includes('clean') && (catLower.includes('clean') || titleLower.includes('clean') || titleLower.includes('pest'))) return true;
+      if (selLower.includes('carpent') && (catLower.includes('carpent') || titleLower.includes('carpent') || titleLower.includes('wood') || titleLower.includes('furniture'))) return true;
+      if (selLower.includes('paint') && (catLower.includes('paint') || titleLower.includes('paint'))) return true;
+      if (selLower.includes('salon') && (catLower.includes('salon') || titleLower.includes('salon') || titleLower.includes('groom') || titleLower.includes('hair'))) return true;
+      if (selLower.includes('appliance') && (catLower.includes('appliance') || titleLower.includes('appliance') || titleLower.includes('machine') || titleLower.includes('refrigerator'))) return true;
+      if (selLower.includes('car') && (catLower.includes('car') || titleLower.includes('car'))) return true;
+      if (selLower.includes('wash') && (catLower.includes('wash') || titleLower.includes('wash') || titleLower.includes('spa'))) return true;
+      if (selLower.includes('towing') && (catLower.includes('tow') || titleLower.includes('tow'))) return true;
+      if (selLower.includes('battery') && (catLower.includes('battery') || titleLower.includes('battery'))) return true;
+
+      return catLower.includes(selLower) || titleLower.includes(selLower);
+    });
+  }, [allServices, subType, selectedCat]);
+
+  // Dynamically derive live category aisles from Admin/Super Admin API + Products + Website Fallbacks
   const categories = useMemo(() => {
-    const names = Array.from(
-      new Set(
-        products
-          .filter((p: any) => p.vertical === 'services')
-          .map((p) => p.category)
-          .filter(Boolean)
-      )
-    ) as string[];
-    return ['All', ...names];
-  }, [products]);
+    const fromApi = (Array.isArray(apiCategories) ? apiCategories : [])
+      .filter((c: any) => {
+        if (c.isActive === false) return false;
+        const v = String(c.vertical || '').toLowerCase();
+        if (subType === 'home') return v === 'services_home' || v === 'services' || v === 'services_custom';
+        if (subType === 'vehicle') return v === 'services_vehicle';
+        return v === 'services' || v.startsWith('services_') || v.startsWith('hvac');
+      })
+      .map((c: any) => c.name)
+      .filter(Boolean);
+
+    const fromProds = allServices
+      .filter((p: any) => {
+        const veh = isVehicleService(p);
+        if (subType === 'home') return !veh;
+        if (subType === 'vehicle') return veh;
+        return true;
+      })
+      .map((p) => p.category)
+      .filter(Boolean);
+
+    const fallback =
+      subType === 'home'
+        ? HOME_CATEGORIES.slice(1)
+        : subType === 'vehicle'
+        ? VEHICLE_CATEGORIES.slice(1)
+        : [...HOME_CATEGORIES.slice(1), ...VEHICLE_CATEGORIES.slice(1)];
+
+    const merged = Array.from(new Set([...fromApi, ...fromProds, ...fallback])).filter(
+      (cat) => cat !== 'Electrician & Plumber' && cat !== 'Carpentry & Painting'
+    );
+    return ['All', ...merged];
+  }, [apiCategories, allServices, subType]);
 
   const handleNotifyMe = async (p: Product) => {
     try {
@@ -84,8 +172,20 @@ export const VerticalServicesView: React.FC<Props> = ({
         <Text style={styles.heroSub}>30-Day Service Warranty • Background-Verified Technicians</Text>
       </View>
 
-      {/* Home vs Vehicle Switcher */}
+      {/* All vs Home vs Vehicle Switcher */}
       <View style={styles.subRow}>
+        <TouchableOpacity
+          onPress={() => {
+            setSubType('all');
+            setSelectedCat('All');
+          }}
+          style={[styles.subBtn, subType === 'all' && styles.subBtnActive]}
+        >
+          <LayoutGrid size={14} color={subType === 'all' ? COLORS.white : COLORS.navy} />
+          <Text style={[styles.subText, subType === 'all' && { color: COLORS.white }]} numberOfLines={1}>
+            All ({allServices.length})
+          </Text>
+        </TouchableOpacity>
         <TouchableOpacity
           onPress={() => {
             setSubType('home');
@@ -93,9 +193,9 @@ export const VerticalServicesView: React.FC<Props> = ({
           }}
           style={[styles.subBtn, subType === 'home' && styles.subBtnActive]}
         >
-          <Home size={15} color={subType === 'home' ? COLORS.white : COLORS.navy} />
-          <Text style={[styles.subText, subType === 'home' && { color: COLORS.white }]}>
-            Home Services
+          <Home size={14} color={subType === 'home' ? COLORS.white : COLORS.navy} />
+          <Text style={[styles.subText, subType === 'home' && { color: COLORS.white }]} numberOfLines={1}>
+            Home ({homeCount})
           </Text>
         </TouchableOpacity>
         <TouchableOpacity
@@ -105,9 +205,9 @@ export const VerticalServicesView: React.FC<Props> = ({
           }}
           style={[styles.subBtn, subType === 'vehicle' && styles.subBtnActive]}
         >
-          <Wrench size={15} color={subType === 'vehicle' ? COLORS.white : COLORS.navy} />
-          <Text style={[styles.subText, subType === 'vehicle' && { color: COLORS.white }]}>
-            Vehicle Care
+          <Wrench size={14} color={subType === 'vehicle' ? COLORS.white : COLORS.navy} />
+          <Text style={[styles.subText, subType === 'vehicle' && { color: COLORS.white }]} numberOfLines={1}>
+            Vehicle ({vehicleCount})
           </Text>
         </TouchableOpacity>
       </View>
@@ -132,15 +232,15 @@ export const VerticalServicesView: React.FC<Props> = ({
         </View>
       ) : (
         <View style={styles.list}>
-          {filteredServices.map((s: any) => {
+          {filteredServices.map((s: any, idx: number) => {
             const unavailable = s.isServiceAvailable === false;
             return (
-              <TouchableOpacity
-                key={s.id}
-                activeOpacity={0.9}
-                onPress={() => !unavailable && onOpenService(s)}
-                style={styles.card}
-              >
+              <AnimatedEntranceCard key={s.id} index={idx}>
+                <TouchableOpacity
+                  activeOpacity={0.9}
+                  onPress={() => !unavailable && onOpenService(s)}
+                  style={styles.card}
+                >
                 <Image
                   source={{ uri: resolveImageUrl(s.image) }}
                   style={styles.thumb}
@@ -178,7 +278,8 @@ export const VerticalServicesView: React.FC<Props> = ({
                     )}
                   </View>
                 </View>
-              </TouchableOpacity>
+                </TouchableOpacity>
+              </AnimatedEntranceCard>
             );
           })}
         </View>

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   View,
   Text,
@@ -35,6 +35,7 @@ import {
   Eye,
   Trash2,
   X,
+  Pencil,
 } from 'lucide-react-native';
 import { API_BASE, api, getStoredToken } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
@@ -46,6 +47,7 @@ import { isValidPhone } from '../../utils/phone';
 import { COLORS } from '../../constants/theme';
 
 type ProfileTab = 'identity' | 'vehicle' | 'kyc' | 'bank' | 'skills' | 'alerts';
+type EditableSection = 'identity' | 'vehicle' | 'kyc' | 'bank' | 'skills';
 
 const RADIUS_CHOICES = [5, 10, 15, 25, 40];
 const VEHICLE_TYPES = ['bike', 'scooter', 'cycle', 'van'] as const;
@@ -130,6 +132,7 @@ export const RiderProfileScreen: React.FC = () => {
 
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState<string | null>(null);
+  const [editingSection, setEditingSection] = useState<EditableSection | null>(null);
 
   useEffect(() => {
     api
@@ -143,37 +146,43 @@ export const RiderProfileScreen: React.FC = () => {
       .catch(() => {});
   }, []);
 
-  useEffect(() => {
+  const syncFormFromProfile = useCallback(() => {
     if (user) {
-      if (user.name) setName(user.name);
-      if (user.phone !== undefined) setPhone(user.phone || '');
-      if (user.photoUrl || user.avatar) setPhotoUrl(user.photoUrl || user.avatar || '');
+      setName(user.name || '');
+      setPhone(user.phone || '');
+      setPhotoUrl(user.photoUrl || user.avatar || '');
     }
     if (!profile) return;
-    if (profile.photoUrl) setPhotoUrl(profile.photoUrl);
-    if (profile.address) setAddress(profile.address);
-    if (profile.vehicleType) setVehicleType(profile.vehicleType);
-    if (profile.vehicleNumber) setVehicleNumber(profile.vehicleNumber);
-    if (profile.rcUrl) setRcUrl(profile.rcUrl);
+    setPhotoUrl(profile.photoUrl || user?.photoUrl || user?.avatar || '');
+    setAddress(profile.address || '');
+    setVehicleType(profile.vehicleType || 'scooter');
+    setVehicleNumber(profile.vehicleNumber || '');
+    setRcUrl(profile.rcUrl || '');
 
-    if (profile.licenseNumber) setLicenseNumber(profile.licenseNumber);
-    if (profile.licenseUrl) setLicenseUrl(profile.licenseUrl);
-    if (profile.aadhaarNumber) setAadhaarNumber(profile.aadhaarNumber);
-    if (profile.aadhaarUrl) setAadhaarUrl(profile.aadhaarUrl);
-    if (profile.panNumber) setPanNumber(profile.panNumber);
-    if (profile.panUrl) setPanUrl(profile.panUrl);
+    setLicenseNumber(profile.licenseNumber || '');
+    setLicenseUrl(profile.licenseUrl || '');
+    setAadhaarNumber(profile.aadhaarNumber || '');
+    setAadhaarUrl(profile.aadhaarUrl || '');
+    setPanNumber(profile.panNumber || '');
+    setPanUrl(profile.panUrl || '');
 
-    if (profile.upiId) setUpiId(profile.upiId);
-    if (profile.accountHolder) setAccountHolder(profile.accountHolder);
-    if (profile.accountNumber) setAccountNumber(profile.accountNumber);
-    if (profile.ifsc) setIfsc(profile.ifsc);
-    if (profile.bankName) setBankName(profile.bankName);
+    setUpiId(profile.upiId || '');
+    setAccountHolder(profile.accountHolder || '');
+    setAccountNumber(profile.accountNumber || '');
+    setIfsc(profile.ifsc || '');
+    setBankName(profile.bankName || '');
 
-    if (profile.partnerType) setPartnerType(profile.partnerType);
-    if (profile.serviceRadiusKm) setRadius(profile.serviceRadiusKm);
-    if (profile.experienceYears) setExperienceYears(String(profile.experienceYears));
-    if (Array.isArray(profile.skills)) setSkills(profile.skills);
+    setPartnerType(profile.partnerType || 'delivery');
+    setRadius(profile.serviceRadiusKm || 25);
+    setExperienceYears(String(profile.experienceYears || 1));
+    setSkills(Array.isArray(profile.skills) ? profile.skills : []);
   }, [profile, user]);
+
+  useEffect(() => {
+    if (!editingSection) {
+      syncFormFromProfile();
+    }
+  }, [editingSection, syncFormFromProfile]);
 
   const handleAutoDetectAddress = async () => {
     setGpsDetecting(true);
@@ -240,6 +249,7 @@ export const RiderProfileScreen: React.FC = () => {
         photoUrl: photoUrl || undefined,
       });
       await refreshData();
+      setEditingSection(null);
       showInAppBanner({
         title: 'Profile & KYC Saved',
         body: 'All partner details updated cleanly.',
@@ -259,9 +269,8 @@ export const RiderProfileScreen: React.FC = () => {
     }
     const pick = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ['images'],
-      allowsEditing: docType === 'profile_photo',
-      aspect: docType === 'profile_photo' ? [1, 1] : undefined,
-      quality: 0.65,
+      allowsEditing: false,
+      quality: 0.45,
       base64: true,
     });
     if (pick.canceled || !pick.assets?.[0]) return;
@@ -342,6 +351,83 @@ export const RiderProfileScreen: React.FC = () => {
   const allRiderAlerts = [...notifications, ...serverNotifications];
 
   const skillOptions = dynamicSkills.length > 0 ? dynamicSkills : FALLBACK_SKILLS;
+
+  const renderSectionHeader = (title: string, section: EditableSection) => {
+    const isEditing = editingSection === section;
+    return (
+      <View style={styles.sectionHeadRow}>
+        <Text style={[styles.cardTitle, { flex: 1, marginBottom: 0 }]}>{title}</Text>
+        {isEditing ? (
+          <TouchableOpacity
+            onPress={() => {
+              syncFormFromProfile();
+              setEditingSection(null);
+            }}
+            style={styles.cancelEditBtn}
+          >
+            <X size={13} color={COLORS.slate} />
+            <Text style={styles.cancelEditTxt}>Cancel</Text>
+          </TouchableOpacity>
+        ) : (
+          <TouchableOpacity onPress={() => setEditingSection(section)} style={styles.editSectionBtn}>
+            <Pencil size={12} color={COLORS.quickOrange} />
+            <Text style={styles.editSectionTxt}>Edit</Text>
+          </TouchableOpacity>
+        )}
+      </View>
+    );
+  };
+
+  const renderViewRow = (label: string, val?: string | null) => (
+    <View style={styles.viewRow}>
+      <Text style={styles.viewLabel}>{label}</Text>
+      <Text style={styles.viewValue}>{val && String(val).trim() ? val : 'Not set'}</Text>
+    </View>
+  );
+
+  const renderSaveFooter = () => (
+    <View style={styles.editFooterRow}>
+      <TouchableOpacity
+        onPress={() => {
+          syncFormFromProfile();
+          setEditingSection(null);
+        }}
+        style={styles.cancelFooterBtn}
+      >
+        <Text style={styles.cancelFooterTxt}>Cancel</Text>
+      </TouchableOpacity>
+      <TouchableOpacity disabled={saving} onPress={handleSave} style={[styles.saveBtn, { flex: 1 }]}>
+        {saving ? (
+          <ActivityIndicator color={COLORS.white} />
+        ) : (
+          <>
+            <Save size={15} color={COLORS.white} />
+            <Text style={styles.saveBtnText}>Save Changes</Text>
+          </>
+        )}
+      </TouchableOpacity>
+    </View>
+  );
+
+  const renderDocViewRow = (label: string, docUrl: string, previewTitle: string) => (
+    <View style={styles.viewRow}>
+      <Text style={styles.viewLabel}>{label}</Text>
+      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 2 }}>
+        <Text style={[styles.viewValue, { color: docUrl ? COLORS.success : COLORS.slate }]}>
+          {docUrl ? 'Uploaded ✓' : 'Not uploaded'}
+        </Text>
+        {docUrl ? (
+          <TouchableOpacity
+            onPress={() => setPreviewDoc({ title: previewTitle, url: docUrl })}
+            style={styles.viewPreviewPill}
+          >
+            <Eye size={13} color={COLORS.shopBlue} />
+            <Text style={styles.viewPreviewTxt}>View</Text>
+          </TouchableOpacity>
+        ) : null}
+      </View>
+    </View>
+  );
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
@@ -443,6 +529,7 @@ export const RiderProfileScreen: React.FC = () => {
                 key={t.id}
                 onPress={() => {
                   setActiveTab(t.id);
+                  setEditingSection(null);
                   if (t.id === 'alerts') refreshNotifications();
                 }}
                 style={[styles.tabPill, active && styles.tabPillActive]}
@@ -457,7 +544,7 @@ export const RiderProfileScreen: React.FC = () => {
         {/* TAB 1: IDENTITY & CONTACT */}
         {activeTab === 'identity' && (
           <View style={styles.card}>
-            <Text style={styles.cardTitle}>Rider Personal Identity & Contact</Text>
+            {renderSectionHeader('Rider Personal Identity & Contact', 'identity')}
 
             <View style={styles.photoUploadCard}>
               <View style={styles.photoThumbBox}>
@@ -475,374 +562,446 @@ export const RiderProfileScreen: React.FC = () => {
                   Visible to Admin & Regional Admin for verification
                 </Text>
               </View>
-              <TouchableOpacity
-                onPress={() => handleUploadDoc('profile_photo')}
-                disabled={uploading === 'profile_photo'}
-                style={styles.photoUploadBtn}
-              >
-                {uploading === 'profile_photo' ? (
-                  <ActivityIndicator size="small" color={COLORS.white} />
-                ) : (
-                  <>
-                    <Camera size={14} color={COLORS.white} />
-                    <Text style={styles.photoUploadBtnTxt}>
-                      {photoUrl ? 'Change' : 'Upload'}
-                    </Text>
-                  </>
-                )}
-              </TouchableOpacity>
+              {editingSection === 'identity' && (
+                <TouchableOpacity
+                  onPress={() => handleUploadDoc('profile_photo')}
+                  disabled={uploading === 'profile_photo'}
+                  style={styles.photoUploadBtn}
+                >
+                  {uploading === 'profile_photo' ? (
+                    <ActivityIndicator size="small" color={COLORS.white} />
+                  ) : (
+                    <>
+                      <Camera size={14} color={COLORS.white} />
+                      <Text style={styles.photoUploadBtnTxt}>
+                        {photoUrl ? 'Change' : 'Upload'}
+                      </Text>
+                    </>
+                  )}
+                </TouchableOpacity>
+              )}
             </View>
 
-            <Text style={styles.fieldLbl}>Full Name (As per Aadhaar/DL)</Text>
-            <TextInput value={name} onChangeText={setName} placeholder="Full Name" style={styles.input} />
+            {editingSection === 'identity' ? (
+              <>
+                <Text style={styles.fieldLbl}>Full Name (As per Aadhaar/DL)</Text>
+                <TextInput value={name} onChangeText={setName} placeholder="Full Name" style={styles.input} />
 
-            <Text style={styles.fieldLbl}>Contact Phone Number</Text>
-            <TextInput
-              value={phone}
-              onChangeText={setPhone}
-              placeholder="10-digit mobile"
-              keyboardType="phone-pad"
-              style={styles.input}
-            />
+                <Text style={styles.fieldLbl}>Contact Phone Number</Text>
+                <TextInput
+                  value={phone}
+                  onChangeText={setPhone}
+                  placeholder="10-digit mobile"
+                  keyboardType="phone-pad"
+                  style={styles.input}
+                />
 
-            <Text style={styles.fieldLbl}>Registered Email</Text>
-            <TextInput
-              value={user?.email || ''}
-              editable={false}
-              style={[styles.input, { color: COLORS.slate, backgroundColor: '#F1F5F9' }]}
-            />
+                <Text style={styles.fieldLbl}>Registered Email</Text>
+                <TextInput
+                  value={user?.email || ''}
+                  editable={false}
+                  style={[styles.input, { color: COLORS.slate, backgroundColor: '#F1F5F9' }]}
+                />
 
-            <View style={styles.addrHeadRow}>
-              <Text style={styles.fieldLbl}>Operational Base Address</Text>
-              <TouchableOpacity
-                disabled={gpsDetecting}
-                onPress={handleAutoDetectAddress}
-                style={styles.detectBtn}
-              >
-                {gpsDetecting ? (
-                  <ActivityIndicator size="small" color={COLORS.quickOrange} />
-                ) : (
-                  <>
-                    <Navigation size={12} color={COLORS.quickOrange} />
-                    <Text style={styles.detectBtnTxt}>Detect GPS</Text>
-                  </>
-                )}
-              </TouchableOpacity>
-            </View>
-            <TextInput
-              value={address}
-              onChangeText={setAddress}
-              placeholder="Street, Area, City"
-              multiline
-              style={[styles.input, { minHeight: 62, textAlignVertical: 'top' }]}
-            />
+                <View style={styles.addrHeadRow}>
+                  <Text style={styles.fieldLbl}>Operational Base Address</Text>
+                  <TouchableOpacity
+                    disabled={gpsDetecting}
+                    onPress={handleAutoDetectAddress}
+                    style={styles.detectBtn}
+                  >
+                    {gpsDetecting ? (
+                      <ActivityIndicator size="small" color={COLORS.quickOrange} />
+                    ) : (
+                      <>
+                        <Navigation size={12} color={COLORS.quickOrange} />
+                        <Text style={styles.detectBtnTxt}>Detect GPS</Text>
+                      </>
+                    )}
+                  </TouchableOpacity>
+                </View>
+                <TextInput
+                  value={address}
+                  onChangeText={setAddress}
+                  placeholder="Street, Area, City"
+                  multiline
+                  style={[styles.input, { minHeight: 62, textAlignVertical: 'top' }]}
+                />
+                {renderSaveFooter()}
+              </>
+            ) : (
+              <View style={styles.viewGroup}>
+                {renderViewRow('Full Name', name)}
+                {renderViewRow('Contact Phone Number', phone)}
+                {renderViewRow('Registered Email', user?.email)}
+                {renderViewRow('Operational Base Address', address)}
+              </View>
+            )}
           </View>
         )}
 
         {/* TAB 2: VEHICLE DETAILS */}
         {activeTab === 'vehicle' && (
           <View style={styles.card}>
-            <Text style={styles.cardTitle}>Vehicle Registration Details</Text>
-            <Text style={styles.fieldLbl}>Vehicle Type</Text>
-            <View style={styles.chipRow}>
-              {VEHICLE_TYPES.map((vt) => (
-                <TouchableOpacity
-                  key={vt}
-                  onPress={() => setVehicleType(vt)}
-                  style={[styles.chip, vehicleType === vt && styles.chipActive]}
-                >
-                  <Text style={[styles.chipTxt, vehicleType === vt && { color: COLORS.white }]}>
-                    {vt.toUpperCase()}
-                  </Text>
-                </TouchableOpacity>
-              ))}
-            </View>
+            {renderSectionHeader('Vehicle Registration Details', 'vehicle')}
+            {editingSection === 'vehicle' ? (
+              <>
+                <Text style={styles.fieldLbl}>Vehicle Type</Text>
+                <View style={styles.chipRow}>
+                  {VEHICLE_TYPES.map((vt) => (
+                    <TouchableOpacity
+                      key={vt}
+                      onPress={() => setVehicleType(vt)}
+                      style={[styles.chip, vehicleType === vt && styles.chipActive]}
+                    >
+                      <Text style={[styles.chipTxt, vehicleType === vt && { color: COLORS.white }]}>
+                        {vt.toUpperCase()}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
 
-            <Text style={styles.fieldLbl}>Registration Plate Number</Text>
-            <TextInput
-              value={vehicleNumber}
-              onChangeText={setVehicleNumber}
-              placeholder="e.g. TS09AB1234"
-              autoCapitalize="characters"
-              style={styles.input}
-            />
+                <Text style={styles.fieldLbl}>Registration Plate Number</Text>
+                <TextInput
+                  value={vehicleNumber}
+                  onChangeText={setVehicleNumber}
+                  placeholder="e.g. TS09AB1234"
+                  autoCapitalize="characters"
+                  style={styles.input}
+                />
 
-            <Text style={styles.fieldLbl}>Vehicle RC Document</Text>
-            <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>
-              <TouchableOpacity
-                onPress={() => handleUploadDoc('rc')}
-                disabled={uploading !== null}
-                style={[styles.docRow, { flex: 1 }]}
-              >
-                <Upload size={15} color={COLORS.quickOrange} />
-                <Text style={styles.docText}>
-                  {uploading === 'rc'
-                    ? 'Uploading RC...'
-                    : rcUrl
-                    ? 'Update Vehicle RC (Uploaded ✓)'
-                    : 'Upload Vehicle RC Photo'}
-                </Text>
-              </TouchableOpacity>
-              {rcUrl ? (
-                <>
+                <Text style={styles.fieldLbl}>Vehicle RC Document</Text>
+                <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>
                   <TouchableOpacity
-                    onPress={() => setPreviewDoc({ title: 'Vehicle RC Document', url: rcUrl })}
-                    style={styles.docActBtn}
+                    onPress={() => handleUploadDoc('rc')}
+                    disabled={uploading !== null}
+                    style={[styles.docRow, { flex: 1 }]}
                   >
-                    <Eye size={15} color={COLORS.shopBlue} />
+                    <Upload size={15} color={COLORS.quickOrange} />
+                    <Text style={styles.docText}>
+                      {uploading === 'rc'
+                        ? 'Uploading RC...'
+                        : rcUrl
+                        ? 'Update Vehicle RC (Uploaded ✓)'
+                        : 'Upload Vehicle RC Photo'}
+                    </Text>
                   </TouchableOpacity>
-                  <TouchableOpacity onPress={() => setRcUrl('')} style={styles.docActBtn}>
-                    <Trash2 size={15} color={COLORS.danger} />
-                  </TouchableOpacity>
-                </>
-              ) : null}
-            </View>
+                  {rcUrl ? (
+                    <>
+                      <TouchableOpacity
+                        onPress={() => setPreviewDoc({ title: 'Vehicle RC Document', url: rcUrl })}
+                        style={styles.docActBtn}
+                      >
+                        <Eye size={15} color={COLORS.shopBlue} />
+                      </TouchableOpacity>
+                      <TouchableOpacity onPress={() => setRcUrl('')} style={styles.docActBtn}>
+                        <Trash2 size={15} color={COLORS.danger} />
+                      </TouchableOpacity>
+                    </>
+                  ) : null}
+                </View>
+                {renderSaveFooter()}
+              </>
+            ) : (
+              <View style={styles.viewGroup}>
+                {renderViewRow('Vehicle Type', vehicleType ? vehicleType.toUpperCase() : '')}
+                {renderViewRow('Registration Plate Number', vehicleNumber)}
+                {renderDocViewRow('Vehicle RC Document', rcUrl, 'Vehicle RC Document')}
+              </View>
+            )}
           </View>
         )}
 
-        {/* TAB 3: KYC DOCUMENTS */}
+        {/* TAB 3: KYC DOCUMENTS (Editable via Edit toggle — No Lock) */}
         {activeTab === 'kyc' && (
           <View style={styles.card}>
-            <Text style={styles.cardTitle}>KYC Verification Documents</Text>
-
-            <Text style={styles.fieldLbl}>Driving License Number</Text>
-            <TextInput
-              value={licenseNumber}
-              onChangeText={setLicenseNumber}
-              placeholder="Driving License Number"
-              autoCapitalize="characters"
-              style={styles.input}
-            />
-            <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>
-              <TouchableOpacity
-                onPress={() => handleUploadDoc('license')}
-                disabled={uploading !== null}
-                style={[styles.docRow, { flex: 1 }]}
-              >
-                <Upload size={15} color={COLORS.quickOrange} />
-                <Text style={styles.docText}>
-                  {uploading === 'license'
-                    ? 'Uploading DL...'
-                    : licenseUrl
-                    ? 'Update Driving License (Uploaded ✓)'
-                    : 'Upload Driving License Photo'}
-                </Text>
-              </TouchableOpacity>
-              {licenseUrl ? (
-                <>
+            {renderSectionHeader('KYC Verification Documents', 'kyc')}
+            {editingSection === 'kyc' ? (
+              <>
+                <Text style={styles.fieldLbl}>Driving License Number</Text>
+                <TextInput
+                  value={licenseNumber}
+                  onChangeText={setLicenseNumber}
+                  placeholder="Driving License Number"
+                  autoCapitalize="characters"
+                  style={styles.input}
+                />
+                <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>
                   <TouchableOpacity
-                    onPress={() => setPreviewDoc({ title: 'Driving License', url: licenseUrl })}
-                    style={styles.docActBtn}
+                    onPress={() => handleUploadDoc('license')}
+                    disabled={uploading !== null}
+                    style={[styles.docRow, { flex: 1 }]}
                   >
-                    <Eye size={15} color={COLORS.shopBlue} />
+                    <Upload size={15} color={COLORS.quickOrange} />
+                    <Text style={styles.docText}>
+                      {uploading === 'license'
+                        ? 'Uploading DL...'
+                        : licenseUrl
+                        ? 'Update Driving License (Uploaded ✓)'
+                        : 'Upload Driving License Photo'}
+                    </Text>
                   </TouchableOpacity>
-                  <TouchableOpacity onPress={() => setLicenseUrl('')} style={styles.docActBtn}>
-                    <Trash2 size={15} color={COLORS.danger} />
-                  </TouchableOpacity>
-                </>
-              ) : null}
-            </View>
+                  {licenseUrl ? (
+                    <>
+                      <TouchableOpacity
+                        onPress={() => setPreviewDoc({ title: 'Driving License', url: licenseUrl })}
+                        style={styles.docActBtn}
+                      >
+                        <Eye size={15} color={COLORS.shopBlue} />
+                      </TouchableOpacity>
+                      <TouchableOpacity onPress={() => setLicenseUrl('')} style={styles.docActBtn}>
+                        <Trash2 size={15} color={COLORS.danger} />
+                      </TouchableOpacity>
+                    </>
+                  ) : null}
+                </View>
 
-            <Text style={styles.fieldLbl}>Aadhaar Number</Text>
-            <TextInput
-              value={aadhaarNumber}
-              onChangeText={setAadhaarNumber}
-              placeholder="12-digit Aadhaar"
-              keyboardType="number-pad"
-              maxLength={12}
-              style={styles.input}
-            />
-            <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>
-              <TouchableOpacity
-                onPress={() => handleUploadDoc('aadhaar')}
-                disabled={uploading !== null}
-                style={[styles.docRow, { flex: 1 }]}
-              >
-                <Upload size={15} color={COLORS.quickOrange} />
-                <Text style={styles.docText}>
-                  {uploading === 'aadhaar'
-                    ? 'Uploading Aadhaar...'
-                    : aadhaarUrl
-                    ? 'Update Aadhaar Card (Uploaded ✓)'
-                    : 'Upload Aadhaar Photo'}
-                </Text>
-              </TouchableOpacity>
-              {aadhaarUrl ? (
-                <>
+                <Text style={styles.fieldLbl}>Aadhaar Number</Text>
+                <TextInput
+                  value={aadhaarNumber}
+                  onChangeText={setAadhaarNumber}
+                  placeholder="12-digit Aadhaar"
+                  keyboardType="number-pad"
+                  maxLength={12}
+                  style={styles.input}
+                />
+                <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>
                   <TouchableOpacity
-                    onPress={() => setPreviewDoc({ title: 'Aadhaar Card', url: aadhaarUrl })}
-                    style={styles.docActBtn}
+                    onPress={() => handleUploadDoc('aadhaar')}
+                    disabled={uploading !== null}
+                    style={[styles.docRow, { flex: 1 }]}
                   >
-                    <Eye size={15} color={COLORS.shopBlue} />
+                    <Upload size={15} color={COLORS.quickOrange} />
+                    <Text style={styles.docText}>
+                      {uploading === 'aadhaar'
+                        ? 'Uploading Aadhaar...'
+                        : aadhaarUrl
+                        ? 'Update Aadhaar Card (Uploaded ✓)'
+                        : 'Upload Aadhaar Photo'}
+                    </Text>
                   </TouchableOpacity>
-                  <TouchableOpacity onPress={() => setAadhaarUrl('')} style={styles.docActBtn}>
-                    <Trash2 size={15} color={COLORS.danger} />
-                  </TouchableOpacity>
-                </>
-              ) : null}
-            </View>
+                  {aadhaarUrl ? (
+                    <>
+                      <TouchableOpacity
+                        onPress={() => setPreviewDoc({ title: 'Aadhaar Card', url: aadhaarUrl })}
+                        style={styles.docActBtn}
+                      >
+                        <Eye size={15} color={COLORS.shopBlue} />
+                      </TouchableOpacity>
+                      <TouchableOpacity onPress={() => setAadhaarUrl('')} style={styles.docActBtn}>
+                        <Trash2 size={15} color={COLORS.danger} />
+                      </TouchableOpacity>
+                    </>
+                  ) : null}
+                </View>
 
-            <Text style={styles.fieldLbl}>PAN Number</Text>
-            <TextInput
-              value={panNumber}
-              onChangeText={setPanNumber}
-              placeholder="ABCDE1234F"
-              autoCapitalize="characters"
-              maxLength={10}
-              style={styles.input}
-            />
-            <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>
-              <TouchableOpacity
-                onPress={() => handleUploadDoc('pan')}
-                disabled={uploading !== null}
-                style={[styles.docRow, { flex: 1 }]}
-              >
-                <Upload size={15} color={COLORS.quickOrange} />
-                <Text style={styles.docText}>
-                  {uploading === 'pan'
-                    ? 'Uploading PAN...'
-                    : panUrl
-                    ? 'Update PAN Card (Uploaded ✓)'
-                    : 'Upload PAN Card Photo'}
-                </Text>
-              </TouchableOpacity>
-              {panUrl ? (
-                <>
+                <Text style={styles.fieldLbl}>PAN Number</Text>
+                <TextInput
+                  value={panNumber}
+                  onChangeText={setPanNumber}
+                  placeholder="ABCDE1234F"
+                  autoCapitalize="characters"
+                  maxLength={10}
+                  style={styles.input}
+                />
+                <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>
                   <TouchableOpacity
-                    onPress={() => setPreviewDoc({ title: 'PAN Card', url: panUrl })}
-                    style={styles.docActBtn}
+                    onPress={() => handleUploadDoc('pan')}
+                    disabled={uploading !== null}
+                    style={[styles.docRow, { flex: 1 }]}
                   >
-                    <Eye size={15} color={COLORS.shopBlue} />
+                    <Upload size={15} color={COLORS.quickOrange} />
+                    <Text style={styles.docText}>
+                      {uploading === 'pan'
+                        ? 'Uploading PAN...'
+                        : panUrl
+                        ? 'Update PAN Card (Uploaded ✓)'
+                        : 'Upload PAN Card Photo'}
+                    </Text>
                   </TouchableOpacity>
-                  <TouchableOpacity onPress={() => setPanUrl('')} style={styles.docActBtn}>
-                    <Trash2 size={15} color={COLORS.danger} />
-                  </TouchableOpacity>
-                </>
-              ) : null}
-            </View>
+                  {panUrl ? (
+                    <>
+                      <TouchableOpacity
+                        onPress={() => setPreviewDoc({ title: 'PAN Card', url: panUrl })}
+                        style={styles.docActBtn}
+                      >
+                        <Eye size={15} color={COLORS.shopBlue} />
+                      </TouchableOpacity>
+                      <TouchableOpacity onPress={() => setPanUrl('')} style={styles.docActBtn}>
+                        <Trash2 size={15} color={COLORS.danger} />
+                      </TouchableOpacity>
+                    </>
+                  ) : null}
+                </View>
+                {renderSaveFooter()}
+              </>
+            ) : (
+              <View style={styles.viewGroup}>
+                {renderViewRow('Driving License Number', licenseNumber)}
+                {renderDocViewRow('Driving License Document', licenseUrl, 'Driving License')}
+                {renderViewRow('Aadhaar Number', aadhaarNumber)}
+                {renderDocViewRow('Aadhaar Card Document', aadhaarUrl, 'Aadhaar Card')}
+                {renderViewRow('PAN Number', panNumber)}
+                {renderDocViewRow('PAN Card Document', panUrl, 'PAN Card')}
+              </View>
+            )}
           </View>
         )}
 
         {/* TAB 4: BANK & UPI */}
         {activeTab === 'bank' && (
           <View style={styles.card}>
-            <Text style={styles.cardTitle}>Payout Bank Account & UPI</Text>
+            {renderSectionHeader('Payout Bank Account & UPI', 'bank')}
+            {editingSection === 'bank' ? (
+              <>
+                <Text style={styles.fieldLbl}>Verified UPI ID (Instant Settlements)</Text>
+                <TextInput
+                  value={upiId}
+                  onChangeText={setUpiId}
+                  placeholder="name@okicici"
+                  autoCapitalize="none"
+                  style={styles.input}
+                />
 
-            <Text style={styles.fieldLbl}>Verified UPI ID (Instant Settlements)</Text>
-            <TextInput
-              value={upiId}
-              onChangeText={setUpiId}
-              placeholder="name@okicici"
-              autoCapitalize="none"
-              style={styles.input}
-            />
+                <Text style={styles.fieldLbl}>Account Holder Name</Text>
+                <TextInput
+                  value={accountHolder}
+                  onChangeText={setAccountHolder}
+                  placeholder="Name on Bank Account"
+                  style={styles.input}
+                />
 
-            <Text style={styles.fieldLbl}>Account Holder Name</Text>
-            <TextInput
-              value={accountHolder}
-              onChangeText={setAccountHolder}
-              placeholder="Name on Bank Account"
-              style={styles.input}
-            />
+                <Text style={styles.fieldLbl}>Bank Account Number</Text>
+                <TextInput
+                  value={accountNumber}
+                  onChangeText={setAccountNumber}
+                  placeholder="Account Number"
+                  keyboardType="number-pad"
+                  style={styles.input}
+                />
 
-            <Text style={styles.fieldLbl}>Bank Account Number</Text>
-            <TextInput
-              value={accountNumber}
-              onChangeText={setAccountNumber}
-              placeholder="Account Number"
-              keyboardType="number-pad"
-              style={styles.input}
-            />
+                <Text style={styles.fieldLbl}>IFSC Code</Text>
+                <TextInput
+                  value={ifsc}
+                  onChangeText={setIfsc}
+                  placeholder="e.g. HDFC0001234"
+                  autoCapitalize="characters"
+                  style={styles.input}
+                />
 
-            <Text style={styles.fieldLbl}>IFSC Code</Text>
-            <TextInput
-              value={ifsc}
-              onChangeText={setIfsc}
-              placeholder="e.g. HDFC0001234"
-              autoCapitalize="characters"
-              style={styles.input}
-            />
-
-            <Text style={styles.fieldLbl}>Bank Name</Text>
-            <TextInput
-              value={bankName}
-              onChangeText={setBankName}
-              placeholder="Bank & Branch Name"
-              style={styles.input}
-            />
+                <Text style={styles.fieldLbl}>Bank Name</Text>
+                <TextInput
+                  value={bankName}
+                  onChangeText={setBankName}
+                  placeholder="Bank & Branch Name"
+                  style={styles.input}
+                />
+                {renderSaveFooter()}
+              </>
+            ) : (
+              <View style={styles.viewGroup}>
+                {renderViewRow('Verified UPI ID', upiId)}
+                {renderViewRow('Account Holder Name', accountHolder)}
+                {renderViewRow('Bank Account Number', accountNumber)}
+                {renderViewRow('IFSC Code', ifsc)}
+                {renderViewRow('Bank Name', bankName)}
+              </View>
+            )}
           </View>
         )}
 
         {/* TAB 5: SKILLS & RADIUS */}
         {activeTab === 'skills' && (
           <View style={styles.card}>
-            <Text style={styles.cardTitle}>Partner Role, Radius & Skills</Text>
-
-            <Text style={styles.fieldLbl}>Partner Mode</Text>
-            <View style={{ gap: 8 }}>
-              {PARTNER_TYPES.map((pt) => {
-                const active = partnerType === pt.id;
-                return (
-                  <TouchableOpacity
-                    key={pt.id}
-                    onPress={() => setPartnerType(pt.id)}
-                    style={[styles.roleRow, active && styles.roleRowActive]}
-                  >
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.roleTitle}>{pt.label}</Text>
-                      <Text style={styles.roleSub}>{pt.sub}</Text>
-                    </View>
-                    {active && <Check size={16} color={COLORS.quickOrange} />}
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
-
-            <Text style={styles.fieldLbl}>Service Radius (km)</Text>
-            <View style={styles.radiusRow}>
-              {RADIUS_CHOICES.map((r) => (
-                <TouchableOpacity
-                  key={r}
-                  onPress={() => setRadius(r)}
-                  style={[styles.radPill, radius === r && styles.radPillActive]}
-                >
-                  <Text style={[styles.radText, radius === r && { color: COLORS.white }]}>
-                    {r} km
-                  </Text>
-                </TouchableOpacity>
-              ))}
-            </View>
-
-            <Text style={styles.fieldLbl}>Experience (Years)</Text>
-            <TextInput
-              value={experienceYears}
-              onChangeText={setExperienceYears}
-              keyboardType="number-pad"
-              placeholder="1"
-              style={styles.input}
-            />
-
-            {(partnerType === 'service' || partnerType === 'both') && (
+            {renderSectionHeader('Partner Role, Radius & Skills', 'skills')}
+            {editingSection === 'skills' ? (
               <>
-                <Text style={styles.fieldLbl}>Service Skills (Select applicable)</Text>
-                <View style={styles.skillWrap}>
-                  {skillOptions.map((sk) => {
-                    const checked = skills.includes(sk.id) || skills.includes(sk.name);
+                <Text style={styles.fieldLbl}>Partner Mode</Text>
+                <View style={{ gap: 8 }}>
+                  {PARTNER_TYPES.map((pt) => {
+                    const active = partnerType === pt.id;
                     return (
                       <TouchableOpacity
-                        key={sk.id}
-                        onPress={() => toggleSkill(sk.id)}
-                        style={[styles.skillPill, checked && styles.skillPillActive]}
+                        key={pt.id}
+                        onPress={() => setPartnerType(pt.id)}
+                        style={[styles.roleRow, active && styles.roleRowActive]}
                       >
-                        <Text style={[styles.skillTxt, checked && { color: COLORS.quickOrange }]}>
-                          {checked ? '✓ ' : ''}
-                          {sk.name}
-                        </Text>
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.roleTitle}>{pt.label}</Text>
+                          <Text style={styles.roleSub}>{pt.sub}</Text>
+                        </View>
+                        {active && <Check size={16} color={COLORS.quickOrange} />}
                       </TouchableOpacity>
                     );
                   })}
                 </View>
+
+                <Text style={styles.fieldLbl}>Service Radius (km)</Text>
+                <View style={styles.radiusRow}>
+                  {RADIUS_CHOICES.map((r) => (
+                    <TouchableOpacity
+                      key={r}
+                      onPress={() => setRadius(r)}
+                      style={[styles.radPill, radius === r && styles.radPillActive]}
+                    >
+                      <Text style={[styles.radText, radius === r && { color: COLORS.white }]}>
+                        {r} km
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+
+                <Text style={styles.fieldLbl}>Experience (Years)</Text>
+                <TextInput
+                  value={experienceYears}
+                  onChangeText={setExperienceYears}
+                  keyboardType="number-pad"
+                  placeholder="1"
+                  style={styles.input}
+                />
+
+                {(partnerType === 'service' || partnerType === 'both') && (
+                  <>
+                    <Text style={styles.fieldLbl}>Service Skills (Select applicable)</Text>
+                    <View style={styles.skillWrap}>
+                      {skillOptions.map((sk) => {
+                        const checked = skills.includes(sk.id) || skills.includes(sk.name);
+                        return (
+                          <TouchableOpacity
+                            key={sk.id}
+                            onPress={() => toggleSkill(sk.id)}
+                            style={[styles.skillPill, checked && styles.skillPillActive]}
+                          >
+                            <Text style={[styles.skillTxt, checked && { color: COLORS.quickOrange }]}>
+                              {checked ? '✓ ' : ''}
+                              {sk.name}
+                            </Text>
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </View>
+                  </>
+                )}
+                {renderSaveFooter()}
               </>
+            ) : (
+              <View style={styles.viewGroup}>
+                {renderViewRow(
+                  'Partner Mode',
+                  PARTNER_TYPES.find((pt) => pt.id === partnerType)?.label || partnerType
+                )}
+                {renderViewRow('Service Radius', `${radius} km`)}
+                {renderViewRow('Experience', `${experienceYears || '1'} yr(s)`)}
+                {(partnerType === 'service' || partnerType === 'both') &&
+                  renderViewRow(
+                    'Selected Service Skills',
+                    skills.length > 0
+                      ? skills
+                          .map((sid) => skillOptions.find((o) => o.id === sid || o.name === sid)?.name || sid)
+                          .join(', ')
+                      : 'None selected'
+                  )}
+              </View>
             )}
           </View>
         )}
@@ -900,18 +1059,7 @@ export const RiderProfileScreen: React.FC = () => {
           </View>
         )}
 
-        {activeTab !== 'alerts' && (
-          <TouchableOpacity disabled={saving} onPress={handleSave} style={styles.saveBtn}>
-            {saving ? (
-              <ActivityIndicator color={COLORS.white} />
-            ) : (
-              <>
-                <Save size={16} color={COLORS.white} />
-                <Text style={styles.saveBtnText}>Save Profile & KYC</Text>
-              </>
-            )}
-          </TouchableOpacity>
-        )}
+        {/* Section-specific edit controls save inside each card */}
       </ScrollView>
 
       {/* Document Image Preview Modal */}
@@ -1209,4 +1357,65 @@ const styles = StyleSheet.create({
     borderRadius: 10,
   },
   photoUploadBtnTxt: { color: COLORS.white, fontSize: 12, fontWeight: '800' },
+  sectionHeadRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    marginBottom: 6,
+  },
+  editSectionBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 9,
+    borderWidth: 1,
+    borderColor: '#FED7AA',
+    backgroundColor: '#FFF7ED',
+  },
+  editSectionTxt: { fontSize: 11.5, fontWeight: '800', color: COLORS.quickOrange },
+  cancelEditBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 9,
+    backgroundColor: '#F1F5F9',
+  },
+  cancelEditTxt: { fontSize: 11.5, fontWeight: '700', color: COLORS.slate },
+  viewGroup: { gap: 8, marginTop: 2 },
+  viewRow: {
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    borderRadius: 11,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    gap: 2,
+  },
+  viewLabel: { fontSize: 10.5, fontWeight: '800', color: COLORS.slate, textTransform: 'uppercase' },
+  viewValue: { fontSize: 13, fontWeight: '700', color: COLORS.graphite },
+  viewPreviewPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 8,
+    backgroundColor: '#EFF6FF',
+  },
+  viewPreviewTxt: { fontSize: 11, fontWeight: '800', color: COLORS.shopBlue },
+  editFooterRow: { flexDirection: 'row', gap: 10, marginTop: 12, alignItems: 'center' },
+  cancelFooterBtn: {
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    backgroundColor: '#F8FAFC',
+  },
+  cancelFooterTxt: { fontSize: 13, fontWeight: '800', color: COLORS.slate },
 });

@@ -1,7 +1,9 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  Animated,
+  Easing,
   Image,
   Modal,
   RefreshControl,
@@ -78,6 +80,59 @@ export const RiderRadarScreen: React.FC = () => {
   useEffect(() => {
     refreshNotifications();
   }, [refreshNotifications]);
+
+  // Animated Radar Sweep + Pulse (matching website RiderDashboard.tsx)
+  const spinAnim = useRef(new Animated.Value(0)).current;
+  const pulseAnim = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    if (!isOnline || broadcasts.length > 0 || activeDelivery) {
+      spinAnim.setValue(0);
+      pulseAnim.setValue(0);
+      return;
+    }
+    const spinLoop = Animated.loop(
+      Animated.timing(spinAnim, {
+        toValue: 1,
+        duration: 2400,
+        easing: Easing.linear,
+        useNativeDriver: true,
+      })
+    );
+    const pulseLoop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(pulseAnim, {
+          toValue: 1,
+          duration: 1400,
+          easing: Easing.out(Easing.ease),
+          useNativeDriver: true,
+        }),
+        Animated.timing(pulseAnim, {
+          toValue: 0,
+          duration: 0,
+          useNativeDriver: true,
+        }),
+      ])
+    );
+    spinLoop.start();
+    pulseLoop.start();
+    return () => {
+      spinLoop.stop();
+      pulseLoop.stop();
+    };
+  }, [isOnline, broadcasts.length, activeDelivery, spinAnim, pulseAnim]);
+
+  const spinDeg = spinAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: ['0deg', '360deg'],
+  });
+  const outerScale = pulseAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0.9, 1.38],
+  });
+  const outerOpacity = pulseAnim.interpolate({
+    inputRange: [0, 0.4, 1],
+    outputRange: [0.75, 0.35, 0],
+  });
 
   const handleSyncGps = async () => {
     setSyncingGps(true);
@@ -394,9 +449,9 @@ export const RiderRadarScreen: React.FC = () => {
               </TouchableOpacity>
             </View>
 
-            {/* 7. 4 Metric Cards Grid (2×2) Matching Website */}
+            {/* 7. Live Partner KPI Cards */}
             <View style={styles.kpiGrid}>
-              <View style={styles.kpiCard}>
+              <View style={[styles.kpiCard, { width: '100%' }]}>
                 <View style={styles.kpiHead}>
                   <Text style={styles.kpiLabel}>Wallet Balance</Text>
                   <TrendingUp size={14} color={isNegative ? '#D97706' : '#059669'} />
@@ -426,17 +481,6 @@ export const RiderRadarScreen: React.FC = () => {
                 <Text style={styles.kpiVal}>{profile?.serviceRadiusKm || 25} km</Text>
                 <Text style={styles.kpiSub}>Coverage distance</Text>
               </View>
-
-              <View style={styles.kpiCard}>
-                <View style={styles.kpiHead}>
-                  <Text style={styles.kpiLabel}>Partner Rating</Text>
-                  <Clock size={14} color="#D97706" />
-                </View>
-                <Text style={[styles.kpiVal, { color: '#D97706' }]}>
-                  ★ {profile?.rating ? Number(profile.rating).toFixed(1) : '5.0'}
-                </Text>
-                <Text style={styles.kpiSub}>Top rated tier</Text>
-              </View>
             </View>
 
             {/* 8. Radar Standby Screen OR Available Broadcasts */}
@@ -455,9 +499,22 @@ export const RiderRadarScreen: React.FC = () => {
               </View>
             ) : broadcasts.length === 0 ? (
               <View style={styles.standbyCard}>
-                <View style={styles.radarRingOuter}>
-                  <View style={styles.radarRingInner}>
-                    <Radar size={28} color={COLORS.quickOrange} />
+                <View style={styles.radarRingWrap}>
+                  <Animated.View
+                    style={[
+                      styles.radarPingRing,
+                      {
+                        opacity: outerOpacity,
+                        transform: [{ scale: outerScale }],
+                      },
+                    ]}
+                  />
+                  <View style={styles.radarRingOuter}>
+                    <View style={styles.radarRingInner}>
+                      <Animated.View style={{ transform: [{ rotate: spinDeg }] }}>
+                        <Radar size={28} color={COLORS.quickOrange} />
+                      </Animated.View>
+                    </View>
                   </View>
                 </View>
                 <Text style={styles.standbyTitle}>Radar Active — Listening for Dispatches</Text>
@@ -789,6 +846,21 @@ const styles = StyleSheet.create({
     backgroundColor: '#F1F5F9',
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  radarRingWrap: {
+    width: 108,
+    height: 108,
+    alignItems: 'center',
+    justifyContent: 'center',
+    position: 'relative',
+  },
+  radarPingRing: {
+    position: 'absolute',
+    width: 88,
+    height: 88,
+    borderRadius: 44,
+    borderWidth: 2,
+    borderColor: COLORS.quickOrange,
   },
   radarRingOuter: {
     width: 88,

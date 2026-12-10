@@ -24,6 +24,7 @@ import {
 import { COLORS } from '../../constants/theme';
 import { resolveImageUrl } from '../../components/ProductDetailModal';
 import { BrandLogo } from '../../components/BrandLogo';
+import { AnimatedEntranceCard } from '../../components/AnimatedEntranceCard';
 import type { Product } from '../../types';
 
 const PASTEL_COLORS = [
@@ -303,7 +304,7 @@ export const VerticalShopView: React.FC<Props> = ({
   const pad2 = (n: number) => String(n).padStart(2, '0');
   const activeBanner = banners.length > 0 ? banners[currentSlide % banners.length] : null;
 
-  const renderProductCard = (p: Product) => {
+  const renderProductCard = (p: Product, idx = 0) => {
     const qty = getItemQty(p.id);
     const liked = wishlistIds.includes(p.id);
     const outOfStock = Boolean(p.isOutOfStock || (typeof p.stock === 'number' && p.stock <= 0));
@@ -314,12 +315,11 @@ export const VerticalShopView: React.FC<Props> = ({
         : 0;
 
     return (
-      <TouchableOpacity
-        key={p.id}
-        activeOpacity={0.9}
-        onPress={() => onOpenProduct(p)}
-        style={styles.card}
-      >
+      <AnimatedEntranceCard key={p.id} index={idx} style={styles.card}>
+        <TouchableOpacity
+          activeOpacity={0.9}
+          onPress={() => onOpenProduct(p)}
+        >
         <View style={styles.cardImgWrap}>
           <Image
             source={{ uri: resolveImageUrl(p.image) }}
@@ -398,7 +398,8 @@ export const VerticalShopView: React.FC<Props> = ({
             </TouchableOpacity>
           </View>
         )}
-      </TouchableOpacity>
+        </TouchableOpacity>
+      </AnimatedEntranceCard>
     );
   };
 
@@ -732,7 +733,7 @@ export const VerticalShopView: React.FC<Props> = ({
             </View>
 
             <View style={styles.grid}>
-              {catSec.products.map((p) => renderProductCard(p))}
+              {catSec.products.map((p, idx) => renderProductCard(p, idx))}
             </View>
           </View>
         ))

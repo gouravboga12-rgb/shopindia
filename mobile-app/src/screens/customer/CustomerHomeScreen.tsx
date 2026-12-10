@@ -1,10 +1,15 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
   View,
   Text,
   TextInput,
   TouchableOpacity,
   ScrollView,
+  Animated,
+  AppState,
+  LayoutAnimation,
+  Platform,
+  UIManager,
   Image,
   ActivityIndicator,
   RefreshControl,
@@ -12,7 +17,7 @@ import {
   StyleSheet,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useNavigation } from '@react-navigation/native';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import {
   MapPin,
   Search,
@@ -36,6 +41,10 @@ import { VerticalShopView } from './VerticalShopView';
 import { VerticalQuickView } from './VerticalQuickView';
 import { VerticalServicesView } from './VerticalServicesView';
 import type { Product } from '../../types';
+
+if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
+  UIManager.setLayoutAnimationEnabledExperimental(true);
+}
 
 export const CustomerHomeScreen: React.FC = () => {
   const navigation = useNavigation<any>();
@@ -77,6 +86,7 @@ export const CustomerHomeScreen: React.FC = () => {
   const [pinInput, setPinInput] = useState(selectedLocation.pincode);
   const [cityInput, setCityInput] = useState(selectedLocation.city);
   const [detectingGps, setDetectingGps] = useState(false);
+  const scrollY = useRef(new Animated.Value(0)).current;
 
   const fetchStorefront = useCallback(async () => {
     try {
@@ -122,6 +132,20 @@ export const CustomerHomeScreen: React.FC = () => {
 
   useEffect(() => {
     fetchStorefront();
+  }, [fetchStorefront]);
+
+  // Refresh live storefront when returning to Home tab or resuming app
+  useFocusEffect(
+    useCallback(() => {
+      fetchStorefront();
+    }, [fetchStorefront])
+  );
+
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') fetchStorefront();
+    });
+    return () => sub.remove();
   }, [fetchStorefront]);
 
   // Open exact shared product when launched via deep link (shopindia://product/:id)
@@ -232,10 +256,23 @@ export const CustomerHomeScreen: React.FC = () => {
     navigation.navigate('Cart');
   };
 
+  const headerBorderElevation = scrollY.interpolate({
+    inputRange: [0, 40],
+    outputRange: [0, 4],
+    extrapolate: 'clamp',
+  });
+
+  const switchVertical = (v: 'shop' | 'quick' | 'services') => {
+    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+    setActiveVertical(v);
+    setSelectedCategory('ALL');
+    setSearchQuery('');
+  };
+
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
       {/* Top Header Matching Website MobileApp.tsx (3-Card Deck + Location/Icons + Blue Search Pill) */}
-      <View style={styles.headerShell}>
+      <Animated.View style={[styles.headerShell, { elevation: headerBorderElevation }]}>
         {/* Row 1: 3-Card Multi-Vertical Switcher Deck */}
         <View style={styles.modeDeck}>
           {/* Card 1: ShopIndia Logo */}
@@ -244,11 +281,7 @@ export const CustomerHomeScreen: React.FC = () => {
             return (
               <TouchableOpacity
                 activeOpacity={0.85}
-                onPress={() => {
-                  setActiveVertical('shop');
-                  setSelectedCategory('ALL');
-                  setSearchQuery('');
-                }}
+                onPress={() => switchVertical('shop')}
                 style={[
                   styles.modePill,
                   styles.modePillCenter,
@@ -306,17 +339,13 @@ export const CustomerHomeScreen: React.FC = () => {
             );
           })()}
 
-          {/* Card 2: Quick 10 Min */}
+          {/* Card 2: Quick Delivery */}
           {(() => {
             const active = activeVertical === 'quick';
             return (
               <TouchableOpacity
                 activeOpacity={0.85}
-                onPress={() => {
-                  setActiveVertical('quick');
-                  setSelectedCategory('ALL');
-                  setSearchQuery('');
-                }}
+                onPress={() => switchVertical('quick')}
                 style={[
                   styles.modePill,
                   active
@@ -361,7 +390,7 @@ export const CustomerHomeScreen: React.FC = () => {
                     ]}
                     numberOfLines={1}
                   >
-                    10 MIN
+                    15-30 MIN
                   </Text>
                 </View>
                 {active && <View style={styles.activeDeckBar} />}
@@ -375,11 +404,7 @@ export const CustomerHomeScreen: React.FC = () => {
             return (
               <TouchableOpacity
                 activeOpacity={0.85}
-                onPress={() => {
-                  setActiveVertical('services');
-                  setSelectedCategory('ALL');
-                  setSearchQuery('');
-                }}
+                onPress={() => switchVertical('services')}
                 style={[
                   styles.modePill,
                   active
@@ -495,10 +520,15 @@ export const CustomerHomeScreen: React.FC = () => {
             </TouchableOpacity>
           )}
         </View>
-      </View>
+      </Animated.View>
 
-      <ScrollView
+      <Animated.ScrollView
         showsVerticalScrollIndicator={false}
+        onScroll={Animated.event(
+          [{ nativeEvent: { contentOffset: { y: scrollY } } }],
+          { useNativeDriver: false }
+        )}
+        scrollEventThrottle={16}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
@@ -526,6 +556,7 @@ export const CustomerHomeScreen: React.FC = () => {
         ) : activeVertical === 'services' ? (
           <VerticalServicesView
             products={searchedProducts}
+            categories={categories}
             city={selectedLocation.city}
             pincode={selectedLocation.pincode}
             onOpenService={setDetailProduct}
@@ -552,7 +583,7 @@ export const CustomerHomeScreen: React.FC = () => {
             onToggleWishlist={handleToggleWishlist}
           />
         )}
-      </ScrollView>
+      </Animated.ScrollView>
 
       <ProductDetailModal
         product={detailProduct}

@@ -88,15 +88,14 @@ function formatProductRecord(p, options = {}) {
   }
   if (!resolvedCategory && p.vendor?.category) resolvedCategory = p.vendor.category;
 
-  let prepTime = '10-15 min';
+  let prepTime = subVertical === 'food' ? '25-30 mins' : '15-25 mins';
   if (vertical === 'quick') {
     if (distanceKm != null) {
-      if (distanceKm <= 5) prepTime = '10-15 min';
-      else if (distanceKm <= 15) prepTime = '25-35 min';
-      else if (distanceKm <= 50) prepTime = '45-60 min';
-      else prepTime = 'Same-Day Express';
-    } else {
-      prepTime = subVertical === 'food' ? '20-30 min' : '10-15 min';
+      if (subVertical === 'food') {
+        prepTime = distanceKm <= 5 ? '25-30 mins' : '30-40 mins';
+      } else {
+        prepTime = distanceKm <= 5 ? '15-20 mins' : distanceKm <= 15 ? '25-35 mins' : distanceKm <= 50 ? '45-60 mins' : 'Same-Day Express';
+      }
     }
   } else if (vertical === 'services') {
     prepTime = isServiceAvailable ? 'Arrives in 45 min' : 'Currently Unavailable';
@@ -159,6 +158,8 @@ function formatProductRecord(p, options = {}) {
       distanceKm: distanceKm != null ? distanceKm : undefined,
     },
     distanceKm: distanceKm != null ? distanceKm : undefined,
+    isQuickAvailable: vertical === 'quick' ? options.isQuickAvailable !== false : undefined,
+    outsideDeliveryZone: vertical === 'quick' ? Boolean(options.outsideDeliveryZone) : undefined,
     isServiceAvailable: vertical === 'services' ? isServiceAvailable : undefined,
     nearbyTechniciansCount: vertical === 'services' ? nearbyTechniciansCount : undefined,
     isVeg: (() => {
@@ -276,8 +277,10 @@ router.get('/', async (req, res) => {
       }
 
       let distanceKm = null;
+      let isQuickAvailable = true;
+      let outsideDeliveryZone = false;
 
-      // ─── Hyper-Local Filtering for Quick Commerce ──────────────────────────
+      // ─── Hyper-Local Availability Check for Quick Commerce ─────────────────
       if (p.fulfillmentType === 'quick_commerce') {
         // If vendor explicitly turned off quick orders, is offline, or is inactive, exclude
         if (p.vendor && (p.vendor.isActive === false || p.vendor.supportsQuick === false || p.vendor.isOnline === false)) {
@@ -289,15 +292,16 @@ router.get('/', async (req, res) => {
         if (customerLat !== null && customerLng !== null) {
           if (p.vendor?.lat != null && p.vendor?.lng != null) {
             const dist = haversineDistanceKm(customerLat, customerLng, p.vendor.lat, p.vendor.lng);
-            if (dist > maxRadius) {
-              // Beyond vendor's delivery radius -> exclude from quick catalog
-              continue;
-            }
             distanceKm = Math.round(dist * 10) / 10;
+            if (dist > maxRadius) {
+              isQuickAvailable = false;
+              outsideDeliveryZone = true;
+            }
           } else if (customerCity && p.vendor?.city) {
             const vendorCity = p.vendor.city.toLowerCase();
             if (!vendorCity.includes(customerCity) && !customerCity.includes(vendorCity)) {
-              continue;
+              isQuickAvailable = false;
+              outsideDeliveryZone = true;
             }
           }
         } else if (customerCity || customerPincode) {
@@ -311,7 +315,8 @@ router.get('/', async (req, res) => {
             matched = true;
           }
           if (!matched && (p.vendor?.city || p.vendor?.pincode)) {
-            continue;
+            isQuickAvailable = false;
+            outsideDeliveryZone = true;
           }
         }
       }
@@ -360,11 +365,23 @@ router.get('/', async (req, res) => {
           vertical,
           subVertical,
           distanceKm,
+          isQuickAvailable,
+          outsideDeliveryZone,
           isServiceAvailable,
           nearbyTechniciansCount,
         })
       );
     }
+
+    // Prioritize in-radius quick commerce items ahead of out-of-zone items
+    mapped.sort((a, b) => {
+      if (a.vertical === 'quick' && b.vertical === 'quick') {
+        const aAvail = a.isQuickAvailable !== false ? 0 : 1;
+        const bAvail = b.isQuickAvailable !== false ? 0 : 1;
+        if (aAvail !== bAvail) return aAvail - bAvail;
+      }
+      return 0;
+    });
 
     res.json(mapped);
   } catch (err) {

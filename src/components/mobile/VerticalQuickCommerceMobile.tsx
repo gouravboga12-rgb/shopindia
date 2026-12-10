@@ -189,9 +189,9 @@ export const VerticalQuickCommerceMobile: React.FC = () => {
       >
         <span className="flex items-center gap-1.5">
           <Clock size={13} className="animate-pulse" />
-          {activeSubVertical === 'grocery' && 'Delivered in 10-15 mins'}
+          {activeSubVertical === 'grocery' && 'Delivered in 15-25 mins'}
           {activeSubVertical === 'food' && 'Hot & fresh in 25-30 mins'}
-          {activeSubVertical === 'pharmacy' && 'Verified Pharmacy Delivery'}
+          {activeSubVertical === 'pharmacy' && 'Verified Pharmacy in 20-30 mins'}
         </span>
         <span
           className={`text-[10px] uppercase tracking-wider text-white px-2 py-0.5 rounded-full font-black ${
@@ -202,7 +202,7 @@ export const VerticalQuickCommerceMobile: React.FC = () => {
               : 'bg-blue-600'
           }`}
         >
-          {activeSubVertical === 'grocery' ? '10 MINS' : activeSubVertical === 'food' ? 'KITCHEN' : 'RX PHARMA'}
+          {activeSubVertical === 'grocery' ? '15-25 MINS' : activeSubVertical === 'food' ? '25-30 MINS' : 'RX PHARMA'}
         </span>
       </div>
 
@@ -311,7 +311,7 @@ export const VerticalQuickCommerceMobile: React.FC = () => {
               <Zap className="w-7 h-7 fill-emerald-500 text-emerald-600" />
             </div>
             <div className="space-y-1">
-              <h4 className="font-extrabold text-base text-slate-800">10-Min Delivery Unavailable Here</h4>
+              <h4 className="font-extrabold text-base text-slate-800">Express Delivery Unavailable Here</h4>
               <p className="text-xs text-slate-500 max-w-xs mx-auto leading-relaxed">
                 Hyperlocal quick stores haven't arrived in <span className="font-semibold text-slate-700">{location || 'your area'}</span> yet. Enjoy 10,000+ products via Pan-India delivery!
               </p>
@@ -401,8 +401,13 @@ export const VerticalQuickCommerceMobile: React.FC = () => {
 
                 <div className="flex items-center gap-1 text-[10px] font-extrabold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded w-max">
                   <Clock size={9} />
-                  <span>{product.deliveryTime || (activeSubVertical === 'grocery' ? '10-15 Min' : '25 Min')}</span>
+                  <span>{product.prepTime || product.deliveryTime || (activeSubVertical === 'food' ? '25-30 mins' : '15-25 mins')}</span>
                 </div>
+                {(product as any).outsideDeliveryZone && (
+                  <div className="text-[9.5px] font-bold text-amber-800 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded w-max mt-1">
+                    From {(product as any).vendor?.city || 'Another Hub'} • Out of Zone
+                  </div>
+                )}
               </div>
 
               {/* Title */}
@@ -428,6 +433,15 @@ export const VerticalQuickCommerceMobile: React.FC = () => {
                     className="w-full py-1.5 border border-red-200 bg-slate-100 text-red-600 text-[10px] font-black rounded-lg uppercase tracking-wider cursor-not-allowed"
                   >
                     Out of Stock
+                  </button>
+                ) : (product as any).outsideDeliveryZone ? (
+                  <button
+                    type="button"
+                    disabled
+                    onClick={(e) => e.stopPropagation()}
+                    className="w-full py-1.5 border border-amber-200 bg-amber-50 text-amber-800 text-[10px] font-bold rounded-lg cursor-not-allowed"
+                  >
+                    Outside Delivery Radius
                   </button>
                 ) : qty === 0 ? (
                   <div className="grid grid-cols-2 gap-1.5">

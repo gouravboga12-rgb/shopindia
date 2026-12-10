@@ -10,6 +10,7 @@ import {
   KeyboardAvoidingView,
   Platform,
   Image,
+  Alert,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
@@ -35,6 +36,7 @@ import {
   Navigation,
 } from 'lucide-react-native';
 import { api } from '../../api/client';
+import { resolveImageUrl } from '../../components/ProductDetailModal';
 import { useAuth } from '../../context/AuthContext';
 import { COLORS, PORTAL_META } from '../../constants/theme';
 import type { AppVariant, PortalRole } from '../../types';
@@ -268,9 +270,8 @@ export const PortalHubLoginScreen: React.FC = () => {
 
     const result = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ['images'],
-      allowsEditing: docType === 'photo',
-      aspect: docType === 'photo' ? [1, 1] : undefined,
-      quality: 0.65,
+      allowsEditing: false,
+      quality: 0.45,
       base64: true,
     });
     if (result.canceled || !result.assets?.[0]) return;
@@ -292,7 +293,9 @@ export const PortalHubLoginScreen: React.FC = () => {
       if (docType === 'dl') setLicenseUrl(url);
       if (docType === 'photo') setPhotoUrl(url);
     } catch (err: any) {
-      setError(err?.message || `Failed to upload ${docType.toUpperCase()} file.`);
+      const msg = err?.message || `Failed to upload ${docType.toUpperCase()} file.`;
+      setError(msg);
+      Alert.alert('Upload Failed', msg);
     } finally {
       setUploadingDoc(null);
     }
@@ -689,8 +692,13 @@ export const PortalHubLoginScreen: React.FC = () => {
                               disabled={uploadingDoc !== null}
                               style={styles.riderPhotoBtn}
                             >
-                              {photoUrl ? (
-                                <Image source={{ uri: photoUrl }} style={styles.riderPhotoPreview} />
+                              {uploadingDoc === 'photo' ? (
+                                <ActivityIndicator size="small" color={COLORS.quickOrange} />
+                              ) : photoUrl ? (
+                                <Image
+                                  source={{ uri: resolveImageUrl(photoUrl) }}
+                                  style={styles.riderPhotoPreview}
+                                />
                               ) : (
                                 <Camera size={22} color={COLORS.quickOrange} />
                               )}
@@ -698,7 +706,11 @@ export const PortalHubLoginScreen: React.FC = () => {
                             <View style={{ flex: 1 }}>
                               <Text style={styles.label}>Partner Profile Photo</Text>
                               <Text style={styles.photoHint}>
-                                {photoUrl ? 'Profile photo uploaded ✓' : 'Tap icon to upload clear selfie/photo'}
+                                {uploadingDoc === 'photo'
+                                  ? 'Uploading profile photo...'
+                                  : photoUrl
+                                  ? 'Profile photo uploaded ✓'
+                                  : 'Tap icon to upload clear selfie/photo'}
                               </Text>
                             </View>
                           </View>

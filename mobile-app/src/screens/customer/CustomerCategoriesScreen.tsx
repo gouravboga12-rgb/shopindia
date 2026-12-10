@@ -11,7 +11,7 @@ import {
   StyleSheet,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useNavigation } from '@react-navigation/native';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import {
   Search,
   Star,
@@ -35,7 +35,7 @@ function normalizeVertical(v?: string): VerticalType {
   if (!v) return 'shop';
   const lower = String(v).toLowerCase();
   if (lower.startsWith('quick')) return 'quick';
-  if (lower.startsWith('service')) return 'services';
+  if (lower.startsWith('service') || lower.startsWith('hvac') || lower.includes('service')) return 'services';
   return 'shop';
 }
 
@@ -62,9 +62,9 @@ const MODULE_INFO: Record<
   },
   quick: {
     title: 'Quick Categories',
-    subtitle: '10-15 Min Groceries, Food, Dairy & Pharmacy',
+    subtitle: '15-30 Min Groceries, Food, Dairy & Pharmacy',
     searchPlaceholder: 'Search grocery, food & pharmacy categories...',
-    productSearchPlaceholder: 'Search Quick 10-Min items in this category...',
+    productSearchPlaceholder: 'Search Quick items in this category...',
     emptyText: 'No quick categories found',
     accent: COLORS.quickOrange,
     icon: Zap,
@@ -123,6 +123,12 @@ export const CustomerCategoriesScreen: React.FC = () => {
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  useFocusEffect(
+    useCallback(() => {
+      loadData();
+    }, [loadData])
+  );
 
   const currentModule = MODULE_INFO[activeVertical] || MODULE_INFO.shop;
   const ModuleIcon = currentModule.icon;

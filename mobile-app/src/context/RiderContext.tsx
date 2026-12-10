@@ -96,6 +96,7 @@ export const RiderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const promptInFlightRef = useRef(false);
   const bgPromptedRef = useRef(false);
   const servicesEnabledRef = useRef(true);
+  const statusToggleLockUntilRef = useRef<number>(0);
 
   const syncGpsLocation = useCallback(async (): Promise<{
     success: boolean;
@@ -271,7 +272,9 @@ export const RiderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
       if (profRes?.profile) {
         setProfile(profRes.profile);
-        setIsOnline(profRes.profile.isOnline !== false);
+        if (Date.now() > statusToggleLockUntilRef.current) {
+          setIsOnline(profRes.profile.isOnline !== false);
+        }
       }
 
       const nextActive = activeRes?.activeJob || activeRes?.activeDelivery || null;
@@ -573,26 +576,54 @@ export const RiderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const toggleOnline = useCallback(async () => {
     const nextVal = !isOnline;
+    statusToggleLockUntilRef.current = Date.now() + 5000;
     setIsOnline(nextVal);
     try {
-      let coords: any = {};
-      if (nextVal) {
-        const perm = await Location.requestForegroundPermissionsAsync();
-        if (perm.granted) {
-          setLocationGranted(true);
-          const pos = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }).catch(() => null);
-          if (pos?.coords) {
-            coords = { currentLat: pos.coords.latitude, currentLng: pos.coords.longitude };
-          }
+      const coords: Record<string, number> = {};
+      if (lastCoordsRef.current) {
+        coords.currentLat = lastCoordsRef.current.lat;
+        coords.currentLng = lastCoordsRef.current.lng;
+      } else if (profile?.currentLat != null && profile?.currentLng != null) {
+        coords.currentLat = profile.currentLat;
+        coords.currentLng = profile.currentLng;
+      } else if (nextVal) {
+        const lastPos = await Location.getLastKnownPositionAsync().catch(() => null);
+        if (lastPos?.coords) {
+          coords.currentLat = lastPos.coords.latitude;
+          coords.currentLng = lastPos.coords.longitude;
         }
       }
+
       await api.patch('/api/rider/profile/status', { isOnline: nextVal, ...coords });
-      await refreshData();
+      statusToggleLockUntilRef.current = Date.now() + 1500;
+      refreshData().catch(() => {});
+
+      // Acquire fresh GPS fix asynchronously in background without blocking Go Online UI
+      if (nextVal) {
+        Location.getForegroundPermissionsAsync()
+          .then((perm) => {
+            if (perm.granted) {
+              setLocationGranted(true);
+              syncGpsLocation().catch(() => {});
+            } else {
+              Location.requestForegroundPermissionsAsync()
+                .then((reqPerm) => {
+                  if (reqPerm.granted) {
+                    setLocationGranted(true);
+                    syncGpsLocation().catch(() => {});
+                  }
+                })
+                .catch(() => {});
+            }
+          })
+          .catch(() => {});
+      }
     } catch (err: any) {
+      statusToggleLockUntilRef.current = 0;
       setIsOnline(!nextVal);
       Alert.alert('Status Error', err?.message || 'Unable to change online status.');
     }
-  }, [isOnline, refreshData]);
+  }, [isOnline, profile?.currentLat, profile?.currentLng, refreshData, syncGpsLocation]);
 
   const acceptOrder = useCallback(
     async (deliveryId: string) => {

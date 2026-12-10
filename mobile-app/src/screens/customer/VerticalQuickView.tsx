@@ -13,12 +13,13 @@ import { Clock, Zap, Plus, Minus, FileText, Heart, AlertTriangle } from 'lucide-
 import { API_BASE, api } from '../../api/client';
 import { COLORS } from '../../constants/theme';
 import { resolveImageUrl } from '../../components/ProductDetailModal';
+import { AnimatedEntranceCard } from '../../components/AnimatedEntranceCard';
 import type { Product } from '../../types';
 
 const QUICK_DEPARTMENTS = [
-  { id: 'grocery', label: 'Grocery', emoji: '🥦', badge: '10 MINS', accent: '#16A34A', bg: '#ECFDF5' },
-  { id: 'food', label: 'Food & Dining', emoji: '🍲', badge: 'LIVE KITCHENS', accent: '#EA580C', bg: '#FFF7ED' },
-  { id: 'pharmacy', label: 'Pharmacy', emoji: '💊', badge: 'RX VERIFIED', accent: '#2563EB', bg: '#EFF6FF' },
+  { id: 'grocery', label: 'Grocery', emoji: '🥦', badge: '15-25 MINS', accent: '#16A34A', bg: '#ECFDF5' },
+  { id: 'food', label: 'Food & Dining', emoji: '🍲', badge: '25-30 MINS', accent: '#EA580C', bg: '#FFF7ED' },
+  { id: 'pharmacy', label: 'Pharmacy', emoji: '💊', badge: '20-30 MINS', accent: '#2563EB', bg: '#EFF6FF' },
 ] as const;
 
 interface Props {
@@ -170,7 +171,12 @@ export const VerticalQuickView: React.FC<Props> = ({
           <Text style={styles.deptBadgeText}>{activeDeptMeta.badge}</Text>
         </View>
         <Text style={styles.deptBannerTitle}>
-          {activeDeptMeta.emoji} {activeDeptMeta.label} in Minutes
+          {activeDeptMeta.emoji}{' '}
+          {subDept === 'food'
+            ? 'Hot & Fresh Food in 25-30 mins'
+            : subDept === 'pharmacy'
+            ? 'Verified Pharmacy in 20-30 mins'
+            : 'Groceries Delivered in 15-25 mins'}
         </Text>
         <Text style={styles.deptBannerSub}>
           Hyper-local dark stores & kitchens around your pincode
@@ -250,76 +256,89 @@ export const VerticalQuickView: React.FC<Props> = ({
         </View>
       ) : (
         <View style={styles.grid}>
-          {visibleProducts.map((p: any) => {
+          {visibleProducts.map((p: any, idx: number) => {
             const qty = getItemQty(p.id);
             const liked = wishlistIds.includes(p.id);
             const outOfStock = Boolean(p.isOutOfStock || (typeof p.stock === 'number' && p.stock <= 0));
+            const outOfZone = Boolean(p.outsideDeliveryZone || p.isQuickAvailable === false);
             return (
-              <TouchableOpacity key={p.id} activeOpacity={0.9} onPress={() => onOpenProduct(p)} style={styles.card}>
-                <View style={styles.cardImgWrap}>
-                  <Image
-                    source={{ uri: resolveImageUrl(p.image) }}
-                    style={[styles.cardImg, outOfStock && { opacity: 0.45 }]}
-                    resizeMode="contain"
-                  />
-                  <TouchableOpacity onPress={() => onToggleWishlist(p.id)} style={styles.heartBtn}>
-                    <Heart size={13} color={liked ? COLORS.danger : COLORS.slate} fill={liked ? COLORS.danger : 'transparent'} />
-                  </TouchableOpacity>
-                  {outOfStock ? (
-                    <View style={[styles.etaBadge, { backgroundColor: '#DC2626' }]}>
-                      <Text style={[styles.etaText, { color: COLORS.white }]}>OUT OF STOCK</Text>
-                    </View>
-                  ) : (
-                    <View style={styles.etaBadge}>
-                      <Clock size={9} color={activeDeptMeta.accent} />
-                      <Text style={[styles.etaText, { color: activeDeptMeta.accent }]}>
-                        {p.prepTime || '10 MINS'}
-                      </Text>
-                    </View>
-                  )}
-                </View>
-
-                <Text style={styles.cardTitle} numberOfLines={2}>
-                  {p.title}
-                </Text>
-                {p.requiresPrescription && (
-                  <Text style={styles.rxReqText}>Rx Required</Text>
-                )}
-
-                <View style={styles.bottomRow}>
-                  <Text style={styles.price}>₹{Number(p.price || 0).toLocaleString('en-IN')}</Text>
-                </View>
-
-                {outOfStock ? (
-                  <View style={styles.oosBtn}>
-                    <Text style={styles.oosText}>Out of Stock</Text>
-                  </View>
-                ) : (
-                  <View style={styles.actionRow}>
-                    {qty > 0 ? (
-                      <View style={[styles.stepper, { backgroundColor: activeDeptMeta.accent }]}>
-                        <TouchableOpacity onPress={() => onUpdateQty(p.id, qty - 1)}>
-                          <Minus size={12} color={COLORS.white} />
-                        </TouchableOpacity>
-                        <Text style={styles.qtyVal}>{qty}</Text>
-                        <TouchableOpacity onPress={() => onUpdateQty(p.id, qty + 1)}>
-                          <Plus size={12} color={COLORS.white} />
-                        </TouchableOpacity>
+              <AnimatedEntranceCard key={p.id} index={idx} style={styles.card}>
+                <TouchableOpacity activeOpacity={0.9} onPress={() => onOpenProduct(p)}>
+                  <View style={styles.cardImgWrap}>
+                    <Image
+                      source={{ uri: resolveImageUrl(p.image) }}
+                      style={[styles.cardImg, (outOfStock || outOfZone) && { opacity: 0.45 }]}
+                      resizeMode="contain"
+                    />
+                    <TouchableOpacity onPress={() => onToggleWishlist(p.id)} style={styles.heartBtn}>
+                      <Heart size={13} color={liked ? COLORS.danger : COLORS.slate} fill={liked ? COLORS.danger : 'transparent'} />
+                    </TouchableOpacity>
+                    {outOfStock ? (
+                      <View style={[styles.etaBadge, { backgroundColor: '#DC2626' }]}>
+                        <Text style={[styles.etaText, { color: COLORS.white }]}>OUT OF STOCK</Text>
+                      </View>
+                    ) : outOfZone ? (
+                      <View style={[styles.etaBadge, { backgroundColor: '#D97706' }]}>
+                        <Text style={[styles.etaText, { color: COLORS.white }]}>
+                          {p.vendor?.city ? `HUB: ${String(p.vendor.city).toUpperCase()}` : 'OUT OF ZONE'}
+                        </Text>
                       </View>
                     ) : (
-                      <TouchableOpacity
-                        onPress={() => onAddToCart(p)}
-                        style={[styles.addBtn, { borderColor: activeDeptMeta.accent }]}
-                      >
-                        <Text style={[styles.addText, { color: activeDeptMeta.accent }]}>ADD</Text>
-                      </TouchableOpacity>
+                      <View style={styles.etaBadge}>
+                        <Clock size={9} color={activeDeptMeta.accent} />
+                        <Text style={[styles.etaText, { color: activeDeptMeta.accent }]}>
+                          {p.prepTime || (subDept === 'food' ? '25-30 mins' : '15-25 mins')}
+                        </Text>
+                      </View>
                     )}
-                    <TouchableOpacity onPress={() => onBuyNow(p)} style={styles.buyBtn}>
-                      <Text style={styles.buyBtnText}>⚡ Buy</Text>
-                    </TouchableOpacity>
                   </View>
-                )}
-              </TouchableOpacity>
+
+                  <Text style={styles.cardTitle} numberOfLines={2}>
+                    {p.title}
+                  </Text>
+                  {p.requiresPrescription && (
+                    <Text style={styles.rxReqText}>Rx Required</Text>
+                  )}
+
+                  <View style={styles.bottomRow}>
+                    <Text style={styles.price}>₹{Number(p.price || 0).toLocaleString('en-IN')}</Text>
+                  </View>
+
+                  {outOfStock ? (
+                    <View style={styles.oosBtn}>
+                      <Text style={styles.oosText}>Out of Stock</Text>
+                    </View>
+                  ) : outOfZone ? (
+                    <View style={[styles.oosBtn, { backgroundColor: '#FFFBEB', borderColor: '#FDE68A' }]}>
+                      <Text style={[styles.oosText, { color: '#B45309' }]}>Outside Delivery Radius</Text>
+                    </View>
+                  ) : (
+                    <View style={styles.actionRow}>
+                      {qty > 0 ? (
+                        <View style={[styles.stepper, { backgroundColor: activeDeptMeta.accent }]}>
+                          <TouchableOpacity onPress={() => onUpdateQty(p.id, qty - 1)}>
+                            <Minus size={12} color={COLORS.white} />
+                          </TouchableOpacity>
+                          <Text style={styles.qtyVal}>{qty}</Text>
+                          <TouchableOpacity onPress={() => onUpdateQty(p.id, qty + 1)}>
+                            <Plus size={12} color={COLORS.white} />
+                          </TouchableOpacity>
+                        </View>
+                      ) : (
+                        <TouchableOpacity
+                          onPress={() => onAddToCart(p)}
+                          style={[styles.addBtn, { borderColor: activeDeptMeta.accent }]}
+                        >
+                          <Text style={[styles.addText, { color: activeDeptMeta.accent }]}>ADD</Text>
+                        </TouchableOpacity>
+                      )}
+                      <TouchableOpacity onPress={() => onBuyNow(p)} style={styles.buyBtn}>
+                        <Text style={styles.buyBtnText}>⚡ Buy</Text>
+                      </TouchableOpacity>
+                    </View>
+                  )}
+                </TouchableOpacity>
+              </AnimatedEntranceCard>
             );
           })}
         </View>

@@ -200,7 +200,7 @@ export const MobileApp: React.FC = () => {
                       Quick
                     </span>
                     <span className={`text-[8.5px] font-extrabold uppercase mt-0.5 ${isActive ? 'text-amber-100' : 'text-orange-700'}`}>
-                      10 Min
+                      15-30 Min
                     </span>
                   </div>
                   {isActive && (
@@ -457,7 +457,7 @@ export const MobileApp: React.FC = () => {
                   onClick={() => { setCurrentVertical('quick'); setDrawerOpen(false); }}
                   className={`flex items-center gap-3 px-5 py-3 text-left border-l-4 ${currentVertical === 'quick' ? 'border-brand-green bg-green-50/30 text-brand-green' : 'border-transparent text-brand-graphite'}`}
                 >
-                  10 Min Delivery (Groceries)
+                  Quick Delivery (15-30 Mins)
                 </button>
                 <button
                   onClick={() => { setCurrentVertical('services'); setDrawerOpen(false); }}

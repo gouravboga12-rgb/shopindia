@@ -13,7 +13,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useRoute } from '@react-navigation/native';
+import { useFocusEffect, useNavigation, useRoute } from '@react-navigation/native';
 import {
   AlertTriangle,
   Banknote,
@@ -54,6 +54,7 @@ function getTradeBadge(pickupName: string, items?: Array<{ name: string }>) {
 }
 
 export const RiderOrdersScreen: React.FC = () => {
+  const navigation = useNavigation<any>();
   const route = useRoute<any>();
   const { activeDelivery, startServiceJob, dismissBroadcastLocally } = useRider();
   const { showInAppBanner } = useNotifications();
@@ -119,6 +120,12 @@ export const RiderOrdersScreen: React.FC = () => {
     loadAll();
   }, [loadAll]);
 
+  useFocusEffect(
+    useCallback(() => {
+      loadAll();
+    }, [loadAll])
+  );
+
   const handleClaimService = async (serviceId: string) => {
     setClaimingId(serviceId);
     try {
@@ -143,7 +150,9 @@ export const RiderOrdersScreen: React.FC = () => {
     setStartingId(serviceId);
     const res = await startServiceJob(serviceId);
     setStartingId(null);
-    if (!res.success && res.error) {
+    if (res.success) {
+      navigation.navigate('Radar');
+    } else if (res.error) {
       Alert.alert('Notice', res.error);
     }
   };

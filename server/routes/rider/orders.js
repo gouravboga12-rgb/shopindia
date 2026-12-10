@@ -1247,15 +1247,18 @@ router.get(['/scheduled-services', '/orders/scheduled-services'], async (req, re
     const tomorrowIST = new Date(nowIST.getTime() + 24 * 3600 * 1000);
     const tomorrowStr = tomorrowIST.toISOString().split('T')[0];
 
+    const todayDateLabel = nowIST.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }).toLowerCase();
+    const tomorrowDateLabel = tomorrowIST.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }).toLowerCase();
+
     const todayList = [];
     const tomorrowList = [];
     const upcomingList = [];
 
     deliveries.forEach((del) => {
       const notes = (del.order?.notes || del.pickupAddress || '').toLowerCase();
-      if (notes.includes('today') || notes.includes(todayStr)) {
+      if (notes.includes('today') || notes.includes(todayStr) || notes.includes(todayDateLabel) || notes.includes('instant')) {
         todayList.push(del);
-      } else if (notes.includes('tomorrow') || notes.includes(tomorrowStr)) {
+      } else if (notes.includes('tomorrow') || notes.includes(tomorrowStr) || notes.includes(tomorrowDateLabel)) {
         tomorrowList.push(del);
       } else {
         upcomingList.push(del);
