@@ -26,6 +26,7 @@ import {
   ShieldCheck,
   Upload,
   CheckCircle2,
+  Camera,
 } from 'lucide-react-native';
 import { api } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
@@ -83,16 +84,18 @@ export const PortalHubLoginScreen: React.FC = () => {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
 
-  // Rider registration state
+  // Rider registration state (2-step onboarding matching website)
+  const [riderSignupStep, setRiderSignupStep] = useState<1 | 2>(1);
   const [partnerType, setPartnerType] = useState<'delivery' | 'service' | 'both'>('delivery');
   const [vehicleType, setVehicleType] = useState<'bike' | 'scooter' | 'cycle' | 'van'>('bike');
   const [vehicleNumber, setVehicleNumber] = useState('');
   const [aadhaarNumber, setAadhaarNumber] = useState('');
   const [address, setAddress] = useState('');
+  const [photoUrl, setPhotoUrl] = useState('');
   const [aadhaarUrl, setAadhaarUrl] = useState('');
   const [rcUrl, setRcUrl] = useState('');
   const [licenseUrl, setLicenseUrl] = useState('');
-  const [uploadingDoc, setUploadingDoc] = useState<'aadhaar' | 'rc' | 'dl' | null>(null);
+  const [uploadingDoc, setUploadingDoc] = useState<'aadhaar' | 'rc' | 'dl' | 'photo' | null>(null);
 
   const [submitting, setSubmitting] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
@@ -248,16 +251,18 @@ export const PortalHubLoginScreen: React.FC = () => {
     }
   };
 
-  const handlePickRiderDoc = async (docType: 'aadhaar' | 'rc' | 'dl') => {
+  const handlePickRiderDoc = async (docType: 'aadhaar' | 'rc' | 'dl' | 'photo') => {
     setError(null);
     const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (!perm.granted) {
-      setError('Gallery permission is required to upload KYC documents.');
+      setError('Gallery permission is required to upload photos and KYC documents.');
       return;
     }
 
     const result = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ['images'],
+      allowsEditing: docType === 'photo',
+      aspect: docType === 'photo' ? [1, 1] : undefined,
       quality: 0.8,
     });
     if (result.canceled || !result.assets?.[0]) return;
@@ -276,11 +281,29 @@ export const PortalHubLoginScreen: React.FC = () => {
       if (docType === 'aadhaar') setAadhaarUrl(url);
       if (docType === 'rc') setRcUrl(url);
       if (docType === 'dl') setLicenseUrl(url);
+      if (docType === 'photo') setPhotoUrl(url);
     } catch (err: any) {
-      setError(err?.message || `Failed to upload ${docType.toUpperCase()} document.`);
+      setError(err?.message || `Failed to upload ${docType.toUpperCase()} file.`);
     } finally {
       setUploadingDoc(null);
     }
+  };
+
+  const handleNextRiderStep = () => {
+    setError(null);
+    if (!name.trim() || !phone.trim() || !email.trim() || !password) {
+      setError('Enter Full Name, Phone Number, Email, and Password to continue.');
+      return;
+    }
+    if (phone.replace(/\D/g, '').length < 10) {
+      setError('Please enter a valid 10-digit mobile number.');
+      return;
+    }
+    if (password.length < 6) {
+      setError('Password must be at least 6 characters.');
+      return;
+    }
+    setRiderSignupStep(2);
   };
 
   const handleSubmit = async () => {
@@ -350,6 +373,7 @@ export const PortalHubLoginScreen: React.FC = () => {
           vehicleNumber: vehicleNumber.trim() || undefined,
           aadhaarNumber: aadhaarNumber.trim() || undefined,
           address: address.trim() || undefined,
+          photoUrl: photoUrl || undefined,
           aadhaarUrl,
           rcUrl,
           licenseUrl: licenseUrl || undefined,
@@ -599,9 +623,65 @@ export const PortalHubLoginScreen: React.FC = () => {
                 </View>
               ) : (
                 <>
+                  {selectedPortal === 'rider' && isRiderSignup && (
+                    <View style={styles.wizardStepsRow}>
+                      <View
+                        style={[
+                          styles.wizardStepPill,
+                          riderSignupStep === 1 && styles.wizardStepActive,
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.wizardStepTxt,
+                            riderSignupStep === 1 && styles.wizardStepTxtActive,
+                          ]}
+                        >
+                          1. Account & Photo
+                        </Text>
+                      </View>
+                      <View
+                        style={[
+                          styles.wizardStepPill,
+                          riderSignupStep === 2 && styles.wizardStepActive,
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.wizardStepTxt,
+                            riderSignupStep === 2 && styles.wizardStepTxtActive,
+                          ]}
+                        >
+                          2. Vehicle & KYC
+                        </Text>
+                      </View>
+                    </View>
+                  )}
+
                   {((selectedPortal === 'customer' && isCustomerSignup) ||
-                    (selectedPortal === 'rider' && isRiderSignup)) && (
+                    (selectedPortal === 'rider' && isRiderSignup && riderSignupStep === 1)) && (
                       <>
+                        {selectedPortal === 'rider' && isRiderSignup && (
+                          <View style={styles.riderPhotoRow}>
+                            <TouchableOpacity
+                              onPress={() => handlePickRiderDoc('photo')}
+                              disabled={uploadingDoc !== null}
+                              style={styles.riderPhotoBtn}
+                            >
+                              {photoUrl ? (
+                                <Image source={{ uri: photoUrl }} style={styles.riderPhotoPreview} />
+                              ) : (
+                                <Camera size={22} color={COLORS.quickOrange} />
+                              )}
+                            </TouchableOpacity>
+                            <View style={{ flex: 1 }}>
+                              <Text style={styles.label}>Partner Profile Photo</Text>
+                              <Text style={styles.photoHint}>
+                                {photoUrl ? 'Profile photo uploaded ✓' : 'Tap icon to upload clear selfie/photo'}
+                              </Text>
+                            </View>
+                          </View>
+                        )}
                         <Text style={styles.label}>Full Name</Text>
                         <TextInput
                           value={name}
@@ -620,7 +700,7 @@ export const PortalHubLoginScreen: React.FC = () => {
                       </>
                     )}
 
-                  {selectedPortal === 'rider' && isRiderSignup && (
+                  {selectedPortal === 'rider' && isRiderSignup && riderSignupStep === 1 && (
                     <>
                       <Text style={styles.label}>Partner Role</Text>
                       <View style={styles.pillRow}>
@@ -644,7 +724,11 @@ export const PortalHubLoginScreen: React.FC = () => {
                           </TouchableOpacity>
                         ))}
                       </View>
+                    </>
+                  )}
 
+                  {selectedPortal === 'rider' && isRiderSignup && riderSignupStep === 2 && (
+                    <>
                       <Text style={styles.label}>Vehicle Type</Text>
                       <View style={styles.pillRow}>
                         {VEHICLE_TYPES.map((item) => (
@@ -750,36 +834,40 @@ export const PortalHubLoginScreen: React.FC = () => {
                     </>
                   )}
 
-                  <Text style={styles.label}>Email Address</Text>
-                  <TextInput
-                    value={email}
-                    onChangeText={setEmail}
-                    placeholder="name@example.com"
-                    keyboardType="email-address"
-                    autoCapitalize="none"
-                    style={styles.input}
-                  />
+                  {!(selectedPortal === 'rider' && isRiderSignup && riderSignupStep === 2) && (
+                    <>
+                      <Text style={styles.label}>Email Address</Text>
+                      <TextInput
+                        value={email}
+                        onChangeText={setEmail}
+                        placeholder="name@example.com"
+                        keyboardType="email-address"
+                        autoCapitalize="none"
+                        style={styles.input}
+                      />
 
-                  <Text style={styles.label}>Password</Text>
-                  <View style={styles.passwordWrap}>
-                    <TextInput
-                      value={password}
-                      onChangeText={setPassword}
-                      placeholder="Enter password"
-                      secureTextEntry={!showPassword}
-                      style={styles.passwordInput}
-                    />
-                    <TouchableOpacity
-                      onPress={() => setShowPassword((prev) => !prev)}
-                      style={styles.eyeBtn}
-                    >
-                      {showPassword ? (
-                        <EyeOff size={18} color={COLORS.slate} />
-                      ) : (
-                        <Eye size={18} color={COLORS.slate} />
-                      )}
-                    </TouchableOpacity>
-                  </View>
+                      <Text style={styles.label}>Password</Text>
+                      <View style={styles.passwordWrap}>
+                        <TextInput
+                          value={password}
+                          onChangeText={setPassword}
+                          placeholder="Enter password"
+                          secureTextEntry={!showPassword}
+                          style={styles.passwordInput}
+                        />
+                        <TouchableOpacity
+                          onPress={() => setShowPassword((prev) => !prev)}
+                          style={styles.eyeBtn}
+                        >
+                          {showPassword ? (
+                            <EyeOff size={18} color={COLORS.slate} />
+                          ) : (
+                            <Eye size={18} color={COLORS.slate} />
+                          )}
+                        </TouchableOpacity>
+                      </View>
+                    </>
+                  )}
 
                   {selectedPortal === 'customer' && isCustomerSignup && customerSignupStep === 'otp' && (
                     <>
@@ -818,35 +906,76 @@ export const PortalHubLoginScreen: React.FC = () => {
                     </TouchableOpacity>
                   )}
 
-                  <TouchableOpacity
-                    activeOpacity={0.85}
-                    disabled={submitting || googleLoading}
-                    onPress={handleSubmit}
-                    style={[
-                      styles.submitBtn,
-                      { backgroundColor: activeMeta?.accent || COLORS.navy },
-                      (submitting || googleLoading) && styles.disabledBtn,
-                    ]}
-                  >
-                    {submitting ? (
-                      <ActivityIndicator color={COLORS.white} />
-                    ) : (
-                      <Text style={styles.submitBtnText}>
-                        {selectedPortal === 'customer' && isCustomerSignup
-                          ? customerSignupStep === 'otp'
-                            ? 'Verify OTP & Create Account'
-                            : 'Send Verification OTP'
-                          : selectedPortal === 'rider' && isRiderSignup
-                          ? 'Create Rider Account'
-                          : 'Sign In'}
-                      </Text>
-                    )}
-                  </TouchableOpacity>
+                  {selectedPortal === 'rider' && isRiderSignup && riderSignupStep === 1 ? (
+                    <TouchableOpacity
+                      activeOpacity={0.85}
+                      onPress={handleNextRiderStep}
+                      style={[styles.submitBtn, { backgroundColor: activeMeta?.accent || COLORS.navy }]}
+                    >
+                      <Text style={styles.submitBtnText}>Next Step: Vehicle & KYC →</Text>
+                    </TouchableOpacity>
+                  ) : selectedPortal === 'rider' && isRiderSignup && riderSignupStep === 2 ? (
+                    <View style={styles.stepActionsRow}>
+                      <TouchableOpacity
+                        onPress={() => {
+                          setRiderSignupStep(1);
+                          setError(null);
+                        }}
+                        style={styles.stepBackBtn}
+                      >
+                        <Text style={styles.stepBackTxt}>← Back</Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        activeOpacity={0.85}
+                        disabled={submitting || uploadingDoc !== null}
+                        onPress={handleSubmit}
+                        style={[
+                          styles.submitBtn,
+                          {
+                            flex: 1,
+                            marginTop: 0,
+                            backgroundColor: activeMeta?.accent || COLORS.navy,
+                          },
+                          (submitting || uploadingDoc !== null) && styles.disabledBtn,
+                        ]}
+                      >
+                        {submitting ? (
+                          <ActivityIndicator color={COLORS.white} />
+                        ) : (
+                          <Text style={styles.submitBtnText}>Create Rider Account</Text>
+                        )}
+                      </TouchableOpacity>
+                    </View>
+                  ) : (
+                    <TouchableOpacity
+                      activeOpacity={0.85}
+                      disabled={submitting || googleLoading}
+                      onPress={handleSubmit}
+                      style={[
+                        styles.submitBtn,
+                        { backgroundColor: activeMeta?.accent || COLORS.navy },
+                        (submitting || googleLoading) && styles.disabledBtn,
+                      ]}
+                    >
+                      {submitting ? (
+                        <ActivityIndicator color={COLORS.white} />
+                      ) : (
+                        <Text style={styles.submitBtnText}>
+                          {selectedPortal === 'customer' && isCustomerSignup
+                            ? customerSignupStep === 'otp'
+                              ? 'Verify OTP & Create Account'
+                              : 'Send Verification OTP'
+                            : 'Sign In'}
+                        </Text>
+                      )}
+                    </TouchableOpacity>
+                  )}
 
                   {selectedPortal === 'rider' && (
                     <TouchableOpacity
                       onPress={() => {
                         setIsRiderSignup((prev) => !prev);
+                        setRiderSignupStep(1);
                         setError(null);
                       }}
                       style={styles.switchModeBtn}
@@ -1136,6 +1265,57 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: COLORS.graphite,
   },
+  wizardStepsRow: { flexDirection: 'row', gap: 8, marginBottom: 12 },
+  wizardStepPill: {
+    flex: 1,
+    paddingVertical: 8,
+    paddingHorizontal: 10,
+    borderRadius: 10,
+    backgroundColor: '#F1F5F9',
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    alignItems: 'center',
+  },
+  wizardStepActive: {
+    backgroundColor: '#FFF7ED',
+    borderColor: COLORS.quickOrange,
+  },
+  wizardStepTxt: { fontSize: 11.5, fontWeight: '700', color: COLORS.slate },
+  wizardStepTxtActive: { color: COLORS.quickOrange, fontWeight: '900' },
+  riderPhotoRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: '#FFF7ED',
+    borderWidth: 1,
+    borderColor: '#FED7AA',
+    borderRadius: 14,
+    padding: 10,
+    marginBottom: 4,
+  },
+  riderPhotoBtn: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    backgroundColor: COLORS.white,
+    borderWidth: 1.5,
+    borderColor: COLORS.quickOrange,
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  riderPhotoPreview: { width: 56, height: 56 },
+  photoHint: { fontSize: 11, color: COLORS.slate, fontWeight: '600' },
+  stepActionsRow: { flexDirection: 'row', gap: 10, marginTop: 18, alignItems: 'center' },
+  stepBackBtn: {
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    backgroundColor: '#F8FAFC',
+  },
+  stepBackTxt: { fontSize: 13.5, fontWeight: '800', color: COLORS.graphite },
   securityNote: {
     marginTop: 16,
     flexDirection: 'row',

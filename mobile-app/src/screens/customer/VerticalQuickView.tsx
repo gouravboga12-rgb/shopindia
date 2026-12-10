@@ -26,6 +26,7 @@ interface Props {
   onOpenProduct: (p: Product) => void;
   onAddToCart: (p: Product) => void;
   onUpdateQty: (id: string, qty: number) => void;
+  onBuyNow: (p: Product) => void;
   getItemQty: (id: string) => number;
   wishlistIds: string[];
   onToggleWishlist: (productId: string) => void;
@@ -36,6 +37,7 @@ export const VerticalQuickView: React.FC<Props> = ({
   onOpenProduct,
   onAddToCart,
   onUpdateQty,
+  onBuyNow,
   getItemQty,
   wishlistIds,
   onToggleWishlist,
@@ -251,19 +253,30 @@ export const VerticalQuickView: React.FC<Props> = ({
           {visibleProducts.map((p: any) => {
             const qty = getItemQty(p.id);
             const liked = wishlistIds.includes(p.id);
+            const outOfStock = Boolean(p.isOutOfStock || (typeof p.stock === 'number' && p.stock <= 0));
             return (
               <TouchableOpacity key={p.id} activeOpacity={0.9} onPress={() => onOpenProduct(p)} style={styles.card}>
                 <View style={styles.cardImgWrap}>
-                  <Image source={{ uri: resolveImageUrl(p.image) }} style={styles.cardImg} resizeMode="contain" />
+                  <Image
+                    source={{ uri: resolveImageUrl(p.image) }}
+                    style={[styles.cardImg, outOfStock && { opacity: 0.45 }]}
+                    resizeMode="contain"
+                  />
                   <TouchableOpacity onPress={() => onToggleWishlist(p.id)} style={styles.heartBtn}>
                     <Heart size={13} color={liked ? COLORS.danger : COLORS.slate} fill={liked ? COLORS.danger : 'transparent'} />
                   </TouchableOpacity>
-                  <View style={styles.etaBadge}>
-                    <Clock size={9} color={activeDeptMeta.accent} />
-                    <Text style={[styles.etaText, { color: activeDeptMeta.accent }]}>
-                      {p.prepTime || '10 MINS'}
-                    </Text>
-                  </View>
+                  {outOfStock ? (
+                    <View style={[styles.etaBadge, { backgroundColor: '#DC2626' }]}>
+                      <Text style={[styles.etaText, { color: COLORS.white }]}>OUT OF STOCK</Text>
+                    </View>
+                  ) : (
+                    <View style={styles.etaBadge}>
+                      <Clock size={9} color={activeDeptMeta.accent} />
+                      <Text style={[styles.etaText, { color: activeDeptMeta.accent }]}>
+                        {p.prepTime || '10 MINS'}
+                      </Text>
+                    </View>
+                  )}
                 </View>
 
                 <Text style={styles.cardTitle} numberOfLines={2}>
@@ -275,28 +288,37 @@ export const VerticalQuickView: React.FC<Props> = ({
 
                 <View style={styles.bottomRow}>
                   <Text style={styles.price}>₹{Number(p.price || 0).toLocaleString('en-IN')}</Text>
-                  {qty > 0 ? (
-                    <View style={[styles.stepper, { backgroundColor: activeDeptMeta.accent }]}>
-                      <TouchableOpacity onPress={() => onUpdateQty(p.id, qty - 1)}>
-                        <Minus size={13} color={COLORS.white} />
-                      </TouchableOpacity>
-                      <Text style={styles.qtyVal}>{qty}</Text>
-                      <TouchableOpacity onPress={() => onUpdateQty(p.id, qty + 1)}>
-                        <Plus size={13} color={COLORS.white} />
-                      </TouchableOpacity>
-                    </View>
-                  ) : (
-                    <TouchableOpacity
-                      disabled={p.isOutOfStock}
-                      onPress={() => onAddToCart(p)}
-                      style={[styles.addBtn, { borderColor: activeDeptMeta.accent }]}
-                    >
-                      <Text style={[styles.addText, { color: activeDeptMeta.accent }]}>
-                        {p.isOutOfStock ? 'OOS' : 'ADD'}
-                      </Text>
-                    </TouchableOpacity>
-                  )}
                 </View>
+
+                {outOfStock ? (
+                  <View style={styles.oosBtn}>
+                    <Text style={styles.oosText}>Out of Stock</Text>
+                  </View>
+                ) : (
+                  <View style={styles.actionRow}>
+                    {qty > 0 ? (
+                      <View style={[styles.stepper, { backgroundColor: activeDeptMeta.accent }]}>
+                        <TouchableOpacity onPress={() => onUpdateQty(p.id, qty - 1)}>
+                          <Minus size={12} color={COLORS.white} />
+                        </TouchableOpacity>
+                        <Text style={styles.qtyVal}>{qty}</Text>
+                        <TouchableOpacity onPress={() => onUpdateQty(p.id, qty + 1)}>
+                          <Plus size={12} color={COLORS.white} />
+                        </TouchableOpacity>
+                      </View>
+                    ) : (
+                      <TouchableOpacity
+                        onPress={() => onAddToCart(p)}
+                        style={[styles.addBtn, { borderColor: activeDeptMeta.accent }]}
+                      >
+                        <Text style={[styles.addText, { color: activeDeptMeta.accent }]}>ADD</Text>
+                      </TouchableOpacity>
+                    )}
+                    <TouchableOpacity onPress={() => onBuyNow(p)} style={styles.buyBtn}>
+                      <Text style={styles.buyBtnText}>⚡ Buy</Text>
+                    </TouchableOpacity>
+                  </View>
+                )}
               </TouchableOpacity>
             );
           })}
@@ -428,20 +450,41 @@ const styles = StyleSheet.create({
     marginTop: 8,
   },
   price: { fontSize: 14.5, fontWeight: '900', color: COLORS.graphite },
+  actionRow: { flexDirection: 'row', gap: 6, marginTop: 8 },
   addBtn: {
+    flex: 1,
     borderWidth: 1.5,
     borderRadius: 8,
-    paddingHorizontal: 14,
-    paddingVertical: 5,
+    paddingVertical: 6,
     backgroundColor: COLORS.white,
+    alignItems: 'center',
   },
-  addText: { fontSize: 11.5, fontWeight: '900' },
+  addText: { fontSize: 11, fontWeight: '900' },
+  buyBtn: {
+    flex: 1,
+    backgroundColor: COLORS.navy,
+    borderRadius: 8,
+    paddingVertical: 7,
+    alignItems: 'center',
+  },
+  buyBtnText: { fontSize: 11, fontWeight: '900', color: COLORS.white },
+  oosBtn: {
+    marginTop: 8,
+    backgroundColor: '#FEF2F2',
+    borderWidth: 1,
+    borderColor: '#FECACA',
+    borderRadius: 8,
+    paddingVertical: 6,
+    alignItems: 'center',
+  },
+  oosText: { fontSize: 10.5, fontWeight: '800', color: '#DC2626' },
   stepper: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 9,
+    justifyContent: 'space-between',
     borderRadius: 8,
-    paddingHorizontal: 8,
+    paddingHorizontal: 7,
     paddingVertical: 5,
   },
   qtyVal: { color: COLORS.white, fontSize: 12, fontWeight: '900' },

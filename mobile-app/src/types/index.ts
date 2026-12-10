@@ -7,6 +7,8 @@ export interface AuthUser {
   name: string;
   email: string;
   phone?: string;
+  avatar?: string;
+  photoUrl?: string;
   role: string;
   vendorId?: string;
   riderProfileId?: string;
@@ -27,7 +29,16 @@ export interface Product {
   subVertical?: string;
   category?: string;
   categoryId?: string;
+  categorySlug?: string;
+  brand?: string;
+  brandName?: string;
   vendorId?: string;
+  vendor?: {
+    id?: string;
+    name?: string;
+    city?: string;
+    pincode?: string;
+  };
   rating: number;
   ratingCount: number;
   stock?: number;

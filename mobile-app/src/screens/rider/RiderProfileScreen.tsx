@@ -7,6 +7,7 @@ import {
   ScrollView,
   Alert,
   ActivityIndicator,
+  Image,
   StyleSheet,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -27,11 +28,14 @@ import {
   Mail,
   Save,
   Check,
+  Camera,
 } from 'lucide-react-native';
 import { API_BASE, api, getStoredToken } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
 import { useRider } from '../../context/RiderContext';
 import { useNotifications } from '../../context/NotificationContext';
+import { resolveImageUrl } from '../../components/ProductDetailModal';
+import { isValidPhone } from '../../utils/phone';
 import { COLORS } from '../../constants/theme';
 
 type ProfileTab = 'identity' | 'vehicle' | 'kyc' | 'bank' | 'skills';
@@ -56,7 +60,7 @@ const FALLBACK_SKILLS = [
 ];
 
 export const RiderProfileScreen: React.FC = () => {
-  const { user, logout } = useAuth();
+  const { user, logout, updateAuthUser } = useAuth();
   const { profile, currentCoords, refreshData, syncGpsLocation, locationGranted, requestLocationPrompt } =
     useRider();
   const { showInAppBanner } = useNotifications();
@@ -66,6 +70,7 @@ export const RiderProfileScreen: React.FC = () => {
   // 1. Identity & Contact
   const [name, setName] = useState(user?.name || '');
   const [phone, setPhone] = useState(user?.phone || '');
+  const [photoUrl, setPhotoUrl] = useState(user?.photoUrl || user?.avatar || '');
   const [address, setAddress] = useState('');
   const [gpsDetecting, setGpsDetecting] = useState(false);
 
@@ -114,9 +119,11 @@ export const RiderProfileScreen: React.FC = () => {
   useEffect(() => {
     if (user) {
       if (user.name) setName(user.name);
-      if (user.phone) setPhone(user.phone);
+      if (user.phone !== undefined) setPhone(user.phone || '');
+      if (user.photoUrl || user.avatar) setPhotoUrl(user.photoUrl || user.avatar || '');
     }
     if (!profile) return;
+    if (profile.photoUrl) setPhotoUrl(profile.photoUrl);
     if (profile.address) setAddress(profile.address);
     if (profile.vehicleType) setVehicleType(profile.vehicleType);
     if (profile.vehicleNumber) setVehicleNumber(profile.vehicleNumber);
@@ -166,11 +173,20 @@ export const RiderProfileScreen: React.FC = () => {
   };
 
   const handleSave = async () => {
+    if (!name.trim()) {
+      Alert.alert('Required', 'Full name cannot be empty.');
+      return;
+    }
+    if (phone.trim() && !isValidPhone(phone.trim())) {
+      Alert.alert('Invalid Phone Number', 'Please enter a valid 10-digit mobile number.');
+      return;
+    }
     setSaving(true);
     try {
       await api.patch('/api/rider/profile', {
         name: name.trim(),
         phone: phone.trim(),
+        photoUrl: photoUrl || undefined,
         address: address.trim(),
         vehicleType,
         vehicleNumber: vehicleNumber.trim().toUpperCase(),
@@ -191,6 +207,11 @@ export const RiderProfileScreen: React.FC = () => {
         experienceYears: parseInt(experienceYears, 10) || 1,
         skills,
       });
+      await updateAuthUser({
+        name: name.trim(),
+        phone: phone.trim(),
+        photoUrl: photoUrl || undefined,
+      });
       await refreshData();
       showInAppBanner({
         title: 'Profile & KYC Saved',
@@ -203,14 +224,16 @@ export const RiderProfileScreen: React.FC = () => {
     }
   };
 
-  const handleUploadDoc = async (docType: 'aadhaar' | 'rc' | 'license' | 'pan') => {
+  const handleUploadDoc = async (docType: 'aadhaar' | 'rc' | 'license' | 'pan' | 'profile_photo') => {
     const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (!perm.granted) {
-      Alert.alert('Permission Needed', 'Allow photo library access to upload KYC documents.');
+      Alert.alert('Permission Needed', 'Allow photo library access to upload photos & KYC documents.');
       return;
     }
     const pick = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ['images'],
+      allowsEditing: docType === 'profile_photo',
+      aspect: docType === 'profile_photo' ? [1, 1] : undefined,
       quality: 0.8,
     });
     if (pick.canceled || !pick.assets?.[0]) return;
@@ -239,14 +262,21 @@ export const RiderProfileScreen: React.FC = () => {
       if (docType === 'license') setLicenseUrl(json.url);
       if (docType === 'aadhaar') setAadhaarUrl(json.url);
       if (docType === 'pan') setPanUrl(json.url);
+      if (docType === 'profile_photo') {
+        setPhotoUrl(json.url);
+        await updateAuthUser({ photoUrl: json.url, avatar: json.url });
+      }
 
       await refreshData();
       showInAppBanner({
-        title: `${docType.toUpperCase()} Uploaded`,
-        body: 'Document saved to your KYC profile.',
+        title: docType === 'profile_photo' ? 'Profile Photo Updated' : `${docType.toUpperCase()} Uploaded`,
+        body:
+          docType === 'profile_photo'
+            ? 'Your rider profile photo has been updated.'
+            : 'Document saved to your KYC profile.',
       });
     } catch (err: any) {
-      Alert.alert('Upload Failed', err?.message || 'Could not upload document.');
+      Alert.alert('Upload Failed', err?.message || 'Could not upload file.');
     } finally {
       setUploading(null);
     }
@@ -279,11 +309,26 @@ export const RiderProfileScreen: React.FC = () => {
       <ScrollView contentContainerStyle={styles.body}>
         {/* Header Profile Summary Card Matching Website RiderProfile.tsx */}
         <View style={styles.summaryCard}>
-          <View style={styles.avatarCircle}>
-            <Text style={styles.avatarInitial}>
-              {name ? name.charAt(0).toUpperCase() : 'R'}
-            </Text>
-          </View>
+          <TouchableOpacity
+            onPress={() => handleUploadDoc('profile_photo')}
+            disabled={uploading === 'profile_photo'}
+            style={styles.avatarCircle}
+          >
+            {photoUrl ? (
+              <Image source={{ uri: resolveImageUrl(photoUrl) }} style={styles.avatarPhoto} />
+            ) : (
+              <Text style={styles.avatarInitial}>
+                {name ? name.charAt(0).toUpperCase() : 'R'}
+              </Text>
+            )}
+            <View style={styles.camBadge}>
+              {uploading === 'profile_photo' ? (
+                <ActivityIndicator size={10} color={COLORS.white} />
+              ) : (
+                <Camera size={11} color={COLORS.white} />
+              )}
+            </View>
+          </TouchableOpacity>
           <View style={{ flex: 1 }}>
             <Text style={styles.summaryName} numberOfLines={1}>
               {name || 'Partner Profile'}
@@ -707,12 +752,31 @@ const styles = StyleSheet.create({
     borderColor: COLORS.border,
   },
   avatarCircle: {
-    width: 54,
-    height: 54,
-    borderRadius: 16,
+    width: 58,
+    height: 58,
+    borderRadius: 18,
     backgroundColor: COLORS.quickOrange,
     alignItems: 'center',
     justifyContent: 'center',
+    overflow: 'visible',
+  },
+  avatarPhoto: {
+    width: 58,
+    height: 58,
+    borderRadius: 18,
+  },
+  camBadge: {
+    position: 'absolute',
+    bottom: -4,
+    right: -4,
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: COLORS.navy,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 2,
+    borderColor: COLORS.white,
   },
   avatarInitial: { color: COLORS.white, fontSize: 22, fontWeight: '900' },
   summaryName: { fontSize: 16, fontWeight: '900', color: COLORS.graphite },

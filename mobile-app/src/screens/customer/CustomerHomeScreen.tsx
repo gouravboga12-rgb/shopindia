@@ -23,7 +23,9 @@ import {
   Zap,
   Wrench,
   Navigation,
+  X,
 } from 'lucide-react-native';
+import Svg, { Text as SvgText, Path } from 'react-native-svg';
 import { api } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
 import { useCart } from '../../context/CartContext';
@@ -44,6 +46,7 @@ export const CustomerHomeScreen: React.FC = () => {
     selectedLocation,
     setSelectedLocation,
     detectGpsLocation,
+    resolveManualLocation,
     addToCart,
     updateQty,
     getItemQty,
@@ -53,9 +56,14 @@ export const CustomerHomeScreen: React.FC = () => {
 
   const [products, setProducts] = useState<Product[]>([]);
   const [categories, setCategories] = useState<any[]>([]);
+  const [brands, setBrands] = useState<any[]>([]);
   const [banners, setBanners] = useState<any[]>([]);
   const [dealsConfig, setDealsConfig] = useState<any>(null);
   const [spotlight, setSpotlight] = useState<any>(null);
+  const [shopFreeConfig, setShopFreeConfig] = useState<{ enabled: boolean; threshold: number }>({
+    enabled: false,
+    threshold: 0,
+  });
   const [wishlistIds, setWishlistIds] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -76,19 +84,28 @@ export const CustomerHomeScreen: React.FC = () => {
       if (selectedLocation.city) qs.set('city', selectedLocation.city);
       if (selectedLocation.pincode) qs.set('pincode', selectedLocation.pincode);
 
-      const [prodsRes, catsRes, bannersRes, dealsRes, spotRes] = await Promise.all([
+      const [prodsRes, catsRes, brandsRes, bannersRes, dealsRes, spotRes, pricingRes] = await Promise.all([
         api.get<Product[]>(`/api/products?${qs.toString()}`),
         api.get<any[]>('/api/categories'),
+        api.get<{ brands?: any[] }>('/api/brands').catch(() => ({ brands: [] })),
         api.get<{ banners?: any[] }>('/api/banners').catch(() => ({ banners: [] })),
         api.get<{ deals?: any }>('/api/banners/deals-of-the-day').catch(() => ({ deals: null })),
         api.get<any>('/api/banners/spotlight').catch(() => null),
+        api.get<any>('/api/orders/pricing-config').catch(() => null),
       ]);
 
       setProducts(Array.isArray(prodsRes) ? prodsRes : []);
       setCategories(Array.isArray(catsRes) ? catsRes : []);
+      setBrands(Array.isArray(brandsRes?.brands) ? brandsRes.brands : []);
       setBanners(Array.isArray(bannersRes?.banners) ? bannersRes.banners : []);
       if (dealsRes?.deals) setDealsConfig(dealsRes.deals);
       if (spotRes?.spotlight) setSpotlight(spotRes.spotlight);
+      if (pricingRes?.settings) {
+        setShopFreeConfig({
+          enabled: String(pricingRes.settings.shiprocket_free_delivery_enabled) === 'true',
+          threshold: parseFloat(pricingRes.settings.shiprocket_free_threshold) || 0,
+        });
+      }
 
       if (isAuthenticated && !isGuest) {
         const wRes = await api.get<any>('/api/customer/wishlist').catch(() => null);
@@ -123,27 +140,45 @@ export const CustomerHomeScreen: React.FC = () => {
   };
 
   const searchedProducts = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    if (!q) return products;
-    return products.filter(
-      (p: any) =>
-        String(p.title || '').toLowerCase().includes(q) ||
-        String(p.category || '').toLowerCase().includes(q) ||
-        String(p.brand || '').toLowerCase().includes(q) ||
-        String(p.description || '').toLowerCase().includes(q)
-    );
+    const clean = (s?: string | null) =>
+      String(s || '')
+        .toLowerCase()
+        .replace(/[’‘`]/g, "'")
+        .replace(/[^a-z0-9\s]/g, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+    const qStripped = clean(searchQuery);
+    if (!qStripped) return products;
+    const tokens = qStripped.split(' ').filter(Boolean);
+    return products.filter((p: any) => {
+      const haystack = clean(
+        [
+          p.title,
+          p.category,
+          p.brand,
+          p.brandName,
+          p.description,
+          ...(Array.isArray(p.tags) ? p.tags : []),
+          p.vendor?.name,
+        ]
+          .filter(Boolean)
+          .join(' ')
+      );
+      return haystack.includes(qStripped) || tokens.every((tok) => haystack.includes(tok));
+    });
   }, [products, searchQuery]);
 
-  const handleSaveManualLocation = () => {
+  const handleSaveManualLocation = async () => {
     const cleanPin = pinInput.replace(/\D/g, '').slice(0, 6);
     if (cleanPin.length !== 6) return;
-    const cleanCity = cityInput.trim() || 'India';
-    setSelectedLocation({
-      label: `${cleanCity} • ${cleanPin}`,
-      city: cleanCity,
-      pincode: cleanPin,
-    });
-    setLocModalOpen(false);
+    setDetectingGps(true);
+    try {
+      const resolved = await resolveManualLocation(cleanPin, cityInput);
+      setCityInput(resolved.city);
+      setLocModalOpen(false);
+    } finally {
+      setDetectingGps(false);
+    }
   };
 
   const handleDetectGps = async () => {
@@ -199,12 +234,26 @@ export const CustomerHomeScreen: React.FC = () => {
                       },
                 ]}
               >
-                <View style={active ? styles.shopLogoFrameActive : styles.shopLogoFrameInactive}>
-                  <Image
-                    source={require('../../../assets/icon.png')}
-                    style={styles.shopLogoImg}
-                    resizeMode="contain"
-                  />
+                <View style={styles.shopWordmarkWrap}>
+                  <Svg width={86} height={28} viewBox="0 0 110 34">
+                    <SvgText
+                      x="55"
+                      y="20"
+                      textAnchor="middle"
+                      fontSize="16.5"
+                      fontWeight="900"
+                      fill={active ? '#FFFFFF' : '#0F2C59'}
+                    >
+                      ShopIndia
+                    </SvgText>
+                    <Path
+                      d="M36 25 Q55 32 74 25"
+                      stroke={active ? '#FBBF24' : '#EA580C'}
+                      strokeWidth="2.4"
+                      strokeLinecap="round"
+                      fill="none"
+                    />
+                  </Svg>
                 </View>
                 {active && <View style={[styles.activeDeckBar, { backgroundColor: '#60A5FA' }]} />}
               </TouchableOpacity>
@@ -394,6 +443,11 @@ export const CustomerHomeScreen: React.FC = () => {
             placeholderTextColor={COLORS.slate}
             style={styles.searchInput}
           />
+          {searchQuery.trim().length > 0 && (
+            <TouchableOpacity onPress={() => setSearchQuery('')} style={{ padding: 2 }}>
+              <X size={15} color={COLORS.slate} />
+            </TouchableOpacity>
+          )}
         </View>
       </View>
 
@@ -418,6 +472,7 @@ export const CustomerHomeScreen: React.FC = () => {
             onOpenProduct={setDetailProduct}
             onAddToCart={(p) => addToCart(p, 1)}
             onUpdateQty={updateQty}
+            onBuyNow={handleBuyNow}
             getItemQty={getItemQty}
             wishlistIds={wishlistIds}
             onToggleWishlist={handleToggleWishlist}
@@ -433,9 +488,11 @@ export const CustomerHomeScreen: React.FC = () => {
           <VerticalShopView
             products={searchedProducts}
             categories={categories}
+            brands={brands}
             banners={banners}
             dealsConfig={dealsConfig}
             spotlight={spotlight}
+            shopFreeConfig={shopFreeConfig}
             selectedCategory={selectedCategory}
             onSelectCategory={setSelectedCategory}
             onBrowseAllCategories={() => navigation.navigate('Category')}
@@ -539,23 +596,10 @@ const styles = StyleSheet.create({
   modePillCenter: {
     justifyContent: 'center',
   },
-  shopLogoFrameActive: {
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: 8,
-    backgroundColor: '#000000',
+  shopWordmarkWrap: {
     alignItems: 'center',
     justifyContent: 'center',
   },
-  shopLogoFrameInactive: {
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: 8,
-    backgroundColor: '#0F2C59',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  shopLogoImg: { width: 66, height: 24 },
   modeIconWrap: {
     width: 22,
     height: 22,

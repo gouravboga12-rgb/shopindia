@@ -26,8 +26,10 @@ import {
   Upload,
   CheckCircle2,
   Calendar,
+  Truck,
 } from 'lucide-react-native';
-import { API_BASE } from '../api/client';
+import { API_BASE, api } from '../api/client';
+import { useCart } from '../context/CartContext';
 import { COLORS } from '../constants/theme';
 import type { Product } from '../types';
 
@@ -69,16 +71,97 @@ export const ProductDetailModal: React.FC<Props> = ({
   onUpdateQty,
   onBuyNow,
 }) => {
+  const { selectedLocation } = useCart();
   const [bookingMode, setBookingMode] = useState<'instant' | 'scheduled'>('instant');
   const [selectedDay, setSelectedDay] = useState<string>('Today');
   const [selectedSlot, setSelectedSlot] = useState<string>(DEFAULT_SERVICE_SLOTS[0]);
   const [serviceNotes, setServiceNotes] = useState('');
+
+  // Pincode Delivery Check state (ShopIndia only)
+  const [pinCheckInput, setPinCheckInput] = useState(selectedLocation?.pincode || '');
+  const [pinCheckLoading, setPinCheckLoading] = useState(false);
+  const [pinCheckResult, setPinCheckResult] = useState<{
+    checkedPin: string;
+    serviceable: boolean;
+    shippingFee: number;
+    estimatedDays: string;
+    etd?: string;
+    originCity?: string;
+    unlockedFree: boolean;
+    message?: string;
+  } | null>(null);
+  const [pinCheckError, setPinCheckError] = useState<string | null>(null);
+  const [shopFreeRule, setShopFreeRule] = useState<{ enabled: boolean; threshold: number }>({
+    enabled: false,
+    threshold: 0,
+  });
 
   // Rx state
   const [rxUrl, setRxUrl] = useState('');
   const [rxPatientName, setRxPatientName] = useState('');
   const [rxPatientAge, setRxPatientAge] = useState('');
   const [uploadingRx, setUploadingRx] = useState(false);
+
+  const checkPinAvailability = async (rawPin: string) => {
+    if (!product) return;
+    const cleanPin = rawPin.replace(/\D/g, '').slice(0, 6);
+    if (cleanPin.length !== 6) {
+      setPinCheckError('Enter a valid 6-digit pincode');
+      return;
+    }
+    setPinCheckError(null);
+    setPinCheckLoading(true);
+    try {
+      const res = await api.post<any>('/api/orders/quote', {
+        items: [{ productId: product.id, vendorId: product.vendorId, price: product.price, quantity: 1 }],
+        deliveryPincode: cleanPin,
+        vertical: 'traditional',
+      });
+      const q = res?.quote || res;
+      const st = Array.isArray(q?.storeBreakdown) ? q.storeBreakdown[0] : null;
+      const unlockedFree = Boolean(q?.freeDeliveryProgress?.shop?.unlocked);
+      if (q?.allServiceable === false && q?.unserviceableMessage) {
+        setPinCheckResult({
+          checkedPin: cleanPin,
+          serviceable: false,
+          shippingFee: 0,
+          estimatedDays: '',
+          originCity: st?.originCity,
+          unlockedFree,
+          message: q.unserviceableMessage,
+        });
+      } else {
+        setPinCheckResult({
+          checkedPin: cleanPin,
+          serviceable: st ? st.serviceable !== false : true,
+          shippingFee: Number(st?.shippingFee ?? q?.deliveryFee ?? 0),
+          estimatedDays: String(st?.estimatedDeliveryDays || '2-4'),
+          etd: st?.etd || undefined,
+          originCity: st?.originCity,
+          unlockedFree,
+        });
+      }
+    } catch (err: any) {
+      setPinCheckError(err?.message || 'Unable to check pincode availability');
+    } finally {
+      setPinCheckLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!visible || !product || product.vertical !== 'shop') return;
+    api
+      .get<any>('/api/orders/pricing-config')
+      .then((res) => {
+        if (res?.settings) {
+          setShopFreeRule({
+            enabled: String(res.settings.shiprocket_free_delivery_enabled) === 'true',
+            threshold: parseFloat(res.settings.shiprocket_free_threshold) || 0,
+          });
+        }
+      })
+      .catch(() => {});
+  }, [visible, product?.id, product?.vertical]);
 
   useEffect(() => {
     if (!product) return;
@@ -92,7 +175,14 @@ export const ProductDetailModal: React.FC<Props> = ({
     setRxUrl(product.specs?.['Prescription URL'] || '');
     setRxPatientName(product.specs?.['Patient Name'] || '');
     setRxPatientAge(product.specs?.['Patient Age'] || '');
-  }, [product?.id]);
+    setPinCheckResult(null);
+    setPinCheckError(null);
+    const defaultPin = selectedLocation?.pincode || '';
+    setPinCheckInput(defaultPin);
+    if (visible && product.vertical === 'shop' && /^\d{6}$/.test(defaultPin)) {
+      checkPinAvailability(defaultPin);
+    }
+  }, [product?.id, visible]);
 
   if (!product) return null;
 
@@ -108,6 +198,7 @@ export const ProductDetailModal: React.FC<Props> = ({
 
   const isService = product.vertical === 'services';
   const showRxSection = Boolean(product.requiresPrescription || product.prescriptionOptional);
+  const outOfStock = Boolean(product.isOutOfStock || (typeof product.stock === 'number' && product.stock <= 0));
 
   const handleUploadRx = async () => {
     const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
@@ -193,7 +284,7 @@ export const ProductDetailModal: React.FC<Props> = ({
                 ? '⚡ QUICK 10-MIN'
                 : isService
                 ? '🛠 DOORSTEP SERVICE'
-                : '🛍 SHOP INDIA'}
+                : '🛍 SHOPINDIA'}
             </Text>
             <View style={styles.topActionRow}>
               {onToggleWishlist && (
@@ -265,6 +356,79 @@ export const ProductDetailModal: React.FC<Props> = ({
                 </Text>
               </View>
             ) : null}
+
+            {/* ShopIndia Pincode Delivery Availability & Shipping Cost */}
+            {product.vertical === 'shop' && (
+              <View style={styles.sectionBox}>
+                <View style={styles.rowIcon}>
+                  <Truck size={15} color={COLORS.shopBlue} />
+                  <Text style={styles.sectionTitle}>Check Delivery Availability</Text>
+                </View>
+                <View style={styles.pinRow}>
+                  <TextInput
+                    value={pinCheckInput}
+                    onChangeText={(t) => setPinCheckInput(t.replace(/\D/g, '').slice(0, 6))}
+                    placeholder="Enter 6-digit pincode"
+                    keyboardType="number-pad"
+                    maxLength={6}
+                    style={[styles.input, { flex: 1, marginTop: 0 }]}
+                  />
+                  <TouchableOpacity
+                    disabled={pinCheckLoading}
+                    onPress={() => checkPinAvailability(pinCheckInput)}
+                    style={styles.pinBtn}
+                  >
+                    <Text style={styles.pinBtnTxt}>{pinCheckLoading ? '...' : 'Check'}</Text>
+                  </TouchableOpacity>
+                </View>
+
+                {pinCheckError ? (
+                  <Text style={styles.pinErrTxt}>{pinCheckError}</Text>
+                ) : pinCheckResult ? (
+                  pinCheckResult.serviceable ? (
+                    <View style={styles.pinOkBox}>
+                      <View style={styles.pinOkTop}>
+                        <Text style={styles.pinOkTitle}>
+                          Delivery in {pinCheckResult.estimatedDays} day(s)
+                          {pinCheckResult.etd ? ` (by ${pinCheckResult.etd})` : ''}
+                        </Text>
+                        <Text
+                          style={[
+                            styles.pinFeeTxt,
+                            pinCheckResult.shippingFee === 0 && { color: COLORS.quickGreen },
+                          ]}
+                        >
+                          {pinCheckResult.shippingFee === 0
+                            ? 'FREE Shipping'
+                            : `Shipping ₹${pinCheckResult.shippingFee}`}
+                        </Text>
+                      </View>
+                      {pinCheckResult.originCity ? (
+                        <Text style={styles.pinMetaTxt}>
+                          Dispatched from {pinCheckResult.originCity}
+                        </Text>
+                      ) : null}
+                      {shopFreeRule.enabled && shopFreeRule.threshold > 0 && (
+                        <Text
+                          style={[
+                            styles.pinFreeHint,
+                            pinCheckResult.unlockedFree && { color: COLORS.quickGreen },
+                          ]}
+                        >
+                          {pinCheckResult.unlockedFree
+                            ? 'Qualifies for Free ShopIndia Shipping!'
+                            : `Free shipping on ShopIndia orders above ₹${Math.round(shopFreeRule.threshold).toLocaleString('en-IN')}`}
+                        </Text>
+                      )}
+                    </View>
+                  ) : (
+                    <Text style={styles.pinErrTxt}>
+                      {pinCheckResult.message || `Not serviceable to pincode ${pinCheckResult.checkedPin}`}
+                    </Text>
+                  )
+                ) : null}
+              </View>
+            )}
 
             {/* Doorstep Service Booking Mode & Time-Slot Selector */}
             {isService && (
@@ -412,7 +576,7 @@ export const ProductDetailModal: React.FC<Props> = ({
           </ScrollView>
 
           <View style={styles.footer}>
-            {product.isOutOfStock ? (
+            {outOfStock ? (
               <View style={styles.oosBanner}>
                 <Text style={styles.oosText}>Currently Out of Stock</Text>
               </View>
@@ -665,4 +829,27 @@ const styles = StyleSheet.create({
   },
   qtyStepBtn: { padding: 6 },
   qtyVal: { fontSize: 16, fontWeight: '900', color: COLORS.navy },
+  pinRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 4 },
+  pinBtn: {
+    backgroundColor: COLORS.navy,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 10,
+  },
+  pinBtnTxt: { color: COLORS.white, fontSize: 12, fontWeight: '800' },
+  pinOkBox: {
+    backgroundColor: COLORS.white,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    borderRadius: 10,
+    padding: 10,
+    marginTop: 6,
+    gap: 3,
+  },
+  pinOkTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 6 },
+  pinOkTitle: { fontSize: 12, fontWeight: '800', color: COLORS.graphite, flex: 1 },
+  pinFeeTxt: { fontSize: 12, fontWeight: '900', color: COLORS.navy },
+  pinMetaTxt: { fontSize: 11, color: COLORS.slate, fontWeight: '600' },
+  pinFreeHint: { fontSize: 11, fontWeight: '800', color: '#B45309', marginTop: 2 },
+  pinErrTxt: { fontSize: 11.5, fontWeight: '700', color: COLORS.danger, marginTop: 4 },
 });

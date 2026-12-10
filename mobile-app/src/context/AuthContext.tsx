@@ -38,10 +38,12 @@ interface AuthContextValue {
     rcUrl: string;
     aadhaarUrl: string;
     licenseUrl?: string;
+    photoUrl?: string;
     address?: string;
   }) => Promise<void>;
   loginWithGoogle: (credential: string) => Promise<GoogleLoginResult>;
   signupWithGoogle: (payload: { credential: string; phone: string; name?: string }) => Promise<void>;
+  updateAuthUser: (patch: Partial<AuthUser>) => Promise<void>;
   continueAsGuest: () => void;
   logout: () => Promise<void>;
 }
@@ -245,6 +247,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       rcUrl: string;
       aadhaarUrl: string;
       licenseUrl?: string;
+      photoUrl?: string;
       address?: string;
     }) => {
       const res = await api.post<any>('/api/rider/auth/register', payload);
@@ -256,11 +259,29 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         name: res.user.name,
         email: res.user.email,
         phone: res.user.phone,
+        photoUrl: res.profile?.photoUrl || payload.photoUrl,
         role: 'rider',
         riderProfileId: res.profile?.id || res.user.riderProfileId,
       });
     },
     []
+  );
+
+  const updateAuthUser = useCallback(
+    async (patch: Partial<AuthUser>) => {
+      setUser((prev) => {
+        if (!prev) return prev;
+        const next = { ...prev, ...patch };
+        if (activePortal) {
+          AsyncStorage.setItem(
+            SESSION_META_KEY,
+            JSON.stringify({ portal: activePortal, user: next })
+          ).catch(() => {});
+        }
+        return next;
+      });
+    },
+    [activePortal]
   );
 
   const continueAsGuest = useCallback(() => {
@@ -294,6 +315,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         registerRider,
         loginWithGoogle,
         signupWithGoogle,
+        updateAuthUser,
         continueAsGuest,
         logout,
       }}

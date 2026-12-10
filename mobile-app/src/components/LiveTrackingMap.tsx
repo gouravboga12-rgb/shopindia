@@ -54,7 +54,7 @@ export const LiveTrackingMap: React.FC<LiveTrackingMapProps> = ({
   onInteractionChange,
 }) => {
   const webRef = useRef<WebView | null>(null);
-  const [darkMode, setDarkMode] = useState(true);
+  const [darkMode, setDarkMode] = useState(false);
   const interactionRef = useRef(onInteractionChange);
   interactionRef.current = onInteractionChange;
 
@@ -118,14 +118,25 @@ export const LiveTrackingMap: React.FC<LiveTrackingMapProps> = ({
       bounceAtZoomLimits: true,
       zoomSnap: 0.25,
       zoomDelta: 0.5,
-    }).setView([rLat, rLng], 14);
-    var tileDark = 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png';
-    var tileLight = 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png';
-    var tileLayer = L.tileLayer(tileDark, { maxZoom: 19 }).addTo(map);
+    }).setView([rLat, rLng], 15);
+    var tileStreet = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}';
+    var tileSat = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
+    var tileLabels = 'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}';
+    var tileLayer = L.tileLayer(tileStreet, { maxZoom: 19 }).addTo(map);
+    var labelLayer = null;
 
-    window.setMapTheme = function(isDark) {
+    window.setMapTheme = function(useSatellite) {
       map.removeLayer(tileLayer);
-      tileLayer = L.tileLayer(isDark ? tileDark : tileLight, { maxZoom: 19 }).addTo(map);
+      if (labelLayer) {
+        map.removeLayer(labelLayer);
+        labelLayer = null;
+      }
+      if (useSatellite) {
+        tileLayer = L.tileLayer(tileSat, { maxZoom: 19 }).addTo(map);
+        labelLayer = L.tileLayer(tileLabels, { maxZoom: 19 }).addTo(map);
+      } else {
+        tileLayer = L.tileLayer(tileStreet, { maxZoom: 19 }).addTo(map);
+      }
     };
 
     var storeSvg = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l1-5h16l1 5"/><path d="M4 9v11h16V9"/><path d="M9 20v-6h6v6"/></svg>';

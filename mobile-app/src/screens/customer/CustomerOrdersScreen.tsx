@@ -10,7 +10,6 @@ import {
   Modal,
   Alert,
   Share,
-  Linking,
   StyleSheet,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -30,6 +29,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useNotifications } from '../../context/NotificationContext';
 import { LiveTrackingMap } from '../../components/LiveTrackingMap';
 import { resolveImageUrl } from '../../components/ProductDetailModal';
+import { callPhoneNumber } from '../../utils/phone';
 import { COLORS } from '../../constants/theme';
 
 const TRACK_STAGES = [
@@ -250,8 +250,10 @@ export const CustomerOrdersScreen: React.FC = () => {
             return (
               <View key={order.id} style={styles.card}>
                 <View style={styles.cardTop}>
-                  <Text style={styles.orderNum}>#{order.orderNumber}</Text>
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                  <Text style={styles.orderNum} numberOfLines={1}>
+                    #{order.orderNumber}
+                  </Text>
+                  <View style={styles.badgesWrap}>
                     <View
                       style={[
                         styles.statusPill,
@@ -272,7 +274,7 @@ export const CustomerOrdersScreen: React.FC = () => {
                         styles.statusPill,
                         status === 'delivered'
                           ? { backgroundColor: '#DCFCE7' }
-                          : status === 'cancelled'
+                          : status === 'cancelled' || status === 'refunded'
                           ? { backgroundColor: '#FEE2E2' }
                           : { backgroundColor: '#EFF6FF' },
                       ]}
@@ -282,7 +284,7 @@ export const CustomerOrdersScreen: React.FC = () => {
                           styles.statusText,
                           status === 'delivered'
                             ? { color: COLORS.success }
-                            : status === 'cancelled'
+                            : status === 'cancelled' || status === 'refunded'
                             ? { color: COLORS.danger }
                             : { color: COLORS.shopBlue },
                         ]}
@@ -333,13 +335,17 @@ export const CustomerOrdersScreen: React.FC = () => {
                     Total: ₹{Number(order.total || 0).toLocaleString('en-IN')}
                   </Text>
                   <View style={styles.actionRow}>
-                    <TouchableOpacity
-                      onPress={() => setTrackingOrder(order)}
-                      style={styles.trackBtn}
-                    >
-                      <MapPin size={13} color={COLORS.navy} />
-                      <Text style={styles.trackText}>Track Live</Text>
-                    </TouchableOpacity>
+                    {status !== 'cancelled' && status !== 'refunded' && (
+                      <TouchableOpacity
+                        onPress={() => setTrackingOrder(order)}
+                        style={styles.trackBtn}
+                      >
+                        <MapPin size={13} color={COLORS.navy} />
+                        <Text style={styles.trackText}>
+                          {status === 'delivered' ? 'View Details' : 'Track Live'}
+                        </Text>
+                      </TouchableOpacity>
+                    )}
                     <TouchableOpacity
                       onPress={() => handleShareReceipt(order)}
                       style={styles.shareBtn}
@@ -423,6 +429,22 @@ export const CustomerOrdersScreen: React.FC = () => {
 
               {trackData?.rider && (
                 <View style={styles.riderStrip}>
+                  {(trackData.rider.photoUrl || trackData.rider.avatar || trackData.rider.profilePhoto) ? (
+                    <Image
+                      source={{
+                        uri: resolveImageUrl(
+                          trackData.rider.photoUrl || trackData.rider.avatar || trackData.rider.profilePhoto
+                        ),
+                      }}
+                      style={styles.riderAvatarImg}
+                    />
+                  ) : (
+                    <View style={styles.riderAvatarFallback}>
+                      <Text style={styles.riderAvatarInitial}>
+                        {String(trackData.rider.name || 'C').charAt(0).toUpperCase()}
+                      </Text>
+                    </View>
+                  )}
                   <View style={{ flex: 1 }}>
                     <Text style={styles.riderLabel}>Assigned Captain</Text>
                     <Text style={styles.riderName}>{trackData.rider.name}</Text>
@@ -432,7 +454,7 @@ export const CustomerOrdersScreen: React.FC = () => {
                   </View>
                   {trackData.rider.phone ? (
                     <TouchableOpacity
-                      onPress={() => Linking.openURL(`tel:${trackData.rider.phone}`)}
+                      onPress={() => callPhoneNumber(trackData.rider.phone, trackData.rider.name || 'Captain')}
                       style={styles.callRiderBtn}
                     >
                       <Phone size={15} color={COLORS.white} />
@@ -514,10 +536,11 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: COLORS.border,
   },
-  cardTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  orderNum: { fontSize: 14.5, fontWeight: '900', color: COLORS.navy },
-  statusPill: { paddingHorizontal: 8, paddingVertical: 4, borderRadius: 8 },
-  statusText: { fontSize: 10, fontWeight: '900' },
+  cardTop: { gap: 6 },
+  orderNum: { fontSize: 13.5, fontWeight: '900', color: COLORS.navy },
+  badgesWrap: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 },
+  statusPill: { paddingHorizontal: 8, paddingVertical: 3.5, borderRadius: 8 },
+  statusText: { fontSize: 9.5, fontWeight: '900' },
   dateText: { fontSize: 11, color: COLORS.slate, marginTop: 4, marginBottom: 8 },
   orderThumb: { width: 46, height: 46, borderRadius: 10, backgroundColor: '#F8FAFC' },
   courierText: { fontSize: 11, fontWeight: '700', color: COLORS.shopBlue, marginTop: 3 },
@@ -596,12 +619,32 @@ const styles = StyleSheet.create({
   riderStrip: {
     flexDirection: 'row',
     alignItems: 'center',
+    gap: 10,
     backgroundColor: '#F8FAFC',
     borderWidth: 1,
     borderColor: COLORS.border,
     borderRadius: 14,
     padding: 12,
     marginTop: 12,
+  },
+  riderAvatarImg: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    backgroundColor: '#E2E8F0',
+  },
+  riderAvatarFallback: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    backgroundColor: COLORS.navy,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  riderAvatarInitial: {
+    color: COLORS.white,
+    fontSize: 16,
+    fontWeight: '900',
   },
   riderLabel: { fontSize: 10, fontWeight: '800', color: COLORS.slate, textTransform: 'uppercase' },
   riderName: { fontSize: 14.5, fontWeight: '900', color: COLORS.graphite },

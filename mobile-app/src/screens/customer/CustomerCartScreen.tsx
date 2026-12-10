@@ -35,10 +35,14 @@ import { useCart } from '../../context/CartContext';
 import { useNotifications } from '../../context/NotificationContext';
 import { COLORS } from '../../constants/theme';
 import { resolveImageUrl } from '../../components/ProductDetailModal';
+import { FreeDeliveryProgressBar } from '../../components/FreeDeliveryProgressBar';
 import {
   RazorpayCheckoutModal,
   type RazorpaySuccessPayload,
 } from '../../components/RazorpayCheckoutModal';
+
+const isCartItemOutOfStock = (p: any) =>
+  Boolean(p?.isOutOfStock || (typeof p?.stock === 'number' && p.stock <= 0));
 
 export const CustomerCartScreen: React.FC = () => {
   const navigation = useNavigation<any>();
@@ -57,6 +61,7 @@ export const CustomerCartScreen: React.FC = () => {
 
   const [addresses, setAddresses] = useState<any[]>([]);
   const [selectedAddressId, setSelectedAddressId] = useState<string | null>(null);
+  const [showAllAddresses, setShowAllAddresses] = useState(false);
   const [isAddingAddress, setIsAddingAddress] = useState(false);
 
   const [fullName, setFullName] = useState(user?.name || '');
@@ -77,8 +82,14 @@ export const CustomerCartScreen: React.FC = () => {
   const [validatingCoupon, setValidatingCoupon] = useState(false);
   const [availableCoupons, setAvailableCoupons] = useState<any[]>([]);
 
-  // Operating status & live quote
+  // Operating status & free delivery rule fallback + live quote
   const [operatingStatus, setOperatingStatus] = useState<any>(null);
+  const [freeRules, setFreeRules] = useState({
+    shopEnabled: false,
+    shopThreshold: 0,
+    quickEnabled: false,
+    quickThreshold: 0,
+  });
   const [quote, setQuote] = useState<any>(null);
   const [quoting, setQuoting] = useState(false);
   const [uploadingRxId, setUploadingRxId] = useState<string | null>(null);
@@ -108,18 +119,36 @@ export const CustomerCartScreen: React.FC = () => {
     }
   }, [isShopOrder, paymentMethod]);
 
-  // Fetch platform operating status
+  // Sync user name & phone when updated in profile
+  useEffect(() => {
+    if (user?.name && !fullName) setFullName(user.name);
+    if (user?.phone) setPhone(user.phone);
+  }, [user?.name, user?.phone]);
+
+  // Fetch platform operating status & free delivery rules
   useEffect(() => {
     api
       .get<any>('/api/orders/pricing-config')
       .then((res) => {
         if (res?.operatingStatus) setOperatingStatus(res.operatingStatus);
+        if (res?.settings) {
+          setFreeRules({
+            shopEnabled: String(res.settings.shiprocket_free_delivery_enabled) === 'true',
+            shopThreshold: parseFloat(res.settings.shiprocket_free_threshold) || 0,
+            quickEnabled: String(res.settings.quick_free_delivery_enabled) === 'true',
+            quickThreshold: parseFloat(res.settings.quick_free_threshold) || 0,
+          });
+        }
       })
       .catch(() => {});
   }, []);
 
   const loadAddresses = useCallback(async () => {
-    if (!isAuthenticated || isGuest) return;
+    if (!isAuthenticated || isGuest) {
+      setAddresses([]);
+      setSelectedAddressId(null);
+      return;
+    }
     try {
       const res = await api.get<{ addresses: any[] }>('/api/customer/addresses');
       const list = res?.addresses || [];
@@ -438,6 +467,10 @@ export const CustomerCartScreen: React.FC = () => {
     [items]
   );
 
+  const hasOutOfStockItem = useMemo(
+    () => items.some((it) => isCartItemOutOfStock(it.product)),
+    [items]
+  );
   const deliveryFee = Number(quote?.deliveryFee ?? 0);
   const platformFee = Number(quote?.platformFee ?? 0);
   const discountAmt = Number(
@@ -491,7 +524,12 @@ export const CustomerCartScreen: React.FC = () => {
   };
 
   const handlePlaceOrder = async () => {
-    if (items.length === 0 || unserviceable || operatingBlockReason) return;
+    if (items.length === 0 || unserviceable || operatingBlockReason || hasOutOfStockItem) {
+      if (hasOutOfStockItem) {
+        Alert.alert('Out of Stock Item', 'Remove out-of-stock items before checking out.');
+      }
+      return;
+    }
 
     if (isGuest || !isAuthenticated) {
       Alert.alert(
@@ -734,26 +772,41 @@ export const CustomerCartScreen: React.FC = () => {
           </View>
 
           {addresses.length > 0 && !isAddingAddress && (
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              style={{ marginBottom: 10 }}
-            >
-              {addresses.map((addr) => {
-                const active = selectedAddressId === addr.id;
-                return (
-                  <TouchableOpacity
-                    key={addr.id}
-                    onPress={() => handleSelectSavedAddress(addr)}
-                    style={[styles.savedChip, active && styles.savedChipActive]}
-                  >
-                    <Text style={[styles.savedLabel, active && { color: COLORS.navy }]}>
-                      {addr.label || 'Home'} • {addr.pincode}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </ScrollView>
+            <View style={{ marginBottom: 10 }}>
+              <View style={styles.addrChipsWrap}>
+                {(showAllAddresses ? addresses : addresses.slice(0, 2)).map((addr) => {
+                  const active = selectedAddressId === addr.id;
+                  return (
+                    <TouchableOpacity
+                      key={addr.id}
+                      onPress={() => handleSelectSavedAddress(addr)}
+                      style={[styles.savedChip, active && styles.savedChipActive]}
+                    >
+                      <Text style={[styles.savedLabel, active && { color: COLORS.navy }]} numberOfLines={2}>
+                        {addr.label || 'Home'} • {addr.city || ''} - {addr.pincode}
+                      </Text>
+                      {addr.line1 ? (
+                        <Text style={styles.savedAddrSub} numberOfLines={1}>
+                          {addr.line1}
+                        </Text>
+                      ) : null}
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+              {addresses.length > 2 && (
+                <TouchableOpacity
+                  onPress={() => setShowAllAddresses((v) => !v)}
+                  style={styles.viewMoreAddrBtn}
+                >
+                  <Text style={styles.viewMoreAddrTxt}>
+                    {showAllAddresses
+                      ? 'Show fewer addresses'
+                      : `View ${addresses.length - 2} more saved address${addresses.length - 2 === 1 ? '' : 'es'}`}
+                  </Text>
+                </TouchableOpacity>
+              )}
+            </View>
           )}
 
           {isAddingAddress && (
@@ -1009,6 +1062,48 @@ export const CustomerCartScreen: React.FC = () => {
           )}
         </View>
 
+        {/* Independent Free Delivery Progress Bars (ShopIndia & Quick Instant) */}
+        {(() => {
+          const shopSub = items
+            .filter((it) => (it.product.vertical || 'shop') === 'shop')
+            .reduce((s, it) => s + Number(it.product.price || 0) * it.quantity, 0);
+          const quickSub = items
+            .filter((it) => it.product.vertical === 'quick')
+            .reduce((s, it) => s + Number(it.product.price || 0) * it.quantity, 0);
+
+          const shopProg = quote?.freeDeliveryProgress?.shop || {
+            enabled: freeRules.shopEnabled && freeRules.shopThreshold > 0,
+            threshold: freeRules.shopThreshold,
+            subtotal: shopSub,
+          };
+          const quickProg = quote?.freeDeliveryProgress?.quick || {
+            enabled: freeRules.quickEnabled && freeRules.quickThreshold > 0,
+            threshold: freeRules.quickThreshold,
+            subtotal: quickSub,
+          };
+
+          return (
+            <>
+              {shopSub > 0 && (
+                <FreeDeliveryProgressBar
+                  enabled={Boolean(shopProg.enabled)}
+                  threshold={Number(shopProg.threshold || 0)}
+                  currentSubtotal={Number(shopProg.subtotal ?? shopSub)}
+                  verticalLabel={quickSub > 0 ? 'ShopIndia' : undefined}
+                />
+              )}
+              {quickSub > 0 && (
+                <FreeDeliveryProgressBar
+                  enabled={Boolean(quickProg.enabled)}
+                  threshold={Number(quickProg.threshold || 0)}
+                  currentSubtotal={Number(quickProg.subtotal ?? quickSub)}
+                  verticalLabel={shopSub > 0 ? 'Quick Instant' : undefined}
+                />
+              )}
+            </>
+          );
+        })()}
+
         {/* Store Routing & Serviceability + Authoritative Price Breakdown */}
         <View style={styles.sectionCard}>
           {Array.isArray(quote?.storeBreakdown) && quote.storeBreakdown.length > 0 && (
@@ -1016,11 +1111,24 @@ export const CustomerCartScreen: React.FC = () => {
               {quote.storeBreakdown.map((sb: any, idx: number) => (
                 <View key={`sb-${idx}`} style={styles.sbRow}>
                   <Store size={12} color={COLORS.slate} />
-                  <Text style={styles.sbText} numberOfLines={1}>
-                    {sb.vendorName || 'ShopIndia'}{' '}
-                    {sb.courierName ? `(${sb.courierName})` : ''}{' '}
-                    {sb.estimatedDeliveryDays ? `• ${sb.estimatedDeliveryDays}` : ''}
+                  <Text style={styles.sbText} numberOfLines={2}>
+                    {sb.vendorName || 'ShopIndia'}
+                    {sb.originCity
+                      ? ` • From ${sb.originCity}${city ? ` → ${city}` : ''}`
+                      : ''}
+                    {sb.courierName ? ` (${sb.courierName})` : ''}
+                    {sb.estimatedDeliveryDays ? ` • ${sb.estimatedDeliveryDays}d` : ''}
                   </Text>
+                  {sb.shippingFee !== undefined && (
+                    <Text
+                      style={[
+                        styles.sbFeeTxt,
+                        Number(sb.shippingFee) === 0 && { color: COLORS.quickGreen },
+                      ]}
+                    >
+                      {Number(sb.shippingFee) === 0 ? 'FREE' : `₹${sb.shippingFee}`}
+                    </Text>
+                  )}
                 </View>
               ))}
             </View>
@@ -1066,12 +1174,21 @@ export const CustomerCartScreen: React.FC = () => {
             <Text style={styles.totalVal}>₹{Number(grandTotal).toLocaleString('en-IN')}</Text>
           </View>
 
+          {hasOutOfStockItem && (
+            <View style={styles.errBanner}>
+              <AlertTriangle size={15} color={COLORS.danger} />
+              <Text style={styles.errText}>
+                One or more items in your cart are out of stock. Remove them to proceed.
+              </Text>
+            </View>
+          )}
+
           <TouchableOpacity
-            disabled={placing || unserviceable || Boolean(operatingBlockReason)}
+            disabled={placing || unserviceable || Boolean(operatingBlockReason) || hasOutOfStockItem}
             onPress={handlePlaceOrder}
             style={[
               styles.placeBtn,
-              (placing || unserviceable || Boolean(operatingBlockReason)) && { opacity: 0.55 },
+              (placing || unserviceable || Boolean(operatingBlockReason) || hasOutOfStockItem) && { opacity: 0.55 },
             ]}
           >
             {placing ? (
@@ -1216,17 +1333,28 @@ const styles = StyleSheet.create({
   sectionTitle: { fontSize: 14.5, fontWeight: '800', color: COLORS.graphite },
   linkTxt: { fontSize: 12, fontWeight: '800', color: COLORS.shopBlue },
   removeTxt: { fontSize: 12, fontWeight: '800', color: COLORS.danger },
+  addrChipsWrap: { gap: 8 },
   savedChip: {
     paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 10,
+    paddingVertical: 9,
+    borderRadius: 12,
     borderWidth: 1,
     borderColor: COLORS.border,
     backgroundColor: '#F8FAFC',
-    marginRight: 8,
   },
   savedChipActive: { borderColor: COLORS.navy, backgroundColor: '#EFF6FF' },
-  savedLabel: { fontSize: 12, fontWeight: '700', color: COLORS.slate },
+  savedLabel: { fontSize: 12, fontWeight: '800', color: COLORS.slate },
+  savedAddrSub: { fontSize: 11, color: COLORS.slate, marginTop: 2 },
+  viewMoreAddrBtn: {
+    marginTop: 8,
+    paddingVertical: 8,
+    borderRadius: 10,
+    backgroundColor: '#F1F5F9',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+  viewMoreAddrTxt: { fontSize: 11.5, fontWeight: '800', color: COLORS.shopBlue },
   gpsFillBtn: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1327,6 +1455,7 @@ const styles = StyleSheet.create({
   },
   sbRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   sbText: { fontSize: 11.5, color: COLORS.slate, fontWeight: '600', flex: 1 },
+  sbFeeTxt: { fontSize: 11.5, color: COLORS.graphite, fontWeight: '900' },
   errBanner: {
     flexDirection: 'row',
     alignItems: 'center',

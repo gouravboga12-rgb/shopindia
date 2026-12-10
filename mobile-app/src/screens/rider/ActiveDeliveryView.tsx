@@ -32,6 +32,7 @@ import { api } from '../../api/client';
 import { useRider } from '../../context/RiderContext';
 import { useNotifications } from '../../context/NotificationContext';
 import { LiveTrackingMap } from '../../components/LiveTrackingMap';
+import { callPhoneNumber } from '../../utils/phone';
 import {
   RazorpayCheckoutModal,
   type RazorpaySuccessPayload,
@@ -403,9 +404,14 @@ export const ActiveDeliveryView: React.FC<ActiveDeliveryViewProps> = ({
             </Text>
             <Text style={styles.partyAddr}>{activeDelivery.pickupAddress}</Text>
           </View>
-          {ord.vendor?.phone ? (
+          {(ord.vendor?.phone || activeDelivery.pickupPhone) ? (
             <TouchableOpacity
-              onPress={() => Linking.openURL(`tel:${ord.vendor.phone}`)}
+              onPress={() =>
+                callPhoneNumber(
+                  ord.vendor?.phone || activeDelivery.pickupPhone,
+                  ord.vendor?.businessName || activeDelivery.pickupName || 'Store'
+                )
+              }
               style={styles.iconCircle}
             >
               <Phone size={15} color={COLORS.navy} />
@@ -429,9 +435,14 @@ export const ActiveDeliveryView: React.FC<ActiveDeliveryViewProps> = ({
               {activeDelivery.dropoffAddress || ord.deliveryLine1}
             </Text>
           </View>
-          {ord.customer?.phone ? (
+          {(ord.customer?.phone || activeDelivery.dropoffPhone) ? (
             <TouchableOpacity
-              onPress={() => Linking.openURL(`tel:${ord.customer.phone}`)}
+              onPress={() =>
+                callPhoneNumber(
+                  ord.customer?.phone || activeDelivery.dropoffPhone,
+                  ord.customer?.name || activeDelivery.dropoffName || 'Customer'
+                )
+              }
               style={styles.iconCircle}
             >
               <Phone size={15} color={COLORS.navy} />

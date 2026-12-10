@@ -16,6 +16,10 @@ import {
   LayoutGrid,
   ChevronRight,
   Clock,
+  Truck,
+  Award,
+  RotateCcw,
+  ShieldCheck,
 } from 'lucide-react-native';
 import { COLORS } from '../../constants/theme';
 import { resolveImageUrl } from '../../components/ProductDetailModal';
@@ -31,11 +35,26 @@ const PASTEL_COLORS = [
   '#ECFEFF',
   '#FEF3C7',
 ];
-const POPULAR_BRANDS = ["Levi's", 'Nike', 'OnePlus', 'Puma', 'Samsung', 'Sony', 'boAt', 'Apple'];
+
+const BRAND_COLORS: Record<string, string> = {
+  apple: '#111827',
+  samsung: '#1D4ED8',
+  boat: '#DC2626',
+  oneplus: '#E11D48',
+  levis: '#B91C1C',
+  nike: '#0F172A',
+  sony: '#1E293B',
+  puma: '#047857',
+  wildcraft: '#D97706',
+  lego: '#DC2626',
+};
+
+const normalizeBrand = (str: string) => str.trim().toLowerCase().replace(/[^a-z0-9]/g, '');
 
 interface Props {
   products: Product[];
   categories: any[];
+  brands?: any[];
   banners?: any[];
   dealsConfig?: {
     isActive?: boolean;
@@ -46,6 +65,7 @@ interface Props {
     productIds?: string[];
   } | null;
   spotlight: any;
+  shopFreeConfig?: { enabled: boolean; threshold: number };
   selectedCategory: string;
   onSelectCategory: (cat: string) => void;
   onBrowseAllCategories: () => void;
@@ -62,9 +82,11 @@ interface Props {
 export const VerticalShopView: React.FC<Props> = ({
   products,
   categories,
+  brands = [],
   banners = [],
   dealsConfig,
   spotlight,
+  shopFreeConfig = { enabled: false, threshold: 0 },
   selectedCategory,
   onSelectCategory,
   onBrowseAllCategories,
@@ -179,26 +201,205 @@ export const VerticalShopView: React.FC<Props> = ({
     return slots;
   }, [shopCategories]);
 
-  // Curated Deals of the Day matching admin config or limited deals fallback
+  // Explore Top Brands: synced from /api/brands -> live ShopIndia products -> fallback defaults
+  const topBrands = useMemo(() => {
+    const result: Array<{ name: string; logo?: string | null }> = [];
+    const seen = new Set<string>();
+
+    for (const b of brands) {
+      if (b?.isActive === false || !b?.name) continue;
+      const key = normalizeBrand(b.name);
+      if (key && !seen.has(key)) {
+        seen.add(key);
+        result.push({ name: b.name, logo: b.logo || null });
+      }
+    }
+
+    for (const p of shopProducts) {
+      const bName = p.brand || p.brandName;
+      if (!bName) continue;
+      const key = normalizeBrand(bName);
+      if (key && !seen.has(key)) {
+        seen.add(key);
+        result.push({ name: bName, logo: null });
+      }
+    }
+
+    const fallbackDefaults = ['Apple', 'Samsung', 'boAt', 'OnePlus', "Levi's", 'Nike', 'Sony', 'Puma'];
+    for (const fb of fallbackDefaults) {
+      const key = normalizeBrand(fb);
+      if (!seen.has(key)) {
+        seen.add(key);
+        result.push({ name: fb, logo: null });
+      }
+    }
+
+    return result.slice(0, 8);
+  }, [brands, shopProducts]);
+
+  // Curated Deals of the Day matching Super Admin config strictly (hides if toggled OFF)
   const dealsProducts = useMemo(() => {
+    if (dealsConfig?.isActive === false) return [];
     if (dealsConfig?.productIds && dealsConfig.productIds.length > 0) {
-      const matched = dealsConfig.productIds
+      return dealsConfig.productIds
         .map((id) => products.find((p) => p.id === id))
         .filter(Boolean) as Product[];
-      if (matched.length > 0) return matched;
     }
-    return shopProducts.slice(0, 6);
-  }, [dealsConfig, products, shopProducts]);
+    return [];
+  }, [dealsConfig, products]);
 
-  const filteredProducts = useMemo(() => {
-    if (selectedCategory === 'ALL') return shopProducts;
-    return shopProducts.filter(
-      (p) => p.category === selectedCategory || p.categoryId === selectedCategory
-    );
-  }, [shopProducts, selectedCategory]);
+  // Group 100% of active ShopIndia products into Category Sections when viewing ALL
+  const populatedCategories = useMemo(() => {
+    if (selectedCategory !== 'ALL') {
+      const matched = shopProducts.filter(
+        (p) => p.category === selectedCategory || p.categoryId === selectedCategory
+      );
+      return [{ id: 'selected-cat', name: selectedCategory, products: matched }];
+    }
+
+    const mappedIds = new Set<string>();
+    const sections = shopCategories
+      .map((category) => {
+        const catProds = shopProducts.filter((p) => {
+          if (p.categoryId && p.categoryId === category.id) return true;
+          const pCat = (p.category || '').toLowerCase().trim();
+          const cName = (category.name || '').toLowerCase().trim();
+          const cSlug = (category.slug || '').toLowerCase().trim();
+          return pCat === cName || (cSlug && pCat === cSlug) || Boolean(p.tags?.includes(category.name));
+        });
+        catProds.forEach((p) => mappedIds.add(p.id));
+        return { id: category.id, name: category.name, products: catProds };
+      })
+      .filter((s) => s.products.length > 0);
+
+    const unmapped = shopProducts.filter((p) => !mappedIds.has(p.id));
+    if (unmapped.length > 0) {
+      const extraMap = new Map<string, Product[]>();
+      const fallbackProds: Product[] = [];
+      for (const p of unmapped) {
+        const rawCat = (p.category || '').trim();
+        if (rawCat && rawCat.toLowerCase() !== 'uncategorized') {
+          if (!extraMap.has(rawCat)) extraMap.set(rawCat, []);
+          extraMap.get(rawCat)!.push(p);
+        } else {
+          fallbackProds.push(p);
+        }
+      }
+      extraMap.forEach((prods, name) => {
+        sections.push({ id: `dyn-${name}`, name, products: prods });
+      });
+      if (fallbackProds.length > 0) {
+        sections.push({ id: 'more-shop', name: 'More ShopIndia Products', products: fallbackProds });
+      }
+    }
+
+    if (sections.length === 0 && shopProducts.length > 0) {
+      return [{ id: 'all-shop', name: 'All ShopIndia Products', products: shopProducts }];
+    }
+    return sections;
+  }, [shopCategories, shopProducts, selectedCategory]);
 
   const pad2 = (n: number) => String(n).padStart(2, '0');
   const activeBanner = banners.length > 0 ? banners[currentSlide % banners.length] : null;
+
+  const renderProductCard = (p: Product) => {
+    const qty = getItemQty(p.id);
+    const liked = wishlistIds.includes(p.id);
+    const outOfStock = Boolean(p.isOutOfStock || (typeof p.stock === 'number' && p.stock <= 0));
+    const lowStock = !outOfStock && typeof p.stock === 'number' && p.stock > 0 && p.stock <= 5;
+    const discount =
+      p.originalPrice > p.price
+        ? Math.round(((p.originalPrice - p.price) / p.originalPrice) * 100)
+        : 0;
+
+    return (
+      <TouchableOpacity
+        key={p.id}
+        activeOpacity={0.9}
+        onPress={() => onOpenProduct(p)}
+        style={styles.card}
+      >
+        <View style={styles.cardImgWrap}>
+          <Image
+            source={{ uri: resolveImageUrl(p.image) }}
+            style={[styles.cardImg, outOfStock && { opacity: 0.45 }]}
+            resizeMode="contain"
+          />
+          <TouchableOpacity onPress={() => onToggleWishlist(p.id)} style={styles.heartBtn}>
+            <Heart
+              size={14}
+              color={liked ? COLORS.danger : COLORS.slate}
+              fill={liked ? COLORS.danger : 'transparent'}
+            />
+          </TouchableOpacity>
+          {outOfStock ? (
+            <View style={[styles.offPill, { backgroundColor: '#DC2626' }]}>
+              <Text style={styles.offText}>OUT OF STOCK</Text>
+            </View>
+          ) : lowStock ? (
+            <View style={[styles.offPill, { backgroundColor: '#D97706' }]}>
+              <Text style={styles.offText}>Only {p.stock} left</Text>
+            </View>
+          ) : discount > 0 ? (
+            <View style={styles.offPill}>
+              <Text style={styles.offText}>{discount}% OFF</Text>
+            </View>
+          ) : null}
+        </View>
+
+        <Text style={styles.cardTitle} numberOfLines={2}>
+          {p.title}
+        </Text>
+
+        <View style={styles.ratingRow}>
+          <View style={styles.ratingBadge}>
+            <Star size={10} color={COLORS.white} fill={COLORS.white} />
+            <Text style={styles.ratingText}>{Number(p.rating || 4.5).toFixed(1)}</Text>
+          </View>
+          <Text style={styles.ratingCount}>({p.ratingCount || 0})</Text>
+        </View>
+
+        <View style={styles.priceRow}>
+          <Text style={styles.cardPrice}>₹{Number(p.price || 0).toLocaleString('en-IN')}</Text>
+          {p.originalPrice > p.price && (
+            <Text style={styles.cardMrp}>
+              ₹{Number(p.originalPrice || 0).toLocaleString('en-IN')}
+            </Text>
+          )}
+        </View>
+
+        {outOfStock ? (
+          <View style={styles.oosBtn}>
+            <Text style={styles.oosText}>Out of Stock</Text>
+          </View>
+        ) : qty > 0 ? (
+          <View style={styles.cardActions}>
+            <View style={styles.stepper}>
+              <TouchableOpacity onPress={() => onUpdateQty(p.id, qty - 1)}>
+                <Minus size={13} color={COLORS.navy} />
+              </TouchableOpacity>
+              <Text style={styles.qtyVal}>{qty}</Text>
+              <TouchableOpacity onPress={() => onUpdateQty(p.id, qty + 1)}>
+                <Plus size={13} color={COLORS.navy} />
+              </TouchableOpacity>
+            </View>
+            <TouchableOpacity onPress={() => onBuyNow(p)} style={styles.buyBtn}>
+              <Text style={styles.buyText}>Buy</Text>
+            </TouchableOpacity>
+          </View>
+        ) : (
+          <View style={styles.cardActions}>
+            <TouchableOpacity onPress={() => onAddToCart(p)} style={styles.addBtn}>
+              <Text style={styles.addText}>Add</Text>
+            </TouchableOpacity>
+            <TouchableOpacity onPress={() => onBuyNow(p)} style={styles.buyBtn}>
+              <Text style={styles.buyText}>⚡ Buy</Text>
+            </TouchableOpacity>
+          </View>
+        )}
+      </TouchableOpacity>
+    );
+  };
 
   return (
     <View style={styles.wrap}>
@@ -333,7 +534,54 @@ export const VerticalShopView: React.FC<Props> = ({
         </TouchableOpacity>
       ) : null}
 
-      {/* 3. Deals of the Day Card matching VerticalShopMobile.tsx */}
+      {/* 3. Explore Top Brands Grid (Synced from /api/brands matching Desktop & Website Mobile) */}
+      {topBrands.length > 0 && (
+        <View style={styles.brandsBox}>
+          <View style={styles.sectionHead}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+              <View style={styles.accentBar} />
+              <Text style={styles.sectionTitle}>EXPLORE TOP BRANDS</Text>
+            </View>
+            <TouchableOpacity onPress={() => onSearchBrand('')} style={styles.seeAllRow}>
+              <Text style={styles.seeAllTxt}>View All</Text>
+              <ChevronRight size={12} color={COLORS.shopBlue} />
+            </TouchableOpacity>
+          </View>
+          <View style={styles.brandGrid4}>
+            {topBrands.map((b) => {
+              const bKey = normalizeBrand(b.name);
+              const badgeColor = BRAND_COLORS[bKey] || COLORS.navy;
+              return (
+                <TouchableOpacity
+                  key={b.name}
+                  activeOpacity={0.85}
+                  onPress={() => onSearchBrand(b.name)}
+                  style={styles.brandCardTile}
+                >
+                  <View style={styles.brandLogoFrame}>
+                    {b.logo && !b.logo.endsWith('.svg') ? (
+                      <Image
+                        source={{ uri: resolveImageUrl(b.logo) }}
+                        style={styles.brandLogoImg}
+                        resizeMode="contain"
+                      />
+                    ) : (
+                      <Text style={[styles.brandInitialTxt, { color: badgeColor }]} numberOfLines={1}>
+                        {b.name}
+                      </Text>
+                    )}
+                  </View>
+                  <Text style={styles.brandNameTxt} numberOfLines={1}>
+                    {b.name}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+        </View>
+      )}
+
+      {/* 4. Deals of the Day Card matching VerticalShopMobile.tsx */}
       {dealsConfig?.isActive !== false && dealsProducts.length > 0 && (
         <View style={styles.dealsBox}>
           <View style={styles.dealsHeader}>
@@ -394,131 +642,105 @@ export const VerticalShopView: React.FC<Props> = ({
         </View>
       )}
 
-      {/* 4. Popular Brands Strip */}
-      <Text style={styles.sectionTitle}>TOP BRANDS</Text>
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={styles.brandStrip}
-      >
-        {POPULAR_BRANDS.map((brand) => (
-          <TouchableOpacity
-            key={brand}
-            onPress={() => onSearchBrand(brand)}
-            style={styles.brandChip}
-          >
-            <Text style={styles.brandChipText}>{brand}</Text>
-          </TouchableOpacity>
+      {/* 4.5 Trust Badges Row with Dynamic Free Shipping Threshold */}
+      <View style={styles.trustRow}>
+        {[
+          {
+            title: shopFreeConfig.enabled && shopFreeConfig.threshold > 0 ? 'Free Delivery' : 'Fast Delivery',
+            desc:
+              shopFreeConfig.enabled && shopFreeConfig.threshold > 0
+                ? `Above ₹${Math.round(shopFreeConfig.threshold).toLocaleString('en-IN')}`
+                : 'Pan-India',
+            Icon: Truck,
+            color: '#059669',
+            bg: '#ECFDF5',
+          },
+          { title: 'Best Quality', desc: '100% Premium', Icon: Award, color: '#2563EB', bg: '#EFF6FF' },
+          { title: 'Easy Returns', desc: 'Within 7 Days', Icon: RotateCcw, color: '#EA580C', bg: '#FFF7ED' },
+          { title: 'Secure Pay', desc: '100% Safe', Icon: ShieldCheck, color: '#4F46E5', bg: '#EEF2FF' },
+        ].map((item) => (
+          <View key={item.title} style={styles.trustItem}>
+            <View style={[styles.trustIconWrap, { backgroundColor: item.bg }]}>
+              <item.Icon size={14} color={item.color} />
+            </View>
+            <Text style={styles.trustTitle} numberOfLines={1}>{item.title}</Text>
+            <Text style={styles.trustDesc} numberOfLines={1}>{item.desc}</Text>
+          </View>
         ))}
-      </ScrollView>
-
-      {/* 5. Just For You 2-Column Grid */}
-      <View style={styles.sectionHead}>
-        <Text style={styles.sectionTitle}>
-          {selectedCategory === 'ALL' ? 'JUST FOR YOU' : selectedCategory.toUpperCase()}
-        </Text>
-        <Text style={styles.sectionMeta}>{filteredProducts.length} products</Text>
       </View>
 
-      {filteredProducts.length === 0 ? (
+      {/* 4.6 Spotlight Brand Promotion */}
+      {spotlight && spotlight.isActive !== false && (
+        <TouchableOpacity
+          activeOpacity={0.92}
+          onPress={() => onSearchBrand(spotlight.actionLink || '')}
+          style={styles.spotlightBox}
+        >
+          <Text style={styles.spotlightHeader}>SPOTLIGHT BRAND</Text>
+          <View style={styles.spotlightCard}>
+            {spotlight.image ? (
+              <Image
+                source={{ uri: resolveImageUrl(spotlight.image) }}
+                style={styles.bannerImg}
+                resizeMode="cover"
+              />
+            ) : null}
+            <View style={styles.spotlightOverlay} />
+            <View style={styles.spotlightBody}>
+              <View style={styles.superDealPill}>
+                <Sparkles size={10} color={COLORS.white} />
+                <Text style={styles.superDealText}>{spotlight.badge || 'PARTNERSHIP'}</Text>
+              </View>
+              <Text style={styles.spotlightTitle} numberOfLines={1}>
+                {spotlight.title || 'Featured Brand Spotlight'}
+              </Text>
+              {spotlight.subtitle ? (
+                <Text style={styles.spotlightSub} numberOfLines={2}>
+                  {spotlight.subtitle}
+                </Text>
+              ) : null}
+            </View>
+          </View>
+        </TouchableOpacity>
+      )}
+
+      {/* 5. Category-Wise Product Sections (Guarantees all active ShopIndia products display) */}
+      {populatedCategories.length === 0 || shopProducts.length === 0 ? (
         <View style={styles.emptyBox}>
           <Text style={styles.emptyTitle}>No ShopIndia products found</Text>
         </View>
       ) : (
-        <View style={styles.grid}>
-          {filteredProducts.map((p) => {
-            const qty = getItemQty(p.id);
-            const liked = wishlistIds.includes(p.id);
-            const discount =
-              p.originalPrice > p.price
-                ? Math.round(((p.originalPrice - p.price) / p.originalPrice) * 100)
-                : 0;
-            return (
-              <TouchableOpacity
-                key={p.id}
-                activeOpacity={0.9}
-                onPress={() => onOpenProduct(p)}
-                style={styles.card}
-              >
-                <View style={styles.cardImgWrap}>
-                  <Image
-                    source={{ uri: resolveImageUrl(p.image) }}
-                    style={styles.cardImg}
-                    resizeMode="contain"
-                  />
-                  <TouchableOpacity
-                    onPress={() => onToggleWishlist(p.id)}
-                    style={styles.heartBtn}
-                  >
-                    <Heart
-                      size={14}
-                      color={liked ? COLORS.danger : COLORS.slate}
-                      fill={liked ? COLORS.danger : 'transparent'}
-                    />
-                  </TouchableOpacity>
-                  {discount > 0 && (
-                    <View style={styles.offPill}>
-                      <Text style={styles.offText}>{discount}% OFF</Text>
-                    </View>
-                  )}
-                </View>
-
-                <Text style={styles.cardTitle} numberOfLines={2}>
-                  {p.title}
+        populatedCategories.map((catSec) => (
+          <View key={catSec.id} style={styles.catSecWrap}>
+            <View style={styles.sectionHead}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1 }}>
+                <View style={styles.accentBar} />
+                <Text style={styles.sectionTitle} numberOfLines={1}>
+                  {catSec.name.toUpperCase()}
                 </Text>
-
-                <View style={styles.ratingRow}>
-                  <View style={styles.ratingBadge}>
-                    <Star size={10} color={COLORS.white} fill={COLORS.white} />
-                    <Text style={styles.ratingText}>{Number(p.rating || 4.5).toFixed(1)}</Text>
-                  </View>
-                  <Text style={styles.ratingCount}>({p.ratingCount || 0})</Text>
-                </View>
-
-                <View style={styles.priceRow}>
-                  <Text style={styles.cardPrice}>
-                    ₹{Number(p.price || 0).toLocaleString('en-IN')}
-                  </Text>
-                  {p.originalPrice > p.price && (
-                    <Text style={styles.cardMrp}>
-                      ₹{Number(p.originalPrice || 0).toLocaleString('en-IN')}
-                    </Text>
-                  )}
-                </View>
-
-                {p.isOutOfStock ? (
-                  <View style={styles.oosBtn}>
-                    <Text style={styles.oosText}>Out of Stock</Text>
-                  </View>
-                ) : qty > 0 ? (
-                  <View style={styles.cardActions}>
-                    <View style={styles.stepper}>
-                      <TouchableOpacity onPress={() => onUpdateQty(p.id, qty - 1)}>
-                        <Minus size={13} color={COLORS.navy} />
-                      </TouchableOpacity>
-                      <Text style={styles.qtyVal}>{qty}</Text>
-                      <TouchableOpacity onPress={() => onUpdateQty(p.id, qty + 1)}>
-                        <Plus size={13} color={COLORS.navy} />
-                      </TouchableOpacity>
-                    </View>
-                    <TouchableOpacity onPress={() => onBuyNow(p)} style={styles.buyBtn}>
-                      <Text style={styles.buyText}>Buy</Text>
-                    </TouchableOpacity>
-                  </View>
-                ) : (
-                  <View style={styles.cardActions}>
-                    <TouchableOpacity onPress={() => onAddToCart(p)} style={styles.addBtn}>
-                      <Text style={styles.addText}>Add</Text>
-                    </TouchableOpacity>
-                    <TouchableOpacity onPress={() => onBuyNow(p)} style={styles.buyBtn}>
-                      <Text style={styles.buyText}>⚡ Buy</Text>
-                    </TouchableOpacity>
-                  </View>
-                )}
+              </View>
+              <TouchableOpacity
+                onPress={() => {
+                  if (selectedCategory !== 'ALL') {
+                    onSelectCategory('ALL');
+                  } else {
+                    onSelectCategory(catSec.name);
+                  }
+                }}
+                style={styles.seeAllRow}
+              >
+                <Text style={styles.seeAllTxt}>
+                  {selectedCategory !== 'ALL' ? 'Show All' : `View (${catSec.products.length})`}
+                </Text>
+                <ChevronRight size={12} color={COLORS.shopBlue} />
               </TouchableOpacity>
-            );
-          })}
-        </View>
+            </View>
+
+            <View style={styles.grid}>
+              {catSec.products.map((p) => renderProductCard(p))}
+            </View>
+          </View>
+        ))
       )}
     </View>
   );
@@ -791,10 +1013,100 @@ const styles = StyleSheet.create({
   qtyVal: { fontSize: 12, fontWeight: '900', color: COLORS.navy },
   oosBtn: {
     marginTop: 8,
-    backgroundColor: '#F1F5F9',
+    backgroundColor: '#FEF2F2',
+    borderWidth: 1,
+    borderColor: '#FECACA',
     borderRadius: 9,
     paddingVertical: 7,
     alignItems: 'center',
   },
-  oosText: { fontSize: 11, fontWeight: '700', color: COLORS.slate },
+  oosText: { fontSize: 11, fontWeight: '800', color: '#DC2626' },
+  accentBar: {
+    width: 3.5,
+    height: 14,
+    borderRadius: 2,
+    backgroundColor: COLORS.shopBlue,
+  },
+  brandsBox: {
+    backgroundColor: COLORS.white,
+    borderRadius: 20,
+    padding: 14,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    gap: 12,
+  },
+  brandGrid4: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  brandCardTile: {
+    width: '23.2%',
+    height: 62,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    backgroundColor: '#F8FAFC',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 4,
+    gap: 4,
+  },
+  brandLogoFrame: {
+    height: 24,
+    width: '100%',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  brandLogoImg: { width: 46, height: 22 },
+  brandInitialTxt: { fontSize: 10.5, fontWeight: '900' },
+  brandNameTxt: { fontSize: 9.5, fontWeight: '700', color: COLORS.slate },
+  trustRow: {
+    backgroundColor: COLORS.white,
+    borderRadius: 18,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+  },
+  trustItem: {
+    flex: 1,
+    alignItems: 'center',
+    paddingHorizontal: 2,
+  },
+  trustIconWrap: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 4,
+  },
+  trustTitle: { fontSize: 9.5, fontWeight: '900', color: COLORS.graphite, textAlign: 'center' },
+  trustDesc: { fontSize: 8.5, fontWeight: '700', color: COLORS.slate, textAlign: 'center', marginTop: 1 },
+  spotlightBox: {
+    backgroundColor: COLORS.white,
+    borderRadius: 20,
+    padding: 14,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    gap: 10,
+  },
+  spotlightHeader: { fontSize: 10.5, fontWeight: '900', color: COLORS.slate, letterSpacing: 1 },
+  spotlightCard: {
+    height: 156,
+    borderRadius: 16,
+    overflow: 'hidden',
+    backgroundColor: '#0F172A',
+    justifyContent: 'flex-end',
+  },
+  spotlightOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: 'rgba(15, 23, 42, 0.45)',
+  },
+  spotlightBody: { padding: 14, gap: 3 },
+  spotlightTitle: { color: COLORS.white, fontSize: 15, fontWeight: '900' },
+  spotlightSub: { color: 'rgba(255,255,255,0.88)', fontSize: 11, fontWeight: '600' },
+  catSecWrap: { gap: 10 },
 });

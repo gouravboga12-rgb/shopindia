@@ -37,6 +37,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useNotifications } from '../../context/NotificationContext';
 import { useCart } from '../../context/CartContext';
 import { resolveImageUrl } from '../../components/ProductDetailModal';
+import { isValidPhone } from '../../utils/phone';
 import { COLORS } from '../../constants/theme';
 
 type AccountSection = 'profile' | 'overview' | 'wishlist' | 'addresses' | 'notifications' | 'support';
@@ -44,7 +45,7 @@ type AccountSection = 'profile' | 'overview' | 'wishlist' | 'addresses' | 'notif
 export const CustomerAccountScreen: React.FC = () => {
   const navigation = useNavigation<any>();
   const route = useRoute<any>();
-  const { user, isAuthenticated, isGuest, logout } = useAuth();
+  const { user, isAuthenticated, isGuest, logout, updateAuthUser } = useAuth();
   const { notifications, unreadCount, markAllRead, showInAppBanner } = useNotifications();
   const { addToCart, clearCart } = useCart();
 
@@ -223,9 +224,17 @@ export const CustomerAccountScreen: React.FC = () => {
       Alert.alert('Required', 'Full name cannot be empty.');
       return;
     }
+    if (profPhone.trim() && !isValidPhone(profPhone.trim())) {
+      Alert.alert('Invalid Phone Number', 'Please enter a valid 10-digit mobile number.');
+      return;
+    }
     setSavingProfile(true);
     try {
       await api.put('/api/customer/profile', {
+        name: profName.trim(),
+        phone: profPhone.trim(),
+      });
+      await updateAuthUser({
         name: profName.trim(),
         phone: profPhone.trim(),
       });
