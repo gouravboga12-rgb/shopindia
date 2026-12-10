@@ -351,8 +351,20 @@ export const OrdersPage: React.FC = () => {
                       </td>
 
                       {/* Total */}
-                      <td className="px-5 py-4 min-w-[110px] font-numbers font-bold text-gray-900 text-xs whitespace-nowrap">
-                        ₹{o.total?.toLocaleString('en-IN')}
+                      <td className="px-5 py-4 min-w-[140px] font-numbers font-bold text-gray-900 text-xs whitespace-nowrap">
+                        <div>₹{o.total?.toLocaleString('en-IN')}</div>
+                        {(() => {
+                          const actualDel = Number(o.actualDeliveryCost || 0) || (o.type === 'quick_commerce' ? Number(o.delivery?.deliveryFee || 0) : 0);
+                          const subsidy = Number(o.deliverySubsidy || 0) || (Number(o.shippingFee || 0) === 0 ? actualDel : 0);
+                          if (subsidy > 0 && o.type !== 'hvac_service' && o.status !== 'cancelled' && o.status !== 'refunded') {
+                            return (
+                              <span className="inline-block mt-1 px-1.5 py-0.5 rounded text-[9px] font-bold bg-amber-50 text-amber-800 border border-amber-200 whitespace-nowrap">
+                                FREE DEL · Subsidy ₹{subsidy.toLocaleString('en-IN')}
+                              </span>
+                            );
+                          }
+                          return null;
+                        })()}
                       </td>
 
                       {/* Status with Inline Dropdown */}

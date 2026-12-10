@@ -384,6 +384,9 @@ model Order {
   discount   Float  @default(0)
   commission Float  @default(0)
   shippingFee           Float   @default(0)
+  actualDeliveryCost    Float   @default(0) // Real Shiprocket courier cost or guaranteed Rider payout
+  deliverySubsidy       Float   @default(0) // Amount absorbed by ShopIndia when delivery is free/discounted
+  isFreeDelivery        Boolean @default(false)
   platformFee           Float   @default(0)
   courierCompanyId      Int?
   courierName           String?

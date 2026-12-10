@@ -33,6 +33,7 @@ router.get('/', async (req, res) => {
           customer: { select: { name: true, email: true, phone: true } },
           vendor: { select: { id: true, businessName: true, phone: true, email: true, street: true, city: true, state: true, pincode: true } },
           branch: { select: { name: true } },
+          delivery: { select: { deliveryFee: true } },
           items: {
             include: {
               product: {
@@ -63,6 +64,7 @@ router.get('/:id', async (req, res) => {
       include: {
         customer: { select: { name: true, email: true, phone: true } },
         vendor: { select: { id: true, businessName: true, phone: true, email: true, street: true, city: true, state: true, pincode: true } },
+        delivery: { select: { deliveryFee: true } },
         items: { include: { product: true } },
       },
     });

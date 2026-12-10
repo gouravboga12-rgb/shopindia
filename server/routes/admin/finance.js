@@ -14,7 +14,7 @@ const router = express.Router();
 const prisma = require('../../lib/prisma');
 const { verifyToken } = require('../../middleware/auth');
 const { requireRole } = require('../../middleware/rbac');
-const { getPlatformTreasuryStats } = require('../../lib/treasury');
+const { getPlatformTreasuryStats, resolveOrderDeliveryAccounting } = require('../../lib/treasury');
 
 router.use(verifyToken, requireRole('super_admin'));
 
@@ -103,6 +103,11 @@ router.get('/overview', async (req, res) => {
             status: true,
           },
         },
+        delivery: {
+          select: {
+            deliveryFee: true,
+          },
+        },
       },
       orderBy: { createdAt: 'desc' },
       take: 200,
@@ -117,6 +122,8 @@ router.get('/overview', async (req, res) => {
         customerPaid: 0,
         vendorPayout: 0,
         razorpayFee: 0,
+        deliveryCost: 0,
+        deliverySubsidy: 0,
         adminNetProfit: 0,
         ordersCount: 0,
         marginPercent: 0,
@@ -128,6 +135,8 @@ router.get('/overview', async (req, res) => {
         customerPaid: 0,
         vendorPayout: 0,
         razorpayFee: 0,
+        deliveryCost: 0,
+        deliverySubsidy: 0,
         adminNetProfit: 0,
         ordersCount: 0,
         marginPercent: 0,
@@ -139,6 +148,8 @@ router.get('/overview', async (req, res) => {
         customerPaid: 0,
         vendorPayout: 0,
         razorpayFee: 0,
+        deliveryCost: 0,
+        deliverySubsidy: 0,
         adminNetProfit: 0,
         ordersCount: 0,
         marginPercent: 0,
@@ -150,6 +161,8 @@ router.get('/overview', async (req, res) => {
       totalCustomerPaid: 0,
       totalVendorPayout: 0,
       totalRazorpayFee: 0,
+      totalDeliveryCost: 0,
+      totalDeliverySubsidy: 0,
       totalAdminNetProfit: 0,
       totalOrdersCount: 0,
       totalRefundedAmount: 0,
@@ -200,26 +213,34 @@ router.get('/overview', async (req, res) => {
       }
       baseVendorPayout = Math.round(baseVendorPayout * 100) / 100;
 
+      const deliveryAcc = resolveOrderDeliveryAccounting(order);
+
       let effectiveCustomerPaid = 0;
       let effectiveVendorPayout = 0;
       let effectiveRazorpayFee = 0;
+      let effectiveDeliveryCost = 0;
+      let effectiveDeliverySubsidy = 0;
       let adminNetProfit = 0;
 
       if (isCancelled || isRefunded) {
-        // Fully cancelled or refunded: Platform profit is ZERO. No vendor payout, no gateway fee retention.
+        // Fully cancelled or refunded: Platform profit is ZERO. No vendor payout, no gateway fee retention, no subsidy counted.
         effectiveCustomerPaid = 0;
         effectiveVendorPayout = 0;
         effectiveRazorpayFee = 0;
+        effectiveDeliveryCost = 0;
+        effectiveDeliverySubsidy = 0;
         adminNetProfit = 0;
 
         summary.totalRefundedAmount += refundAmt || rawTotal;
         summary.totalRefundedOrdersCount += 1;
       } else if (isPartialRefund) {
-        // Partial refund: Only remaining non-refunded amount yields profit
+        // Partial refund: Only remaining non-refunded amount yields profit; delivered courier/rider cost still applies
         effectiveCustomerPaid = Math.max(0, rawTotal - refundAmt);
         effectiveRazorpayFee = Math.round(effectiveCustomerPaid * 0.03 * 100) / 100;
         effectiveVendorPayout = Math.round(baseVendorPayout * (effectiveCustomerPaid / rawTotal) * 100) / 100;
-        adminNetProfit = Math.round((effectiveCustomerPaid - effectiveVendorPayout - effectiveRazorpayFee) * 100) / 100;
+        effectiveDeliveryCost = deliveryAcc.actualDeliveryCost;
+        effectiveDeliverySubsidy = deliveryAcc.deliverySubsidy;
+        adminNetProfit = Math.round((effectiveCustomerPaid - effectiveVendorPayout - effectiveRazorpayFee - effectiveDeliveryCost) * 100) / 100;
 
         summary.totalRefundedAmount += refundAmt;
 
@@ -227,12 +248,16 @@ router.get('/overview', async (req, res) => {
         channels[channel].customerPaid += effectiveCustomerPaid;
         channels[channel].vendorPayout += effectiveVendorPayout;
         channels[channel].razorpayFee += effectiveRazorpayFee;
+        channels[channel].deliveryCost += effectiveDeliveryCost;
+        channels[channel].deliverySubsidy += effectiveDeliverySubsidy;
         channels[channel].adminNetProfit += adminNetProfit;
         channels[channel].ordersCount += 1;
 
         summary.totalCustomerPaid += effectiveCustomerPaid;
         summary.totalVendorPayout += effectiveVendorPayout;
         summary.totalRazorpayFee += effectiveRazorpayFee;
+        summary.totalDeliveryCost += effectiveDeliveryCost;
+        summary.totalDeliverySubsidy += effectiveDeliverySubsidy;
         summary.totalAdminNetProfit += adminNetProfit;
         summary.totalOrdersCount += 1;
       } else {
@@ -244,18 +269,24 @@ router.get('/overview', async (req, res) => {
           effectiveRazorpayFee = Math.round(effectiveCustomerPaid * 0.03 * 100) / 100;
         }
         effectiveVendorPayout = baseVendorPayout;
-        adminNetProfit = Math.round((effectiveCustomerPaid - effectiveVendorPayout - effectiveRazorpayFee) * 100) / 100;
+        effectiveDeliveryCost = deliveryAcc.actualDeliveryCost;
+        effectiveDeliverySubsidy = deliveryAcc.deliverySubsidy;
+        adminNetProfit = Math.round((effectiveCustomerPaid - effectiveVendorPayout - effectiveRazorpayFee - effectiveDeliveryCost) * 100) / 100;
 
         // Accumulate active completed order
         channels[channel].customerPaid += effectiveCustomerPaid;
         channels[channel].vendorPayout += effectiveVendorPayout;
         channels[channel].razorpayFee += effectiveRazorpayFee;
+        channels[channel].deliveryCost += effectiveDeliveryCost;
+        channels[channel].deliverySubsidy += effectiveDeliverySubsidy;
         channels[channel].adminNetProfit += adminNetProfit;
         channels[channel].ordersCount += 1;
 
         summary.totalCustomerPaid += effectiveCustomerPaid;
         summary.totalVendorPayout += effectiveVendorPayout;
         summary.totalRazorpayFee += effectiveRazorpayFee;
+        summary.totalDeliveryCost += effectiveDeliveryCost;
+        summary.totalDeliverySubsidy += effectiveDeliverySubsidy;
         summary.totalAdminNetProfit += adminNetProfit;
         summary.totalOrdersCount += 1;
       }
@@ -269,6 +300,10 @@ router.get('/overview', async (req, res) => {
         effectiveCustomerPaid: Math.round(effectiveCustomerPaid * 100) / 100,
         vendorPayout: Math.round(effectiveVendorPayout * 100) / 100,
         razorpayFee: Math.round(effectiveRazorpayFee * 100) / 100,
+        customerShippingPaid: deliveryAcc.customerShippingPaid,
+        deliveryCost: Math.round(effectiveDeliveryCost * 100) / 100,
+        deliverySubsidy: Math.round(effectiveDeliverySubsidy * 100) / 100,
+        isFreeDelivery: deliveryAcc.isFreeDelivery,
         adminNetProfit: Math.round(adminNetProfit * 100) / 100,
         marginPercent: effectiveCustomerPaid > 0 ? Math.round(((adminNetProfit / effectiveCustomerPaid) * 100) * 10) / 10 : 0,
         paymentMethod: order.paymentMethod || 'Razorpay Online',
@@ -290,6 +325,8 @@ router.get('/overview', async (req, res) => {
       ch.customerPaid = Math.round(ch.customerPaid * 100) / 100;
       ch.vendorPayout = Math.round(ch.vendorPayout * 100) / 100;
       ch.razorpayFee = Math.round(ch.razorpayFee * 100) / 100;
+      ch.deliveryCost = Math.round(ch.deliveryCost * 100) / 100;
+      ch.deliverySubsidy = Math.round(ch.deliverySubsidy * 100) / 100;
       ch.adminNetProfit = Math.round(ch.adminNetProfit * 100) / 100;
       ch.marginPercent = ch.customerPaid > 0 ? Math.round(((ch.adminNetProfit / ch.customerPaid) * 100) * 10) / 10 : 0;
     });
@@ -298,6 +335,8 @@ router.get('/overview', async (req, res) => {
     summary.totalCustomerPaid = Math.round(summary.totalCustomerPaid * 100) / 100;
     summary.totalVendorPayout = Math.round(summary.totalVendorPayout * 100) / 100;
     summary.totalRazorpayFee = Math.round(summary.totalRazorpayFee * 100) / 100;
+    summary.totalDeliveryCost = Math.round(summary.totalDeliveryCost * 100) / 100;
+    summary.totalDeliverySubsidy = Math.round(summary.totalDeliverySubsidy * 100) / 100;
     summary.totalAdminNetProfit = Math.round(summary.totalAdminNetProfit * 100) / 100;
     summary.marginPercent = summary.totalCustomerPaid > 0
       ? Math.round(((summary.totalAdminNetProfit / summary.totalCustomerPaid) * 100) * 10) / 10

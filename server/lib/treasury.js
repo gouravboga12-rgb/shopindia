@@ -3,8 +3,37 @@
 const prisma = require('./prisma');
 
 /**
+ * Resolve delivery/courier cost and free-delivery subsidy for an Order row.
+ * Services are untouched (always 0). Historical Quick orders fall back to delivery.deliveryFee.
+ */
+function resolveOrderDeliveryAccounting(order) {
+  const type = String(order?.type || '').toLowerCase();
+  if (type === 'hvac' || type === 'hvac_service' || type === 'services') {
+    return { actualDeliveryCost: 0, customerShippingPaid: 0, deliverySubsidy: 0, isFreeDelivery: false };
+  }
+  const customerShippingPaid = Math.max(0, Number(order?.shippingFee || 0));
+  let actualDeliveryCost = Math.max(0, Number(order?.actualDeliveryCost || 0));
+  if (actualDeliveryCost <= 0) {
+    if (type === 'quick_commerce') {
+      actualDeliveryCost = Math.max(0, Number(order?.delivery?.deliveryFee || 0));
+    } else if (customerShippingPaid > 0) {
+      actualDeliveryCost = customerShippingPaid;
+    }
+  }
+  actualDeliveryCost = Math.round(actualDeliveryCost * 100) / 100;
+  const storedSubsidy = Math.max(0, Number(order?.deliverySubsidy || 0));
+  const deliverySubsidy = storedSubsidy > 0
+    ? Math.round(storedSubsidy * 100) / 100
+    : Math.max(0, Math.round((actualDeliveryCost - customerShippingPaid) * 100) / 100);
+  const isFreeDelivery = Boolean(
+    order?.isFreeDelivery || (customerShippingPaid === 0 && actualDeliveryCost > 0)
+  );
+  return { actualDeliveryCost, customerShippingPaid, deliverySubsidy, isFreeDelivery };
+}
+
+/**
  * Calculates unified platform treasury metrics across:
- * 1. Admin Net Profit (Exact platform retained profit: Customer Paid - Wholesale Partner Share - 3% Gateway Fee)
+ * 1. Admin Net Profit (Exact platform retained profit: Customer Paid - Wholesale Partner Share - 3% Gateway Fee - Actual Delivery/Courier Cost)
  * 2. Amount Pending to Vendors (Wholesale earnings owed to merchants left to clear)
  * 3. Amount Pending to Riders & Technicians (Delivery/repair fees owed to fleet left to clear)
  * 4. Total Cleared / Paid Out (Disbursed to partners with UTR proof)
@@ -26,9 +55,19 @@ async function getPlatformTreasuryStats() {
         status: { notIn: ['cancelled', 'refunded', 'returned'] },
       },
       select: {
+        type: true,
         total: true,
         subtotal: true,
         commission: true,
+        shippingFee: true,
+        actualDeliveryCost: true,
+        deliverySubsidy: true,
+        isFreeDelivery: true,
+        delivery: {
+          select: {
+            deliveryFee: true,
+          },
+        },
         items: {
           select: {
             price: true,
@@ -79,6 +118,8 @@ async function getPlatformTreasuryStats() {
 
   let totalCustomerPaid = 0;
   let totalAdminProfit = 0;
+  let totalDeliveryCost = 0;
+  let totalDeliverySubsidy = 0;
 
   for (const order of paidOrders) {
     const rawTotal = Number(order.total || order.subtotal || 0);
@@ -101,8 +142,11 @@ async function getPlatformTreasuryStats() {
     }
 
     const effectiveRazorpayFee = Math.round(rawTotal * 0.03 * 100) / 100;
-    const profit = Math.max(0, rawTotal - baseVendorPayout - effectiveRazorpayFee);
+    const deliveryAcc = resolveOrderDeliveryAccounting(order);
+    const profit = rawTotal - baseVendorPayout - effectiveRazorpayFee - deliveryAcc.actualDeliveryCost;
     totalAdminProfit += profit;
+    totalDeliveryCost += deliveryAcc.actualDeliveryCost;
+    totalDeliverySubsidy += deliveryAcc.deliverySubsidy;
   }
 
   const adminProfit = Math.round(totalAdminProfit * 100) / 100;
@@ -129,6 +173,8 @@ async function getPlatformTreasuryStats() {
   return {
     adminProfit,
     grossCustomerPaid,
+    totalDeliveryCost: Math.round(totalDeliveryCost * 100) / 100,
+    totalDeliverySubsidy: Math.round(totalDeliverySubsidy * 100) / 100,
     pendingVendorPayout,
     pendingRiderPayout,
     totalVendorPaidOut,
@@ -139,5 +185,6 @@ async function getPlatformTreasuryStats() {
 
 module.exports = {
   getPlatformTreasuryStats,
+  resolveOrderDeliveryAccounting,
 };
 

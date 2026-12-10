@@ -679,6 +679,15 @@ router.post('/', async (req, res) => {
         const deliveryCity = deliveryAddrObj?.city || null;
         const deliveryState = deliveryAddrObj?.state || null;
 
+        const customerShippingFee = Number(groupTotals.deliveryFee || 0);
+        const actualDeliveryCost = groupIsServiceOrder
+          ? 0
+          : groupIsQuickOrder
+            ? Math.max(0, Number(groupTotals.totalRiderPayout ?? groupTotals.delivery?.riderPay ?? 0))
+            : Math.max(0, Number(groupTotals.delivery?.estimatedCourierCost ?? shiprocket?.rate ?? customerShippingFee));
+        const deliverySubsidy = Math.max(0, Math.round((actualDeliveryCost - customerShippingFee) * 100) / 100);
+        const isFreeDeliveryFlag = Boolean(groupTotals.delivery?.isFreeDelivery);
+
         const subOrder = await tx.order.create({
           data: {
             orderNumber,
@@ -693,7 +702,10 @@ router.post('/', async (req, res) => {
             discount: groupTotals.discount || 0,
             couponId: authoritativeQuote.appliedCoupon?.id || null,
             commission: groupTotals.totalAdminCommission,
-            shippingFee: groupTotals.deliveryFee || 0,
+            shippingFee: customerShippingFee,
+            actualDeliveryCost,
+            deliverySubsidy,
+            isFreeDelivery: isFreeDeliveryFlag,
             platformFee: groupTotals.customerPlatformFee || 0,
             courierCompanyId: shiprocket?.courierCompanyId || null,
             courierName: shiprocket?.courierName || null,

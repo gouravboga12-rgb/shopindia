@@ -147,20 +147,63 @@ export const OrderDetailsModal: React.FC<OrderDetailsModalProps> = ({
           )}
 
           {/* Pricing Summary */}
-          <div className="bg-gray-50 rounded-2xl p-4 border border-gray-100 space-y-2 text-xs">
-            <div className="flex justify-between text-gray-600">
-              <span>Subtotal</span>
-              <span className="font-numbers font-medium text-gray-900">₹{order.total}</span>
-            </div>
-            <div className="flex justify-between text-gray-600">
-              <span>Shipping / Delivery Fee</span>
-              <span className="text-emerald-600 font-bold">FREE</span>
-            </div>
-            <div className="border-t border-gray-200 pt-2 flex justify-between font-bold text-sm text-gray-900">
-              <span>Grand Total</span>
-              <span className="font-numbers text-[#0F2C59] text-base">₹{order.total}</span>
-            </div>
-          </div>
+          {(() => {
+            const custShipping = Number(order.shippingFee || 0);
+            const actualDel = order.type === 'hvac_service'
+              ? 0
+              : (Number(order.actualDeliveryCost || 0) || (order.type === 'quick_commerce' ? Number(order.delivery?.deliveryFee || 0) : custShipping));
+            const subsidy = order.type === 'hvac_service'
+              ? 0
+              : (Number(order.deliverySubsidy || 0) || Math.max(0, Math.round((actualDel - custShipping) * 100) / 100));
+
+            return (
+              <div className="bg-gray-50 rounded-2xl p-4 border border-gray-100 space-y-2 text-xs">
+                <div className="flex justify-between text-gray-600">
+                  <span>Items Subtotal</span>
+                  <span className="font-numbers font-medium text-gray-900">
+                    ₹{Number(order.subtotal ?? order.total ?? 0).toLocaleString('en-IN')}
+                  </span>
+                </div>
+                {Number(order.platformFee || 0) > 0 && (
+                  <div className="flex justify-between text-gray-600">
+                    <span>Platform Charge</span>
+                    <span className="font-numbers font-medium text-gray-900">
+                      ₹{Number(order.platformFee).toLocaleString('en-IN')}
+                    </span>
+                  </div>
+                )}
+                {Number(order.discount || 0) > 0 && (
+                  <div className="flex justify-between text-emerald-700">
+                    <span>Coupon Discount</span>
+                    <span className="font-numbers font-bold">
+                      -₹{Number(order.discount).toLocaleString('en-IN')}
+                    </span>
+                  </div>
+                )}
+                <div className="flex justify-between text-gray-600">
+                  <span>Shipping / Delivery Fee</span>
+                  <span className={`font-bold ${custShipping === 0 ? 'text-emerald-600' : 'font-numbers text-gray-900'}`}>
+                    {custShipping === 0 ? 'FREE' : `₹${custShipping.toLocaleString('en-IN')}`}
+                  </span>
+                </div>
+                {subsidy > 0 && order.status !== 'cancelled' && order.status !== 'refunded' && (
+                  <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 space-y-0.5">
+                    <div className="flex justify-between font-bold text-[11px]">
+                      <span>Free Delivery Cost Borne by ShopIndia</span>
+                      <span className="font-numbers text-amber-800">₹{subsidy.toLocaleString('en-IN')}</span>
+                    </div>
+                    <p className="text-[10px] text-amber-700">
+                      Actual {order.type === 'quick_commerce' ? 'Rider Payout' : 'Courier Rate'}: ₹{actualDel.toLocaleString('en-IN')} • Customer Paid: ₹{custShipping.toLocaleString('en-IN')}
+                    </p>
+                  </div>
+                )}
+                <div className="border-t border-gray-200 pt-2 flex justify-between font-bold text-sm text-gray-900">
+                  <span>Grand Total</span>
+                  <span className="font-numbers text-[#0F2C59] text-base">₹{Number(order.total || 0).toLocaleString('en-IN')}</span>
+                </div>
+              </div>
+            );
+          })()}
         </div>
 
         {/* Footer */}

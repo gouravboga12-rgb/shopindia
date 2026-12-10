@@ -6,6 +6,8 @@ import { useSocketEvent } from '../../lib/socket';
 export interface PlatformTreasury {
   adminProfit: number;
   grossCustomerPaid: number;
+  totalDeliveryCost?: number;
+  totalDeliverySubsidy?: number;
   pendingVendorPayout: number;
   pendingRiderPayout: number;
   totalVendorPaidOut: number;
@@ -23,6 +25,11 @@ const fmt = (n: number | undefined | null) => new Intl.NumberFormat('en-IN', {
   maximumFractionDigits: 2,
   minimumFractionDigits: 2,
 }).format(n || 0);
+
+const fmtSignedINR = (n: number | undefined | null) => {
+  const val = n || 0;
+  return `${val < 0 ? '-' : ''}₹${fmt(Math.abs(val))}`;
+};
 
 export const TreasuryBanner: React.FC<TreasuryBannerProps> = ({
   initialTreasury,
@@ -121,13 +128,19 @@ export const TreasuryBanner: React.FC<TreasuryBannerProps> = ({
             </div>
           </div>
           <div className="mt-2">
-            <span className="text-2xl sm:text-3xl font-extrabold text-white font-numbers tracking-tight">
-              {loading ? '...' : `₹${fmt(treasury?.adminProfit)}`}
+            <span className={`text-2xl sm:text-3xl font-extrabold font-numbers tracking-tight ${(treasury?.adminProfit || 0) < 0 ? 'text-rose-300' : 'text-white'}`}>
+              {loading ? '...' : fmtSignedINR(treasury?.adminProfit)}
             </span>
           </div>
-          <div className="mt-2 flex items-center justify-between text-[11px]">
-            <span className="text-slate-300 font-medium">Platform Margin Retained</span>
-            <span className="text-emerald-400 font-semibold bg-emerald-500/10 px-2 py-0.5 rounded">Net Earnings</span>
+          <div className="mt-2 flex items-center justify-between text-[11px] gap-1">
+            {(treasury?.totalDeliverySubsidy || 0) > 0 ? (
+              <span className="text-amber-300 font-medium truncate" title={`Free Delivery Subsidies absorbed: ₹${fmt(treasury?.totalDeliverySubsidy)}`}>
+                Free Delivery Subsidies: −₹{fmt(treasury?.totalDeliverySubsidy)}
+              </span>
+            ) : (
+              <span className="text-slate-300 font-medium">Platform Margin Retained</span>
+            )}
+            <span className="text-emerald-400 font-semibold bg-emerald-500/10 px-2 py-0.5 rounded whitespace-nowrap">Net Earnings</span>
           </div>
         </div>
 

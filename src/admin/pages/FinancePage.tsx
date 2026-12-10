@@ -3,7 +3,7 @@ import { api } from '../../lib/api';
 import {
   DollarSign, RefreshCw, Calendar, Download,
   Layers, Search, TrendingUp, CheckCircle2,
-  ChevronRight, Store, CreditCard
+  ChevronRight, Store, CreditCard, Truck
 } from 'lucide-react';
 
 interface ChannelSummary {
@@ -13,6 +13,8 @@ interface ChannelSummary {
   customerPaid: number;
   vendorPayout: number;
   razorpayFee: number;
+  deliveryCost?: number;
+  deliverySubsidy?: number;
   adminNetProfit: number;
   ordersCount: number;
   marginPercent: number;
@@ -22,6 +24,8 @@ interface FinanceSummary {
   totalCustomerPaid: number;
   totalVendorPayout: number;
   totalRazorpayFee: number;
+  totalDeliveryCost?: number;
+  totalDeliverySubsidy?: number;
   totalAdminNetProfit: number;
   totalOrdersCount: number;
   totalRefundedAmount?: number;
@@ -38,6 +42,10 @@ interface ProfitOrder {
   effectiveCustomerPaid?: number;
   vendorPayout: number;
   razorpayFee: number;
+  customerShippingPaid?: number;
+  deliveryCost?: number;
+  deliverySubsidy?: number;
+  isFreeDelivery?: boolean;
   adminNetProfit: number;
   marginPercent: number;
   paymentMethod: string;
@@ -147,7 +155,9 @@ export const FinancePage: React.FC = () => {
   }, [period]);
 
   const formatINR = (val?: number) => {
-    return `₹${(val || 0).toLocaleString('en-IN', {
+    const n = val || 0;
+    const sign = n < 0 ? '-' : '';
+    return `${sign}₹${Math.abs(n).toLocaleString('en-IN', {
       minimumFractionDigits: 2,
       maximumFractionDigits: 2,
     })}`;
@@ -173,6 +183,9 @@ export const FinancePage: React.FC = () => {
       'Customer Paid (Gross)',
       'Vendor / Tech Payout',
       'Razorpay Fee (3%)',
+      'Customer Shipping Paid',
+      'Actual Delivery Cost',
+      'Free Delivery Subsidy',
       'Super Admin Net Profit',
       'Net Margin %',
       'Customer Name',
@@ -187,6 +200,9 @@ export const FinancePage: React.FC = () => {
       `"${o.customerPaid}"`,
       `"${o.vendorPayout}"`,
       `"${o.razorpayFee}"`,
+      `"${o.customerShippingPaid || 0}"`,
+      `"${o.deliveryCost || 0}"`,
+      `"${o.deliverySubsidy || 0}"`,
       `"${o.adminNetProfit}"`,
       `"${o.marginPercent}%"`,
       `"${o.customerName}"`,
@@ -334,21 +350,21 @@ export const FinancePage: React.FC = () => {
                 </div>
 
                 <div className="flex items-baseline gap-3">
-                  <div className="text-4xl sm:text-5xl font-black font-mono text-emerald-400 tracking-tight">
+                  <div className={`text-4xl sm:text-5xl font-black font-mono tracking-tight ${summary.totalAdminNetProfit < 0 ? 'text-rose-400' : 'text-emerald-400'}`}>
                     {formatINR(summary.totalAdminNetProfit)}
                   </div>
-                  <span className="px-2.5 py-1 rounded-lg bg-emerald-500/20 text-emerald-300 text-xs font-bold font-mono">
+                  <span className={`px-2.5 py-1 rounded-lg text-xs font-bold font-mono ${summary.totalAdminNetProfit < 0 ? 'bg-rose-500/20 text-rose-300' : 'bg-emerald-500/20 text-emerald-300'}`}>
                     {summary.marginPercent}% Net Margin
                   </span>
                 </div>
 
                 <p className="text-xs text-slate-300">
-                  Pure platform net profit kept by Super Admin after deducting vendor payouts and the 3% Razorpay gateway fee.
+                  Pure platform net profit kept by Super Admin after deducting vendor payouts, 3% Razorpay gateway fee, and actual courier/rider delivery costs.
                 </p>
               </div>
 
-              {/* Right Column: 4-Part Transparent Equation */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-black/30 p-4 rounded-2xl border border-white/10 backdrop-blur-xs">
+              {/* Right Column: 5-Part Transparent Equation */}
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 bg-black/30 p-4 rounded-2xl border border-white/10 backdrop-blur-xs">
                 {/* 1. Customer Paid */}
                 <div className="space-y-1">
                   <div className="text-[11px] text-slate-400 flex items-center gap-1">
@@ -382,18 +398,52 @@ export const FinancePage: React.FC = () => {
                   <div className="text-[10px] text-slate-400">Gateway charges</div>
                 </div>
 
-                {/* 4. Super Admin Profit */}
+                {/* 4. Delivery / Courier Cost */}
                 <div className="space-y-1">
-                  <div className="text-[11px] text-emerald-300 flex items-center gap-1 font-bold">
-                    <CheckCircle2 className="w-3 h-3 text-emerald-400" /> Net Kept Profit
+                  <div className="text-[11px] text-slate-400 flex items-center gap-1">
+                    <Truck className="w-3 h-3 text-orange-400" /> Delivery / Courier Cost
                   </div>
-                  <div className="text-base font-bold font-mono text-emerald-400">
+                  <div className="text-base font-bold font-mono text-orange-200">
+                    {formatINR(summary.totalDeliveryCost)}
+                  </div>
+                  <div className={`text-[10px] ${(summary.totalDeliverySubsidy || 0) > 0 ? 'text-amber-300 font-semibold' : 'text-slate-400'}`}>
+                    {(summary.totalDeliverySubsidy || 0) > 0
+                      ? `Subsidy: ${formatINR(summary.totalDeliverySubsidy)}`
+                      : 'Courier & rider cost'}
+                  </div>
+                </div>
+
+                {/* 5. Super Admin Profit */}
+                <div className="space-y-1">
+                  <div className={`text-[11px] flex items-center gap-1 font-bold ${summary.totalAdminNetProfit < 0 ? 'text-rose-300' : 'text-emerald-300'}`}>
+                    <CheckCircle2 className={`w-3 h-3 ${summary.totalAdminNetProfit < 0 ? 'text-rose-400' : 'text-emerald-400'}`} /> Net Kept Profit
+                  </div>
+                  <div className={`text-base font-bold font-mono ${summary.totalAdminNetProfit < 0 ? 'text-rose-400' : 'text-emerald-400'}`}>
                     {formatINR(summary.totalAdminNetProfit)}
                   </div>
-                  <div className="text-[10px] text-emerald-300">Clean profit</div>
+                  <div className={`text-[10px] ${summary.totalAdminNetProfit < 0 ? 'text-rose-300' : 'text-emerald-300'}`}>
+                    {summary.totalAdminNetProfit < 0 ? 'Net loss' : 'Clean profit'}
+                  </div>
                 </div>
               </div>
             </div>
+
+            {/* Free Delivery Subsidies Borne Notice */}
+            {Boolean(summary.totalDeliverySubsidy && summary.totalDeliverySubsidy > 0) && (
+              <div className="relative z-10 mt-4 pt-3 border-t border-white/10 flex flex-wrap items-center justify-between text-xs text-amber-300 gap-2">
+                <span className="flex items-center gap-2 font-medium">
+                  <Truck className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                  Free Delivery Subsidies Borne by ShopIndia:{' '}
+                  <strong className="text-white font-mono">{formatINR(summary.totalDeliverySubsidy)}</strong>
+                  <span className="text-slate-300 font-normal">
+                    (ShopIndia Courier: <strong className="font-mono text-amber-200">{formatINR(channels.shop_india.deliverySubsidy)}</strong> • Quick Rider: <strong className="font-mono text-amber-200">{formatINR(channels.quick_shopping.deliverySubsidy)}</strong>)
+                  </span>
+                </span>
+                <span className="text-[11px] text-slate-300">
+                  Deducted directly from Net Profit above.
+                </span>
+              </div>
+            )}
 
             {/* Refunded Claims Notice if any refunded orders in selected timeline */}
             {Boolean(summary.totalRefundedOrdersCount && summary.totalRefundedOrdersCount > 0) && (
@@ -437,10 +487,10 @@ export const FinancePage: React.FC = () => {
                 <div className="text-[11px] font-semibold text-gray-400 uppercase tracking-wider">
                   Net Admin Profit
                 </div>
-                <div className="text-2xl font-black font-mono text-emerald-600">
+                <div className={`text-2xl font-black font-mono ${channels.shop_india.adminNetProfit < 0 ? 'text-rose-600' : 'text-emerald-600'}`}>
                   {formatINR(channels.shop_india.adminNetProfit)}
                 </div>
-                <span className="inline-block text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md">
+                <span className={`inline-block text-[10px] font-bold px-2 py-0.5 rounded-md ${channels.shop_india.adminNetProfit < 0 ? 'text-rose-700 bg-rose-50' : 'text-emerald-700 bg-emerald-50'}`}>
                   {channels.shop_india.marginPercent}% Profit Margin
                 </span>
               </div>
@@ -458,6 +508,16 @@ export const FinancePage: React.FC = () => {
                   <span className="text-gray-500">Razorpay Fee (3%):</span>
                   <span className="text-amber-700 font-mono font-medium">{formatINR(channels.shop_india.razorpayFee)}</span>
                 </div>
+                <div className="flex justify-between">
+                  <span className="text-gray-500">Courier Cost (Shiprocket):</span>
+                  <span className="text-orange-700 font-mono font-medium">{formatINR(channels.shop_india.deliveryCost)}</span>
+                </div>
+                {(channels.shop_india.deliverySubsidy || 0) > 0 && (
+                  <div className="flex justify-between bg-amber-50/80 px-2 py-1 rounded-md border border-amber-200/70">
+                    <span className="text-amber-800 font-semibold">Free Delivery Subsidy:</span>
+                    <span className="text-amber-800 font-mono font-bold">-{formatINR(channels.shop_india.deliverySubsidy)}</span>
+                  </div>
+                )}
               </div>
 
               <div className="mt-3.5 pt-2 text-right">
@@ -493,10 +553,10 @@ export const FinancePage: React.FC = () => {
                 <div className="text-[11px] font-semibold text-gray-400 uppercase tracking-wider">
                   Net Admin Profit
                 </div>
-                <div className="text-2xl font-black font-mono text-emerald-600">
+                <div className={`text-2xl font-black font-mono ${channels.quick_shopping.adminNetProfit < 0 ? 'text-rose-600' : 'text-emerald-600'}`}>
                   {formatINR(channels.quick_shopping.adminNetProfit)}
                 </div>
-                <span className="inline-block text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md">
+                <span className={`inline-block text-[10px] font-bold px-2 py-0.5 rounded-md ${channels.quick_shopping.adminNetProfit < 0 ? 'text-rose-700 bg-rose-50' : 'text-emerald-700 bg-emerald-50'}`}>
                   {channels.quick_shopping.marginPercent}% Profit Margin
                 </span>
               </div>
@@ -514,6 +574,16 @@ export const FinancePage: React.FC = () => {
                   <span className="text-gray-500">Razorpay Fee (3%):</span>
                   <span className="text-amber-700 font-mono font-medium">{formatINR(channels.quick_shopping.razorpayFee)}</span>
                 </div>
+                <div className="flex justify-between">
+                  <span className="text-gray-500">Rider Delivery Payout:</span>
+                  <span className="text-orange-700 font-mono font-medium">{formatINR(channels.quick_shopping.deliveryCost)}</span>
+                </div>
+                {(channels.quick_shopping.deliverySubsidy || 0) > 0 && (
+                  <div className="flex justify-between bg-amber-50/80 px-2 py-1 rounded-md border border-amber-200/70">
+                    <span className="text-amber-800 font-semibold">Free Delivery Subsidy:</span>
+                    <span className="text-amber-800 font-mono font-bold">-{formatINR(channels.quick_shopping.deliverySubsidy)}</span>
+                  </div>
+                )}
               </div>
 
               <div className="mt-3.5 pt-2 text-right">
@@ -589,7 +659,7 @@ export const FinancePage: React.FC = () => {
                   Order-by-Order Net Profit Ledger
                 </h3>
                 <p className="text-xs text-gray-500 mt-0.5">
-                  Exact net profit earned on every transaction after deducting vendor share and the 3% Razorpay gateway fee.
+                  Exact net profit earned on every transaction after deducting vendor share, 3% Razorpay gateway fee, and actual courier/rider delivery costs.
                 </p>
               </div>
 
@@ -647,6 +717,7 @@ export const FinancePage: React.FC = () => {
                       <th className="py-3 px-4 text-right">Customer Paid</th>
                       <th className="py-3 px-4 text-right">Wholesale Partner Share</th>
                       <th className="py-3 px-4 text-right">Gateway Fee (3%)</th>
+                      <th className="py-3 px-4 text-right">Delivery / Subsidy</th>
                       <th className="py-3 px-4 text-right">Admin Profit</th>
                       <th className="py-3 px-4 text-center">Status</th>
                       <th className="py-3 px-4 text-right">Date & Time</th>
@@ -710,6 +781,23 @@ export const FinancePage: React.FC = () => {
                             )}
                           </td>
 
+                          <td className="py-3.5 px-4 text-right font-mono font-medium">
+                            {isRefundedOrCancelled ? (
+                              <span className="text-gray-400 font-medium">₹0.00</span>
+                            ) : (
+                              <div>
+                                <span className="text-orange-700">{formatINR(o.deliveryCost)}</span>
+                                {(o.deliverySubsidy || 0) > 0 && (
+                                  <div className="mt-0.5">
+                                    <span className="inline-block px-1.5 py-0.5 rounded text-[9px] font-bold bg-amber-50 text-amber-800 border border-amber-200 whitespace-nowrap">
+                                      FREE · Subsidy {formatINR(o.deliverySubsidy)}
+                                    </span>
+                                  </div>
+                                )}
+                              </div>
+                            )}
+                          </td>
+
                           <td className="py-3.5 px-4 text-right">
                             {isRefundedOrCancelled ? (
                               <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200">
@@ -717,10 +805,10 @@ export const FinancePage: React.FC = () => {
                               </span>
                             ) : (
                               <>
-                                <span className="font-mono font-bold text-sm text-emerald-600">
+                                <span className={`font-mono font-bold text-sm ${o.adminNetProfit < 0 ? 'text-rose-600' : 'text-emerald-600'}`}>
                                   {formatINR(o.adminNetProfit)}
                                 </span>
-                                <div className="text-[10px] font-bold text-emerald-700">
+                                <div className={`text-[10px] font-bold ${o.adminNetProfit < 0 ? 'text-rose-600' : 'text-emerald-700'}`}>
                                   {o.marginPercent}% margin
                                 </div>
                               </>
