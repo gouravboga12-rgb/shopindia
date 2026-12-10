@@ -140,8 +140,10 @@ export const CustomerOrdersScreen: React.FC = () => {
     socket.on('delivery:stage_changed', handleStage);
 
     const pollTimer = setInterval(() => {
-      loadTrackingSnapshot(trackingOrder.id);
-    }, 5000);
+      if (!socket.connected) {
+        loadTrackingSnapshot(trackingOrder.id);
+      }
+    }, 15000);
 
     return () => {
       clearInterval(pollTimer);

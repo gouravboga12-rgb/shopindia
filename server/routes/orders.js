@@ -987,6 +987,11 @@ router.put('/:id/status', customerAuth, async (req, res) => {
   }
 });
 
+const _deliveryLookupCache = new Map();
+const _riderDbWriteAt = new Map();
+const DELIVERY_CACHE_TTL_MS = 120 * 1000;
+const RIDER_DB_WRITE_THROTTLE_MS = 25 * 1000;
+
 /**
  * POST /api/orders/:id/location
  * Receives foreground/background GPS coordinates from Rider/Technician and broadcasts live.
@@ -1018,21 +1023,35 @@ router.post('/:id/location', async (req, res) => {
     const numHeading = parseFloat(heading ?? bearing ?? 0) || 0;
     const numSpeed = parseFloat(speed ?? 0) || 0;
     const paramId = req.params.id;
+    const now = Date.now();
 
-    const delivery = await prisma.delivery.findFirst({
-      where: { OR: [{ orderId: paramId }, { id: paramId }] },
-      select: { id: true, orderId: true, riderProfileId: true, status: true },
-    });
+    let delivery = null;
+    const cached = _deliveryLookupCache.get(paramId);
+    if (cached && cached.expiresAt > now) {
+      delivery = cached.delivery;
+    } else {
+      delivery = await prisma.delivery.findFirst({
+        where: { OR: [{ orderId: paramId }, { id: paramId }] },
+        select: { id: true, orderId: true, riderProfileId: true, status: true },
+      });
+      if (_deliveryLookupCache.size > 2000) _deliveryLookupCache.clear();
+      _deliveryLookupCache.set(paramId, { delivery, expiresAt: now + DELIVERY_CACHE_TTL_MS });
+    }
 
     const targetOrderId = delivery?.orderId || paramId;
 
     if (delivery?.riderProfileId) {
-      prisma.riderProfile
-        .update({
-          where: { id: delivery.riderProfileId },
-          data: { currentLat: numLat, currentLng: numLon },
-        })
-        .catch(() => {});
+      const lastWrite = _riderDbWriteAt.get(delivery.riderProfileId) || 0;
+      if (now - lastWrite >= RIDER_DB_WRITE_THROTTLE_MS) {
+        if (_riderDbWriteAt.size > 2000) _riderDbWriteAt.clear();
+        _riderDbWriteAt.set(delivery.riderProfileId, now);
+        prisma.riderProfile
+          .update({
+            where: { id: delivery.riderProfileId },
+            data: { currentLat: numLat, currentLng: numLon },
+          })
+          .catch(() => {});
+      }
     }
 
     const payload = broadcastCaptainLocation({
@@ -1045,7 +1064,7 @@ router.post('/:id/location', async (req, res) => {
       stage: stage || delivery?.status,
     });
 
-    res.json({ success: true, ...payload });
+    res.json({ success: true, location: payload, ...payload });
   } catch (err) {
     console.error('[OrdersLocation] POST error:', err);
     res.status(500).json({ error: err.message });

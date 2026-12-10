@@ -228,8 +228,20 @@ export const RiderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   useEffect(() => {
     if (activePortal !== 'rider') return;
     refreshData();
-    const timer = setInterval(refreshData, 10000);
-    return () => clearInterval(timer);
+    const timer = setInterval(() => {
+      if (AppState.currentState === 'active') {
+        refreshData();
+      }
+    }, 45000);
+    const sub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') {
+        refreshData();
+      }
+    });
+    return () => {
+      clearInterval(timer);
+      sub.remove();
+    };
   }, [activePortal, refreshData]);
 
   // Socket.IO connection for live dispatches + GPS broadcast
@@ -311,26 +323,29 @@ export const RiderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       const nextCoord = { lat, lng: lon, heading, speed };
       lastCoordsRef.current = nextCoord;
       setCurrentCoords(nextCoord);
-      socketRef.current?.emit('rider:location_ping', {
-        deliveryId,
-        orderId,
-        lat,
-        lng: lon,
-        lon,
-        bearing: heading,
-        heading,
-        speed,
-        stage: activeDelivery.status,
-      });
-      api
-        .post(`/api/orders/${orderId}/location`, {
+      if (socketRef.current?.connected) {
+        socketRef.current.emit('rider:location_ping', {
+          deliveryId,
+          orderId,
           lat,
+          lng: lon,
           lon,
+          bearing: heading,
           heading,
           speed,
           stage: activeDelivery.status,
-        })
-        .catch(() => {});
+        });
+      } else {
+        api
+          .post(`/api/orders/${orderId}/location`, {
+            lat,
+            lon,
+            heading,
+            speed,
+            stage: activeDelivery.status,
+          })
+          .catch(() => {});
+      }
     };
 
     (async () => {
@@ -354,8 +369,8 @@ export const RiderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         sub = await Location.watchPositionAsync(
           {
             accuracy: Location.Accuracy.BestForNavigation,
-            timeInterval: 3000,
-            distanceInterval: 5,
+            timeInterval: 5000,
+            distanceInterval: 8,
           },
           (pos) => {
             if (cancelled) return;
@@ -372,31 +387,35 @@ export const RiderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       }
     })();
 
-    // 5s reliable interval push even if stationary
+    // 15s lightweight foreground keep-alive (background GPS handled by TaskManager service)
     const heartbeat = setInterval(async () => {
+      if (AppState.currentState !== 'active') return;
       try {
         if (lastCoordsRef.current) {
           const { lat, lng, heading, speed } = lastCoordsRef.current;
-          socketRef.current?.emit('rider:location_ping', {
-            deliveryId,
-            orderId,
-            lat,
-            lng,
-            lon: lng,
-            bearing: heading,
-            heading,
-            speed,
-            stage: activeDelivery.status,
-          });
-          api
-            .post(`/api/orders/${orderId}/location`, {
+          if (socketRef.current?.connected) {
+            socketRef.current.emit('rider:location_ping', {
+              deliveryId,
+              orderId,
               lat,
+              lng,
               lon: lng,
+              bearing: heading,
               heading,
               speed,
               stage: activeDelivery.status,
-            })
-            .catch(() => {});
+            });
+          } else {
+            api
+              .post(`/api/orders/${orderId}/location`, {
+                lat,
+                lon: lng,
+                heading,
+                speed,
+                stage: activeDelivery.status,
+              })
+              .catch(() => {});
+          }
           return;
         }
         const pos = await Location.getLastKnownPositionAsync();
@@ -411,7 +430,7 @@ export const RiderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       } catch {
         // ignore
       }
-    }, 5000);
+    }, 15000);
 
     return () => {
       cancelled = true;

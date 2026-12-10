@@ -1,6 +1,7 @@
 import * as TaskManager from 'expo-task-manager';
 import * as Location from 'expo-location';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { AppState } from 'react-native';
 import { API_BASE, getStoredToken } from '../api/client';
 
 export const BACKGROUND_LOCATION_TASK = 'SHOPINDIA_BACKGROUND_GPS';
@@ -54,6 +55,8 @@ let lastBgCoords: { lat: number; lon: number; heading: number } | null = null;
 // Register background task at module top-level so Android can wake it reliably
 TaskManager.defineTask(BACKGROUND_LOCATION_TASK, async ({ data, error }) => {
   if (error || !data) return;
+  // While the app is active in foreground, RiderContext streams via Socket.IO directly (no duplicate HTTP load)
+  if (AppState.currentState === 'active') return;
 
   try {
     const { locations } = data as { locations?: Location.LocationObject[] };
@@ -173,9 +176,9 @@ export async function startBackgroundLocationTracking(
     if (!alreadyStarted) {
       await Location.startLocationUpdatesAsync(BACKGROUND_LOCATION_TASK, {
         accuracy: Location.Accuracy.BestForNavigation,
-        timeInterval: 3000,
-        distanceInterval: 5,
-        deferredUpdatesInterval: 3000,
+        timeInterval: 5000,
+        distanceInterval: 10,
+        deferredUpdatesInterval: 5000,
         showsBackgroundLocationIndicator: true,
         foregroundService: {
           notificationTitle: 'ShopIndia • Live Delivery Active',
