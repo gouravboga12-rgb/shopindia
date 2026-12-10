@@ -7,6 +7,7 @@ const prisma = require('../../lib/prisma');
 const loginRateLimiter = require('../../middleware/loginRateLimiter');
 const { verifyToken } = require('../../middleware/auth');
 const { uploadToS3 } = require('../../lib/s3');
+const { parseUploadPayload } = require('../../lib/uploadDocHelper');
 
 const router = express.Router();
 const JWT_SECRET = process.env.JWT_SECRET || 'shopindia_dev_secret';
@@ -27,24 +28,30 @@ const transporter = nodemailer.createTransport({
 
 /**
  * POST /api/rider/auth/upload-doc
- * Upload Rider KYC documents (RC, Aadhaar, PAN, DL) to S3
+ * Upload Rider KYC documents (RC, Aadhaar, PAN, DL) or Profile Photo to S3.
+ * Supports both multipart/form-data ('file' or 'document') and JSON base64 payloads.
  */
-router.post('/upload-doc', upload.single('file'), async (req, res) => {
+router.post('/upload-doc', upload.fields([{ name: 'file', maxCount: 1 }, { name: 'document', maxCount: 1 }]), async (req, res) => {
   try {
-    if (!req.file) return res.status(400).json({ error: 'No file uploaded.' });
+    if (!req.file && req.files) {
+      req.file = req.files.file?.[0] || req.files.document?.[0] || null;
+    }
+    const parsedFile = parseUploadPayload(req, req.body?.docType || 'rider_signup');
+    if (!parsedFile) return res.status(400).json({ error: 'No file uploaded.' });
+
     const docType = req.body.docType || 'kyc';
-    const cleanName = req.file.originalname.replace(/[^a-zA-Z0-9.-]/g, '_');
+    const cleanName = parsedFile.originalname.replace(/[^a-zA-Z0-9.-]/g, '_');
     const isProfilePhoto = docType === 'profile_photo' || docType === 'avatar' || docType === 'photo';
     const key = isProfilePhoto
       ? `riders/profiles/${Date.now()}_${cleanName}`
       : `riders/docs/${Date.now()}_${docType}_${cleanName}`;
     const result = await uploadToS3({
       key,
-      body: req.file.buffer,
-      contentType: req.file.mimetype,
-      isPrivate: isProfilePhoto ? false : undefined,
+      body: parsedFile.buffer,
+      contentType: parsedFile.mimetype,
+      isPrivate: false,
     });
-    res.json({ url: result.url, key: result.key, name: req.file.originalname });
+    res.json({ url: result.url, key: result.key, name: parsedFile.originalname });
   } catch (err) {
     console.error('Rider document upload error:', err);
     res.status(500).json({ error: err.message || 'File upload failed.' });

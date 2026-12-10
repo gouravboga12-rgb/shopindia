@@ -66,6 +66,8 @@ export const RiderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [incomingBroadcast, setIncomingBroadcast] = useState<any | null>(null);
   const [missedOrderReason, setMissedOrderReason] = useState<string | null>(null);
   const [declinedIds, setDeclinedIds] = useState<string[]>([]);
+  const declinedIdsRef = useRef<string[]>([]);
+  declinedIdsRef.current = declinedIds;
   const incomingIdRef = useRef<string | null>(null);
   incomingIdRef.current = incomingBroadcast?.id || null;
   const missedReasonRef = useRef<string | null>(null);
@@ -262,13 +264,19 @@ export const RiderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         setTotalScheduledCount(Number(schedRes.totalCount ?? (schedRes.services || []).length));
       }
 
-      const list = Array.isArray(feedRes?.deliveries) ? feedRes.deliveries : [];
+      const activeDeclined = declinedIdsRef.current;
+      const list = (Array.isArray(feedRes?.deliveries) ? feedRes.deliveries : []).filter(
+        (d: any) => !activeDeclined.includes(d.id)
+      );
       setBroadcasts(list);
 
       // Show incoming radar modal if online, no active job blocking, and unclaimed un-declined dispatch exists
-      const candidate = list.find((d: any) => !declinedIds.includes(d.id)) || null;
+      const candidate = list[0] || null;
       if (candidate && !nextActive && (profRes?.profile?.isOnline ?? isOnline)) {
         setIncomingBroadcast((prev: any) => {
+          if (prev && !activeDeclined.includes(prev.id) && list.some((x: any) => x.id === prev.id)) {
+            return list.find((x: any) => x.id === prev.id) || candidate;
+          }
           if (prev?.id !== candidate.id) {
             Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {});
             return candidate;
@@ -602,9 +610,22 @@ export const RiderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   );
 
   const declineOrder = useCallback(async (deliveryId: string) => {
-    setDeclinedIds((prev) => (prev.includes(deliveryId) ? prev : [...prev, deliveryId]));
+    const nextDeclined = declinedIdsRef.current.includes(deliveryId)
+      ? declinedIdsRef.current
+      : [...declinedIdsRef.current, deliveryId];
+    declinedIdsRef.current = nextDeclined;
+    setDeclinedIds(nextDeclined);
     setMissedOrderReason(null);
-    setIncomingBroadcast((prev: any) => (prev?.id === deliveryId ? null : prev));
+    setBroadcasts((prev) => {
+      const remaining = prev.filter((b) => b.id !== deliveryId);
+      setIncomingBroadcast((cur: any) => {
+        if (!cur || cur.id === deliveryId) {
+          return remaining[0] || null;
+        }
+        return cur;
+      });
+      return remaining;
+    });
     await api.post(`/api/rider/orders/${deliveryId}/decline`, {}).catch(() => {});
   }, []);
 

@@ -24,7 +24,7 @@ interface AuthContextValue {
   verifyCustomerSignupOtp: (payload: { email: string; otp: string; phone?: string }) => Promise<void>;
   registerCustomer: (payload: { name: string; email: string; phone: string; password: string }) => Promise<void>;
   uploadRiderDoc: (
-    file: { uri: string; name: string; type: string },
+    file: { uri: string; name: string; type: string; base64?: string },
     docType: 'rc' | 'aadhaar' | 'dl' | 'pan' | 'photo'
   ) => Promise<string>;
   registerRider: (payload: {
@@ -112,6 +112,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       name: rawUser.name || rawUser.businessName || email,
       email: rawUser.email || email,
       phone: rawUser.phone,
+      avatar: rawUser.avatar || res.profile?.photoUrl || undefined,
+      photoUrl: res.profile?.photoUrl || rawUser.avatar || undefined,
       role: rawUser.role || portal,
       vendorId: res.vendor?.id || rawUser.vendorId,
       riderProfileId: res.profile?.id || rawUser.riderProfileId,
@@ -218,9 +220,22 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const uploadRiderDoc = useCallback(
     async (
-      file: { uri: string; name: string; type: string },
+      file: { uri: string; name: string; type: string; base64?: string },
       docType: 'rc' | 'aadhaar' | 'dl' | 'pan' | 'photo'
     ): Promise<string> => {
+      if (file.base64) {
+        const jsonRes = await api.post<any>('/api/rider/auth/upload-doc', {
+          docType,
+          imageBase64: file.base64,
+          fileName: file.name,
+          mimeType: file.type || 'image/jpeg',
+        });
+        if (!jsonRes?.url) {
+          throw new Error(jsonRes?.error || 'Document upload failed');
+        }
+        return jsonRes.url;
+      }
+
       const form = new FormData();
       form.append('docType', docType);
       form.append('file', {
@@ -231,6 +246,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       const res = await fetch(`${API_BASE}/api/rider/auth/upload-doc`, {
         method: 'POST',
+        headers: { Accept: 'application/json' },
         body: form,
       });
       const data = await res.json().catch(() => ({}));

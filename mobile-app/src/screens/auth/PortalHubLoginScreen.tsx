@@ -271,7 +271,8 @@ export const PortalHubLoginScreen: React.FC = () => {
       mediaTypes: ['images'],
       allowsEditing: docType === 'photo',
       aspect: docType === 'photo' ? [1, 1] : undefined,
-      quality: 0.8,
+      quality: 0.65,
+      base64: true,
     });
     if (result.canceled || !result.assets?.[0]) return;
 
@@ -283,6 +284,7 @@ export const PortalHubLoginScreen: React.FC = () => {
           uri: asset.uri,
           name: asset.fileName || `${docType}_${Date.now()}.jpg`,
           type: asset.mimeType || 'image/jpeg',
+          base64: asset.base64 || undefined,
         },
         docType
       );

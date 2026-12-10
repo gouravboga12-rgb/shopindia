@@ -52,11 +52,47 @@ function calculateHaversineKm(
   return Math.round(R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)) * 10) / 10;
 }
 
+function buildBroadcastSpeechPhrase(b: any, idx: number, total: number): string {
+  const ord = b?.order || {};
+  const vendor = ord.vendor || {};
+  const isSvc = ord.type === 'hvac_service';
+  const earningRs = Math.round(Number(b?.deliveryFee || 50));
+  const orderItems: any[] = Array.isArray(ord.items) ? ord.items : [];
+  const itemCount = orderItems.reduce((s, it) => s + (Number(it.quantity) || 1), 0);
+  const firstItemName = orderItems[0]?.name ? String(orderItems[0].name) : '';
+  const extraCount = orderItems.length > 1 ? ` and ${orderItems.length - 1} more` : '';
+  const itemSummary =
+    itemCount > 0
+      ? `${itemCount} item${itemCount > 1 ? 's' : ''}${firstItemName ? `, ${firstItemName}${extraCount}` : ''}`
+      : 'order package';
+  const pickupPlace = vendor.businessName || b?.pickupName || 'store pickup';
+  const dropPlace = b?.dropoffName || b?.dropoffAddress || ord.deliveryLine1 || 'customer address';
+
+  const ordinalPrefix =
+    total > 1
+      ? idx === 0
+        ? 'First order.'
+        : idx === 1
+        ? 'Second order.'
+        : idx === 2
+        ? 'Third order.'
+        : `Order ${idx + 1} of ${total}.`
+      : '';
+
+  if (isSvc) {
+    return `${ordinalPrefix} New service job alert. Pay ${earningRs} rupees. Service ${b?.pickupName || 'appointment'}, at ${dropPlace}. Accept first to claim.`.trim();
+  }
+  return `${ordinalPrefix} New delivery order alert. You earn ${earningRs} rupees. ${itemSummary}. Pickup from ${pickupPlace}, deliver to ${dropPlace}. Accept first to claim.`.trim();
+}
+
 export const IncomingRadarModal: React.FC = () => {
   const navigation = useNavigation<any>();
   const { activePortal, user } = useAuth();
   const {
     incomingBroadcast,
+    broadcasts,
+    activeDelivery,
+    isOnline,
     missedOrderReason,
     profile,
     currentCoords,
@@ -70,11 +106,24 @@ export const IncomingRadarModal: React.FC = () => {
   const [claimError, setClaimError] = useState<string | null>(null);
   const [showDetailsModal, setShowDetailsModal] = useState(false);
   const [scheduledNotice, setScheduledNotice] = useState<string | null>(null);
+  const [speakingOrderId, setSpeakingOrderId] = useState<string | null>(null);
   const missedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const progressAnim = useRef(new Animated.Value(1)).current;
-  const spokenIdsRef = useRef<Set<string>>(new Set());
+  const speechQueueRef = useRef<any[]>([]);
+  const speechRunIdRef = useRef(0);
+  const speechTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const isStrictRider = activePortal === 'rider' && user?.role === 'rider';
+
+  // Keep latest unclaimed, un-declined broadcasts ordered for sequential voice queue
+  const queuedBroadcasts = useMemo(() => {
+    const list = Array.isArray(broadcasts) ? broadcasts : [];
+    if (incomingBroadcast && !list.some((b) => b.id === incomingBroadcast.id)) {
+      return [incomingBroadcast, ...list];
+    }
+    return list;
+  }, [broadcasts, incomingBroadcast]);
+  speechQueueRef.current = queuedBroadcasts;
 
   const broadcastId = incomingBroadcast?.id;
   const ord = incomingBroadcast?.order || {};
@@ -87,57 +136,87 @@ export const IncomingRadarModal: React.FC = () => {
     (incomingBroadcast?.pickupName?.toLowerCase().includes('instant') ||
       slotTimeStr.toLowerCase().includes('instant'));
 
-  // Strictly isolated Rider-only English Voice Alert (once per deliveryId) + Rapido-style Vibration Loop
+  const canAnnounce = Boolean(
+    broadcastId &&
+      isStrictRider &&
+      isOnline &&
+      !activeDelivery &&
+      !missedOrderReason &&
+      !scheduledNotice &&
+      queuedBroadcasts.length > 0
+  );
+
+  // Strictly isolated Rider-only Non-Overlapping Sequential + Repeating Voice & Rapido Vibration Loop
   useEffect(() => {
-    if (!broadcastId || !isStrictRider || missedOrderReason || scheduledNotice) {
-      Vibration.cancel();
-      Speech.stop();
+    speechRunIdRef.current += 1;
+    const runId = speechRunIdRef.current;
+
+    if (speechTimeoutRef.current) {
+      clearTimeout(speechTimeoutRef.current);
+      speechTimeoutRef.current = null;
+    }
+    Speech.stop();
+    Vibration.cancel();
+    setSpeakingOrderId(null);
+
+    if (!canAnnounce) {
       return;
     }
 
-    // Start repeating Rapido captain vibration pattern
+    // Start Rapido Captain repeating vibration pulse while broadcast alert is active
     Vibration.vibrate([0, 500, 250, 500], true);
 
-    if (!spokenIdsRef.current.has(broadcastId)) {
-      spokenIdsRef.current.add(broadcastId);
-      if (spokenIdsRef.current.size > 60) {
-        const firstKey = spokenIdsRef.current.values().next().value;
-        if (firstKey) spokenIdsRef.current.delete(firstKey);
-      }
+    const speakAt = (idx: number) => {
+      if (speechRunIdRef.current !== runId) return;
+      const q = speechQueueRef.current;
+      if (!q || q.length === 0) return;
 
-      const earningRs = Math.round(Number(incomingBroadcast?.deliveryFee || 50));
-      const orderItems: any[] = Array.isArray(ord.items) ? ord.items : [];
-      const itemCount = orderItems.reduce((s, it) => s + (Number(it.quantity) || 1), 0);
-      const firstItemName = orderItems[0]?.name ? String(orderItems[0].name) : '';
-      const extraCount = orderItems.length > 1 ? ` and ${orderItems.length - 1} more` : '';
-      const itemSummary =
-        itemCount > 0
-          ? `${itemCount} item${itemCount > 1 ? 's' : ''}${firstItemName ? `, ${firstItemName}${extraCount}` : ''}`
-          : 'order package';
-      const pickupPlace = vendor.businessName || incomingBroadcast?.pickupName || 'store pickup';
-      const dropPlace =
-        incomingBroadcast?.dropoffName ||
-        incomingBroadcast?.dropoffAddress ||
-        ord.deliveryLine1 ||
-        'customer address';
+      const safeIdx = idx >= q.length ? 0 : idx;
+      const item = q[safeIdx];
+      if (!item?.id) return;
 
-      const phrase = isServiceJob
-        ? `New service job alert. Pay ${earningRs} rupees. Service ${incomingBroadcast?.pickupName || 'appointment'}, at ${dropPlace}. Accept first to claim.`
-        : `New delivery order alert. You earn ${earningRs} rupees. ${itemSummary}. Pickup from ${pickupPlace}, deliver to ${dropPlace}. Accept first to claim.`;
+      setSpeakingOrderId(item.id);
+      const phrase = buildBroadcastSpeechPhrase(item, safeIdx, q.length);
 
-      Speech.stop();
       Speech.speak(phrase, {
         language: 'en-IN',
         pitch: 1.0,
         rate: 0.96,
+        onDone: () => {
+          if (speechRunIdRef.current !== runId) return;
+          const latestQ = speechQueueRef.current;
+          if (!latestQ || latestQ.length === 0) return;
+
+          const hasNextInCycle = safeIdx + 1 < latestQ.length;
+          const delayMs = hasNextInCycle ? 900 : 4500;
+          const nextIdx = hasNextInCycle ? safeIdx + 1 : 0;
+
+          speechTimeoutRef.current = setTimeout(() => {
+            speakAt(nextIdx);
+          }, delayMs);
+        },
+        onError: () => {
+          if (speechRunIdRef.current !== runId) return;
+          speechTimeoutRef.current = setTimeout(() => {
+            speakAt(safeIdx + 1);
+          }, 3000);
+        },
       });
-    }
+    };
+
+    speakAt(0);
 
     return () => {
+      speechRunIdRef.current += 1;
+      if (speechTimeoutRef.current) {
+        clearTimeout(speechTimeoutRef.current);
+        speechTimeoutRef.current = null;
+      }
       Vibration.cancel();
       Speech.stop();
+      setSpeakingOrderId(null);
     };
-  }, [broadcastId, isStrictRider, missedOrderReason, scheduledNotice]);
+  }, [canAnnounce, broadcastId]);
 
   // 66-second countdown timer locked per unique broadcast ID
   useEffect(() => {
@@ -231,8 +310,14 @@ export const IncomingRadarModal: React.FC = () => {
   };
 
   const stopVoiceAndVibrate = () => {
+    speechRunIdRef.current += 1;
+    if (speechTimeoutRef.current) {
+      clearTimeout(speechTimeoutRef.current);
+      speechTimeoutRef.current = null;
+    }
     Vibration.cancel();
     Speech.stop();
+    setSpeakingOrderId(null);
   };
 
   const handleDecline = () => {
@@ -284,6 +369,14 @@ export const IncomingRadarModal: React.FC = () => {
           </View>
 
           {/* Service Mode Banner (Urgent Instant vs Advance Scheduled) */}
+          {queuedBroadcasts.length > 1 && (
+            <View style={styles.queueBanner}>
+              <Text style={styles.queueBannerTxt}>
+                🔊 Queue: {queuedBroadcasts.length} live dispatches announcing sequentially
+                {speakingOrderId ? ` • Playing #${queuedBroadcasts.findIndex((b) => b.id === speakingOrderId) + 1}` : ''}
+              </Text>
+            </View>
+          )}
           {isServiceJob && (
             <View
               style={[
@@ -904,4 +997,16 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   detailCloseTxt: { fontSize: 12.5, fontWeight: '800', color: COLORS.graphite },
+  queueBanner: {
+    backgroundColor: '#EFF6FF',
+    borderBottomWidth: 1,
+    borderBottomColor: '#BFDBFE',
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+  },
+  queueBannerTxt: {
+    fontSize: 11.5,
+    fontWeight: '800',
+    color: '#1E40AF',
+  },
 });

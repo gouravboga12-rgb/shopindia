@@ -4,6 +4,7 @@ const prisma = require('../../lib/prisma');
 const { verifyToken } = require('../../middleware/auth');
 const { requireRole } = require('../../middleware/rbac');
 const { uploadToS3 } = require('../../lib/s3');
+const { parseUploadPayload } = require('../../lib/uploadDocHelper');
 
 const router = express.Router();
 router.use(verifyToken, requireRole('rider'));
@@ -52,22 +53,27 @@ router.get('/', async (req, res) => {
 
 /**
  * POST /api/rider/profile/upload-doc
- * Direct upload of Rider KYC documents (Driving License, Aadhaar, PAN, RC, Avatar) to AWS S3
+ * Direct upload of Rider KYC documents (Driving License, Aadhaar, PAN, RC, Avatar) to AWS S3.
+ * Supports both multipart/form-data ('document' or 'file') and JSON base64 payloads.
  */
-router.post('/upload-doc', upload.single('document'), async (req, res) => {
+router.post('/upload-doc', upload.fields([{ name: 'document', maxCount: 1 }, { name: 'file', maxCount: 1 }]), async (req, res) => {
   try {
-    if (!req.file) {
-      return res.status(400).json({ error: 'No document file provided.' });
+    if (!req.file && req.files) {
+      req.file = req.files.document?.[0] || req.files.file?.[0] || null;
+    }
+    const parsedFile = parseUploadPayload(req, req.body?.docType || 'rider_doc');
+    if (!parsedFile) {
+      return res.status(400).json({ error: 'No document file or base64 image provided.' });
     }
 
     const docType = req.body.docType || 'general';
-    const safeName = req.file.originalname.replace(/[^a-zA-Z0-9.-]/g, '_');
+    const safeName = parsedFile.originalname.replace(/[^a-zA-Z0-9.-]/g, '_');
     const key = `rider-docs/${req.user.userId}/${docType}-${Date.now()}-${safeName}`;
 
     const result = await uploadToS3({
       key,
-      body: req.file.buffer,
-      contentType: req.file.mimetype,
+      body: parsedFile.buffer,
+      contentType: parsedFile.mimetype,
       isPrivate: false,
     });
 

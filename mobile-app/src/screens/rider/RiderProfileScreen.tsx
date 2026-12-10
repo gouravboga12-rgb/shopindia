@@ -261,29 +261,46 @@ export const RiderProfileScreen: React.FC = () => {
       mediaTypes: ['images'],
       allowsEditing: docType === 'profile_photo',
       aspect: docType === 'profile_photo' ? [1, 1] : undefined,
-      quality: 0.8,
+      quality: 0.65,
+      base64: true,
     });
     if (pick.canceled || !pick.assets?.[0]) return;
 
     setUploading(docType);
     try {
       const asset = pick.assets[0];
-      const token = await getStoredToken();
-      const form = new FormData();
-      form.append('docType', docType);
-      form.append('document', {
-        uri: asset.uri,
-        name: asset.fileName || `${docType}_${Date.now()}.jpg`,
-        type: asset.mimeType || 'image/jpeg',
-      } as any);
+      let json: any = null;
 
-      const res = await fetch(`${API_BASE}/api/rider/profile/upload-doc`, {
-        method: 'POST',
-        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
-        body: form,
-      });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok || !json?.url) throw new Error(json?.error || 'Upload failed');
+      if (asset.base64) {
+        json = await api.post<any>('/api/rider/profile/upload-doc', {
+          docType,
+          imageBase64: asset.base64,
+          fileName: asset.fileName || `${docType}_${Date.now()}.jpg`,
+          mimeType: asset.mimeType || 'image/jpeg',
+        });
+      } else {
+        const token = await getStoredToken();
+        const form = new FormData();
+        form.append('docType', docType);
+        form.append('document', {
+          uri: asset.uri,
+          name: asset.fileName || `${docType}_${Date.now()}.jpg`,
+          type: asset.mimeType || 'image/jpeg',
+        } as any);
+
+        const res = await fetch(`${API_BASE}/api/rider/profile/upload-doc`, {
+          method: 'POST',
+          headers: {
+            Accept: 'application/json',
+            ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          },
+          body: form,
+        });
+        json = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(json?.error || 'Upload failed');
+      }
+
+      if (!json?.url) throw new Error(json?.error || 'Upload failed');
 
       if (docType === 'rc') setRcUrl(json.url);
       if (docType === 'license') setLicenseUrl(json.url);
@@ -441,6 +458,41 @@ export const RiderProfileScreen: React.FC = () => {
         {activeTab === 'identity' && (
           <View style={styles.card}>
             <Text style={styles.cardTitle}>Rider Personal Identity & Contact</Text>
+
+            <View style={styles.photoUploadCard}>
+              <View style={styles.photoThumbBox}>
+                {photoUrl ? (
+                  <Image source={{ uri: resolveImageUrl(photoUrl) }} style={styles.photoThumbImg} />
+                ) : (
+                  <Text style={styles.avatarInitial}>
+                    {name ? name.charAt(0).toUpperCase() : 'R'}
+                  </Text>
+                )}
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.fieldLbl}>Partner Profile Photo</Text>
+                <Text style={styles.metaTxt}>
+                  Visible to Admin & Regional Admin for verification
+                </Text>
+              </View>
+              <TouchableOpacity
+                onPress={() => handleUploadDoc('profile_photo')}
+                disabled={uploading === 'profile_photo'}
+                style={styles.photoUploadBtn}
+              >
+                {uploading === 'profile_photo' ? (
+                  <ActivityIndicator size="small" color={COLORS.white} />
+                ) : (
+                  <>
+                    <Camera size={14} color={COLORS.white} />
+                    <Text style={styles.photoUploadBtnTxt}>
+                      {photoUrl ? 'Change' : 'Upload'}
+                    </Text>
+                  </>
+                )}
+              </TouchableOpacity>
+            </View>
+
             <Text style={styles.fieldLbl}>Full Name (As per Aadhaar/DL)</Text>
             <TextInput value={name} onChangeText={setName} placeholder="Full Name" style={styles.input} />
 
@@ -1126,4 +1178,35 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     backgroundColor: '#F1F5F9',
   },
+  photoUploadCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: '#FFF7ED',
+    borderWidth: 1,
+    borderColor: '#FED7AA',
+    borderRadius: 14,
+    padding: 12,
+    marginBottom: 4,
+  },
+  photoThumbBox: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: COLORS.quickOrange,
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  photoThumbImg: { width: '100%', height: '100%' },
+  photoUploadBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: COLORS.quickOrange,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 10,
+  },
+  photoUploadBtnTxt: { color: COLORS.white, fontSize: 12, fontWeight: '800' },
 });
