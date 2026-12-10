@@ -416,13 +416,19 @@ export const PortalHubLoginScreen: React.FC = () => {
           <View style={styles.header}>
             <View style={styles.logoFrame}>
               <Image
-                source={require('../../../assets/icon.png')}
+                source={
+                  appVariant === 'rider'
+                    ? require('../../../assets/rider-icon.png')
+                    : require('../../../assets/icon.png')
+                }
                 style={styles.logoImage}
                 resizeMode="contain"
               />
             </View>
             <Text style={styles.brandSubtitle}>
-              E-Commerce • 10-Min Quick • Doorstep Services
+              {appVariant === 'rider'
+                ? 'ShopIndia Rider • Delivery & Service Partners'
+                : 'E-Commerce • 10-Min Quick • Doorstep Services'}
             </Text>
           </View>
 

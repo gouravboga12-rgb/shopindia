@@ -39,10 +39,10 @@ export const OverviewPage: React.FC<{ onNavigate: (t: DashboardTab) => void }> =
       {/* Quick Links */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         {stats.map((s, i) => (
-          <motion.button 
-            key={i} 
-            type="button" 
-            onClick={s.onClick} 
+          <motion.button
+            key={i}
+            type="button"
+            onClick={s.onClick}
             whileHover={{ y: -2 }}
             className="bg-white rounded-2xl p-5 shadow-soft border border-brand-border/60 flex flex-col items-center justify-center gap-3 hover:border-brand-blue/30 transition-all text-center group"
           >
@@ -77,12 +77,12 @@ export const OverviewPage: React.FC<{ onNavigate: (t: DashboardTab) => void }> =
               const statusText = isService && ((o.status as string) === 'placed' || (o.status as string) === 'pending')
                 ? 'Service Booked'
                 : o.status === 'placed'
-                ? 'Order Placed'
-                : o.status;
+                  ? 'Order Placed'
+                  : o.status;
 
               return (
-                <div 
-                  key={o.id} 
+                <div
+                  key={o.id}
                   onClick={() => onNavigate('orders')}
                   className="border border-brand-border rounded-card p-3.5 flex flex-col justify-between gap-3 hover:border-brand-blue/40 hover:shadow-soft transition-all cursor-pointer bg-white group text-left"
                 >

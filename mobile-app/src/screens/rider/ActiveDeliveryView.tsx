@@ -107,6 +107,7 @@ export const ActiveDeliveryView: React.FC<ActiveDeliveryViewProps> = ({
     completeDelivery,
     verifyServiceOtp,
     refreshData,
+    dismissBroadcastLocally,
     ensureBackgroundTrackingForNavigation,
   } = useRider();
   const { showInAppBanner } = useNotifications();
@@ -423,15 +424,17 @@ export const ActiveDeliveryView: React.FC<ActiveDeliveryViewProps> = ({
       return;
     }
     setCancelling(true);
+    const cancelledId = activeDelivery.id;
     try {
-      const res = await api.post<any>(`/api/rider/orders/${activeDelivery.id}/cancel-active`, {
+      const res = await api.post<any>(`/api/rider/orders/${cancelledId}/cancel-active`, {
         reason: cancelReason.trim(),
       });
       setCancelModalOpen(false);
       setCancelReason('');
+      await dismissBroadcastLocally(cancelledId, true);
       await refreshData();
       showInAppBanner({
-        title: 'Job Re-broadcasted',
+        title: 'Order Cancelled & Re-broadcasted',
         body: res?.message || 'Delivery returned to nearby partners.',
       });
     } catch (err: any) {

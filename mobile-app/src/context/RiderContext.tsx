@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import { Alert, AppState, Linking } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Location from 'expo-location';
 import * as Haptics from 'expo-haptics';
 import { io, type Socket } from 'socket.io-client';
@@ -39,6 +40,7 @@ interface RiderContextValue {
     delivery?: any;
   }>;
   declineOrder: (deliveryId: string) => Promise<void>;
+  dismissBroadcastLocally: (deliveryId: string, clearActive?: boolean) => Promise<void>;
   clearMissedOrder: (deliveryId?: string) => Promise<void>;
   advanceStage: (deliveryId: string, stage: 'arrived_pickup' | 'picked_up' | 'arrived_customer') => Promise<void>;
   completeDelivery: (
@@ -50,6 +52,8 @@ interface RiderContextValue {
   verifyServiceOtp: (deliveryId: string, otp: string) => Promise<{ success: boolean; error?: string; serviceStartedAt?: string }>;
   ensureBackgroundTrackingForNavigation: () => Promise<void>;
 }
+
+const DECLINED_STORAGE_KEY = 'shopindia_rider_declined_ids_v1';
 
 const RiderContext = createContext<RiderContextValue | null>(null);
 
@@ -68,6 +72,19 @@ export const RiderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [declinedIds, setDeclinedIds] = useState<string[]>([]);
   const declinedIdsRef = useRef<string[]>([]);
   declinedIdsRef.current = declinedIds;
+
+  useEffect(() => {
+    AsyncStorage.getItem(DECLINED_STORAGE_KEY)
+      .then((raw) => {
+        if (!raw) return;
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          declinedIdsRef.current = parsed;
+          setDeclinedIds(parsed);
+        }
+      })
+      .catch(() => {});
+  }, []);
   const incomingIdRef = useRef<string | null>(null);
   incomingIdRef.current = incomingBroadcast?.id || null;
   const missedReasonRef = useRef<string | null>(null);
@@ -609,25 +626,45 @@ export const RiderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     [refreshData]
   );
 
-  const declineOrder = useCallback(async (deliveryId: string) => {
+  const persistDeclinedId = useCallback((deliveryId: string) => {
     const nextDeclined = declinedIdsRef.current.includes(deliveryId)
       ? declinedIdsRef.current
-      : [...declinedIdsRef.current, deliveryId];
+      : [...declinedIdsRef.current, deliveryId].slice(-120);
     declinedIdsRef.current = nextDeclined;
     setDeclinedIds(nextDeclined);
-    setMissedOrderReason(null);
-    setBroadcasts((prev) => {
-      const remaining = prev.filter((b) => b.id !== deliveryId);
-      setIncomingBroadcast((cur: any) => {
-        if (!cur || cur.id === deliveryId) {
-          return remaining[0] || null;
-        }
-        return cur;
-      });
-      return remaining;
-    });
-    await api.post(`/api/rider/orders/${deliveryId}/decline`, {}).catch(() => {});
+    AsyncStorage.setItem(DECLINED_STORAGE_KEY, JSON.stringify(nextDeclined)).catch(() => {});
+    return nextDeclined;
   }, []);
+
+  const dismissBroadcastLocally = useCallback(
+    async (deliveryId: string, clearActive = false) => {
+      if (clearActive) {
+        await stopBackgroundLocationTracking().catch(() => {});
+        setActiveDelivery((cur: any) => (cur?.id === deliveryId ? null : cur));
+      }
+      persistDeclinedId(deliveryId);
+      setMissedOrderReason(null);
+      setBroadcasts((prev) => {
+        const remaining = prev.filter((b) => b.id !== deliveryId);
+        setIncomingBroadcast((cur: any) => {
+          if (!cur || cur.id === deliveryId) {
+            return remaining[0] || null;
+          }
+          return cur;
+        });
+        return remaining;
+      });
+    },
+    [persistDeclinedId]
+  );
+
+  const declineOrder = useCallback(
+    async (deliveryId: string) => {
+      await dismissBroadcastLocally(deliveryId, false);
+      await api.post(`/api/rider/orders/${deliveryId}/decline`, {}).catch(() => {});
+    },
+    [dismissBroadcastLocally]
+  );
 
   const clearMissedOrder = useCallback(
     async (deliveryId?: string) => {
@@ -721,6 +758,7 @@ export const RiderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         refreshData,
         acceptOrder,
         declineOrder,
+        dismissBroadcastLocally,
         clearMissedOrder,
         advanceStage,
         completeDelivery,

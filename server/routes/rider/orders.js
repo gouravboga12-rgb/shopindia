@@ -2,7 +2,7 @@ const express = require('express');
 const prisma = require('../../lib/prisma');
 const { verifyToken } = require('../../middleware/auth');
 const { requireRole } = require('../../middleware/rbac');
-const { emitDeliveryStageChange, cleanDeliveryTracking } = require('../../lib/socket');
+const { emitDeliveryStageChange, cleanDeliveryTracking, getIo, notifyOrderStatus } = require('../../lib/socket');
 const { recordRiderCredit } = require('../../lib/ledger');
 const { createOrder: createRazorpayOrder, verifyPaymentSignature } = require('../../lib/razorpay');
 
@@ -1418,6 +1418,28 @@ router.post(['/:id/cancel-active', '/orders/:id/cancel-active'], async (req, res
         },
       }),
     ]);
+
+    cleanDeliveryTracking(delivery.id);
+    try {
+      const io = getIo();
+      if (io) {
+        io.to('panel:rider:radar').emit('radar:new_dispatch', {
+          deliveryId: delivery.id,
+          orderId: delivery.orderId,
+          orderNumber: delivery.order?.orderNumber,
+          type: delivery.order?.type,
+          total: delivery.order?.total,
+        });
+      }
+      notifyOrderStatus(delivery.orderId, 'placed', {
+        orderNumber: delivery.order?.orderNumber,
+        vendorId: delivery.order?.vendorId,
+        customerId: delivery.order?.customerId,
+        deliveryId: delivery.id,
+        title: `Finding Another Partner for #${delivery.order?.orderNumber || ''}`,
+        body: 'Previous rider stepped back. Assigning another nearby partner now.',
+      });
+    } catch (_) {}
 
     res.json({
       success: true,

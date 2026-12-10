@@ -55,7 +55,7 @@ function getTradeBadge(pickupName: string, items?: Array<{ name: string }>) {
 
 export const RiderOrdersScreen: React.FC = () => {
   const route = useRoute<any>();
-  const { activeDelivery, startServiceJob } = useRider();
+  const { activeDelivery, startServiceJob, dismissBroadcastLocally } = useRider();
   const { showInAppBanner } = useNotifications();
 
   const [subTab, setSubTab] = useState<OrdersSubTab>(
@@ -155,14 +155,16 @@ export const RiderOrdersScreen: React.FC = () => {
       return;
     }
     setSubmittingCancel(true);
+    const cancelledSvcId = serviceToCancel.id;
     try {
-      const res = await api.post<any>(`/api/rider/orders/${serviceToCancel.id}/cancel-service`, {
+      const res = await api.post<any>(`/api/rider/orders/${cancelledSvcId}/cancel-service`, {
         reason: cancelReason.trim(),
         isExpired: isSlotExpired,
       });
       setServiceToCancel(null);
       setCancelReason('');
       setIsSlotExpired(false);
+      await dismissBroadcastLocally(cancelledSvcId, false);
       showInAppBanner({
         title: 'Appointment Cancelled',
         body: res?.message || 'Re-broadcasted for replacement technician.',
