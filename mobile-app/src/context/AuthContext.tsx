@@ -35,11 +35,18 @@ interface AuthContextValue {
     vehicleNumber?: string;
     licenseNumber?: string;
     aadhaarNumber?: string;
+    panNumber?: string;
     rcUrl: string;
     aadhaarUrl: string;
     licenseUrl?: string;
+    panUrl?: string;
     photoUrl?: string;
     address?: string;
+    skills?: string[];
+    experienceYears?: number;
+    serviceRadiusKm?: number;
+    currentLat?: number;
+    currentLng?: number;
   }) => Promise<void>;
   loginWithGoogle: (credential: string) => Promise<GoogleLoginResult>;
   signupWithGoogle: (payload: { credential: string; phone: string; name?: string }) => Promise<void>;
@@ -244,11 +251,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       vehicleNumber?: string;
       licenseNumber?: string;
       aadhaarNumber?: string;
+      panNumber?: string;
       rcUrl: string;
       aadhaarUrl: string;
       licenseUrl?: string;
+      panUrl?: string;
       photoUrl?: string;
       address?: string;
+      skills?: string[];
+      experienceYears?: number;
+      serviceRadiusKm?: number;
+      currentLat?: number;
+      currentLng?: number;
     }) => {
       const res = await api.post<any>('/api/rider/auth/register', payload);
       if (!res?.token || !res?.user) {

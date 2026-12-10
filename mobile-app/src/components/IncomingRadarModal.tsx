@@ -1,137 +1,528 @@
-import React, { useState, useEffect } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ActivityIndicator,
+  Animated,
+  Linking,
   Modal,
-  View,
+  ScrollView,
+  StyleSheet,
   Text,
   TouchableOpacity,
-  ActivityIndicator,
-  StyleSheet,
+  View,
 } from 'react-native';
-import { Zap, Store, MapPin, X, Wrench } from 'lucide-react-native';
+import { useNavigation } from '@react-navigation/native';
+import {
+  ArrowRight,
+  Calendar,
+  CheckCircle2,
+  Clock,
+  ExternalLink,
+  Eye,
+  Lock,
+  MapPin,
+  Navigation,
+  Package,
+  Store,
+  Wrench,
+  X,
+  Zap,
+} from 'lucide-react-native';
 import { useRider } from '../context/RiderContext';
 import { COLORS } from '../constants/theme';
 
+function calculateHaversineKm(
+  lat1?: number | null,
+  lon1?: number | null,
+  lat2?: number | null,
+  lon2?: number | null
+): number | null {
+  if (!lat1 || !lon1 || !lat2 || !lon2) return null;
+  const R = 6371;
+  const dLat = ((lat2 - lat1) * Math.PI) / 180;
+  const dLon = ((lon2 - lon1) * Math.PI) / 180;
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos((lat1 * Math.PI) / 180) *
+      Math.cos((lat2 * Math.PI) / 180) *
+      Math.sin(dLon / 2) *
+      Math.sin(dLon / 2);
+  return Math.round(R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)) * 10) / 10;
+}
+
 export const IncomingRadarModal: React.FC = () => {
-  const { incomingBroadcast, acceptOrder, declineOrder } = useRider();
+  const navigation = useNavigation<any>();
+  const {
+    incomingBroadcast,
+    missedOrderReason,
+    profile,
+    currentCoords,
+    acceptOrder,
+    declineOrder,
+    clearMissedOrder,
+  } = useRider();
+
   const [secondsLeft, setSecondsLeft] = useState(66);
   const [claiming, setClaiming] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
+  const [claimError, setClaimError] = useState<string | null>(null);
+  const [showDetailsModal, setShowDetailsModal] = useState(false);
+  const [scheduledNotice, setScheduledNotice] = useState<string | null>(null);
+  const missedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const progressAnim = useRef(new Animated.Value(1)).current;
 
+  const broadcastId = incomingBroadcast?.id;
+  const ord = incomingBroadcast?.order || {};
+  const vendor = ord.vendor || {};
+  const isServiceJob = ord.type === 'hvac_service';
+  const isUrgentReplacement = Boolean(incomingBroadcast?.pickupName?.includes('[URGENT REPLACEMENT]'));
+  const slotTimeStr = ord.notes || incomingBroadcast?.pickupAddress || '';
+  const isInstantMatch =
+    isServiceJob &&
+    (incomingBroadcast?.pickupName?.toLowerCase().includes('instant') ||
+      slotTimeStr.toLowerCase().includes('instant'));
+
+  // 66-second countdown timer locked per unique broadcast ID
   useEffect(() => {
-    if (!incomingBroadcast?.id) {
+    if (!broadcastId) {
       setSecondsLeft(66);
-      setErr(null);
+      setClaimError(null);
+      setScheduledNotice(null);
+      setShowDetailsModal(false);
+      progressAnim.setValue(1);
       return;
     }
+    if (missedOrderReason || scheduledNotice) return;
+
     setSecondsLeft(66);
+    progressAnim.setValue(1);
+    Animated.timing(progressAnim, {
+      toValue: 0,
+      duration: 66000,
+      useNativeDriver: false,
+    }).start();
+
     const t = setInterval(() => {
       setSecondsLeft((prev) => {
         if (prev <= 1) {
           clearInterval(t);
-          declineOrder(incomingBroadcast.id);
+          declineOrder(broadcastId);
           return 0;
         }
         return prev - 1;
       });
     }, 1000);
     return () => clearInterval(t);
-  }, [incomingBroadcast?.id, declineOrder]);
+  }, [broadcastId, missedOrderReason, scheduledNotice, declineOrder, progressAnim]);
 
-  if (!incomingBroadcast) return null;
+  // Auto-close "Missed Order" overlay after 3.2s just like website IncomingRadarModal
+  useEffect(() => {
+    if (!missedOrderReason || !broadcastId) return;
+    if (missedTimerRef.current) clearTimeout(missedTimerRef.current);
+    missedTimerRef.current = setTimeout(() => {
+      clearMissedOrder(broadcastId);
+    }, 3200);
+    return () => {
+      if (missedTimerRef.current) clearTimeout(missedTimerRef.current);
+    };
+  }, [missedOrderReason, broadcastId, clearMissedOrder]);
 
-  const ord = incomingBroadcast.order || {};
-  const isService = ord.type === 'hvac_service';
-  const vendor = ord.vendor || {};
+  const routeMetrics = useMemo(() => {
+    if (!incomingBroadcast) return null;
+    const riderLat = currentCoords?.lat ?? profile?.currentLat;
+    const riderLng = currentCoords?.lng ?? profile?.currentLng;
+    const pickupDist =
+      calculateHaversineKm(
+        riderLat,
+        riderLng,
+        incomingBroadcast.pickupLat ?? vendor.lat,
+        incomingBroadcast.pickupLng ?? vendor.lng
+      ) ?? 1.2;
+    const dropDist =
+      calculateHaversineKm(
+        incomingBroadcast.pickupLat ?? vendor.lat,
+        incomingBroadcast.pickupLng ?? vendor.lng,
+        incomingBroadcast.dropoffLat,
+        incomingBroadcast.dropoffLng
+      ) ?? Number(incomingBroadcast.distanceKm || 3.2);
+    const totalDist = Math.round((pickupDist + dropDist) * 10) / 10;
+    const pickupMins = Math.max(2, Math.round((pickupDist / 22) * 60));
+    const dropMins = Math.max(3, Math.round((dropDist / 22) * 60));
+    return {
+      pickupDist: pickupDist.toFixed(1),
+      pickupMins,
+      dropDist: dropDist.toFixed(1),
+      dropMins,
+      totalDist: totalDist.toFixed(1),
+      totalMins: pickupMins + dropMins + 3,
+    };
+  }, [incomingBroadcast, currentCoords?.lat, currentCoords?.lng, profile?.currentLat, profile?.currentLng, vendor.lat, vendor.lng]);
 
-  const handleAccept = async () => {
-    setErr(null);
-    setClaiming(true);
-    try {
-      await acceptOrder(incomingBroadcast.id);
-    } catch (e: any) {
-      setErr(e?.message || 'Unable to claim dispatch.');
-    } finally {
-      setClaiming(false);
+  if (!incomingBroadcast || !routeMetrics) return null;
+
+  const items: any[] = Array.isArray(ord.items) ? ord.items : [];
+  const totalQty = items.reduce((s, it) => s + (Number(it.quantity) || 1), 0);
+  const ordNo = ord.orderNumber || incomingBroadcast.id.slice(-6);
+  const shortToken = String(ordNo).replace(/^OD-/, '').slice(-4) || '9786';
+
+  const destLat = incomingBroadcast.dropoffLat || incomingBroadcast.pickupLat;
+  const destLng = incomingBroadcast.dropoffLng || incomingBroadcast.pickupLng;
+  const openMapsPreview = () => {
+    if (destLat && destLng) {
+      Linking.openURL(`https://www.google.com/maps/dir/?api=1&destination=${destLat},${destLng}`);
     }
   };
+
+  const handleAccept = async () => {
+    if (missedOrderReason || scheduledNotice) return;
+    setClaimError(null);
+    setClaiming(true);
+    const res = await acceptOrder(incomingBroadcast.id);
+    setClaiming(false);
+    if (!res.success) {
+      setClaimError(res.error || 'Another nearby partner accepted this opportunity first.');
+    } else if (res.isScheduled) {
+      setScheduledNotice('Appointment reserved in your Scheduled Services roster! Redirecting...');
+      setTimeout(() => {
+        setScheduledNotice(null);
+        declineOrder(incomingBroadcast.id);
+        navigation.navigate('Deliveries', { initialSubTab: 'scheduled_services' });
+      }, 1400);
+    }
+  };
+
+  const progressWidth = progressAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: ['0%', '100%'],
+  });
+
+  const accentColor = isServiceJob ? '#0D9488' : '#F97316';
 
   return (
     <Modal visible transparent animationType="slide">
       <View style={styles.backdrop}>
-        <View style={styles.card}>
-          <View style={styles.topRow}>
-            <View style={styles.badge}>
-              {isService ? (
-                <Wrench size={14} color={COLORS.white} />
+        <View style={[styles.sheet, { borderColor: accentColor }]}>
+          {/* Top 66s Linear Countdown Bar */}
+          <View style={styles.progressTrack}>
+            <Animated.View
+              style={[
+                styles.progressFill,
+                {
+                  width: progressWidth,
+                  backgroundColor: secondsLeft <= 12 ? COLORS.danger : accentColor,
+                },
+              ]}
+            />
+          </View>
+
+          {/* Service Mode Banner (Urgent Instant vs Advance Scheduled) */}
+          {isServiceJob && (
+            <View
+              style={[
+                styles.svcModeBanner,
+                { backgroundColor: isInstantMatch ? '#EA580C' : '#0F766E' },
+              ]}
+            >
+              {isInstantMatch ? <Zap size={16} color={COLORS.white} /> : <Calendar size={16} color={COLORS.white} />}
+              <View style={{ flex: 1 }}>
+                <Text style={styles.svcModeKicker}>
+                  {isInstantMatch ? '⚡ URGENT INSTANT MATCH' : '🗓️ ADVANCE SCHEDULED SERVICE'}
+                </Text>
+                <Text style={styles.svcModeSub} numberOfLines={1}>
+                  {isInstantMatch
+                    ? '15–30 Min Arrival • Start Navigation Upon Accept'
+                    : slotTimeStr || 'Future Service Booking'}
+                </Text>
+              </View>
+              <View style={styles.svcBadge}>
+                <Text style={[styles.svcBadgeText, { color: isInstantMatch ? '#9A3412' : '#134E4A' }]}>
+                  {isInstantMatch ? 'Emergency' : 'Roster'}
+                </Text>
+              </View>
+            </View>
+          )}
+
+          {/* Header */}
+          <View style={styles.header}>
+            <View style={styles.headerLeft}>
+              <View style={[styles.liveDot, { backgroundColor: isUrgentReplacement ? '#EF4444' : accentColor }]} />
+              {isServiceJob ? (
+                <Wrench size={14} color={isUrgentReplacement ? '#B91C1C' : '#0F766E'} />
               ) : (
-                <Zap size={14} color={COLORS.white} />
+                <Zap size={14} color="#EA580C" />
               )}
-              <Text style={styles.badgeText}>
-                {isService ? 'NEW SERVICE JOB' : 'NEW QUICK DISPATCH'}
+              <Text style={[styles.headerTitle, { color: isServiceJob ? '#0F766E' : '#C2410C' }]}>
+                {isServiceJob
+                  ? isUrgentReplacement
+                    ? 'URGENT REPLACEMENT NEEDED'
+                    : 'SERVICE OPPORTUNITY'
+                  : 'NEW DELIVERY OPPORTUNITY'}
               </Text>
             </View>
-            <View style={styles.timerPill}>
-              <Text style={styles.timerText}>{secondsLeft}s</Text>
+            <View style={styles.headerRight}>
+              <View style={[styles.timerPill, secondsLeft <= 8 && styles.timerPillUrgent]}>
+                <Clock size={12} color={secondsLeft <= 8 ? '#B91C1C' : '#B45309'} />
+                <Text style={[styles.timerText, secondsLeft <= 8 && { color: '#B91C1C' }]}>
+                  {secondsLeft}s left
+                </Text>
+              </View>
+              <TouchableOpacity onPress={() => declineOrder(incomingBroadcast.id)} style={styles.closeBtn}>
+                <X size={18} color={COLORS.slate} />
+              </TouchableOpacity>
             </View>
           </View>
 
-          <Text style={styles.orderNum}>
-            Order #{ord.orderNumber || incomingBroadcast.id.slice(-6)}
-          </Text>
-
-          <View style={styles.payoutBox}>
-            <View>
-              <Text style={styles.payoutLbl}>Your Earning</Text>
-              <Text style={styles.payoutVal}>
-                ₹{Number(incomingBroadcast.deliveryFee || 50)}
-              </Text>
+          <ScrollView style={styles.scrollBody} contentContainerStyle={{ gap: 12, paddingBottom: 8 }}>
+            {/* Earnings & Trip Overview Dark Banner */}
+            <View style={[styles.earnCard, { backgroundColor: isServiceJob ? '#042F2E' : '#0F172A' }]}>
+              <View>
+                <Text style={styles.earnLabel}>
+                  {isServiceJob ? 'GUARANTEED TECHNICIAN PAY' : 'YOUR GUARANTEED EARNING'}
+                </Text>
+                <Text style={[styles.earnVal, { color: isServiceJob ? '#5EEAD4' : '#34D399' }]}>
+                  ₹{Number(incomingBroadcast.deliveryFee || 50)}
+                </Text>
+              </View>
+              <View style={{ alignItems: 'flex-end' }}>
+                <Text style={styles.earnLabel}>
+                  {isServiceJob ? 'SITE DISTANCE' : 'TOTAL ROUND TRIP'}
+                </Text>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 3 }}>
+                  <Navigation size={14} color={isServiceJob ? '#2DD4BF' : '#FB923C'} />
+                  <Text style={styles.distVal}>
+                    {routeMetrics.totalDist} km ({routeMetrics.totalMins} mins)
+                  </Text>
+                </View>
+              </View>
             </View>
-            <View style={{ alignItems: 'flex-end' }}>
-              <Text style={styles.payoutLbl}>Order Value</Text>
-              <Text style={styles.orderVal}>₹{Number(ord.total || 0)}</Text>
+
+            {/* Service Card OR Rapido-Style 2-Leg Route Breakdown */}
+            {isServiceJob ? (
+              <View style={styles.svcCard}>
+                <View style={styles.rowBetween}>
+                  <Text style={styles.svcCardHead}>📅 SCHEDULED APPOINTMENT</Text>
+                  <TouchableOpacity onPress={() => setShowDetailsModal(true)} style={styles.viewDetailsBtn}>
+                    <Eye size={12} color={COLORS.white} />
+                    <Text style={styles.viewDetailsTxt}>View Details</Text>
+                  </TouchableOpacity>
+                </View>
+                <View style={styles.svcInnerCard}>
+                  <Text style={styles.legName}>{incomingBroadcast.pickupName || 'Home Service'}</Text>
+                  <Text style={styles.slotLine}>
+                    Slot: {slotTimeStr || 'As per booking'}
+                  </Text>
+                  <Text style={styles.legAddr}>
+                    {incomingBroadcast.dropoffAddress || ord.deliveryLine1 || 'Customer Doorstep'}
+                  </Text>
+                  <View style={styles.lockRow}>
+                    <Lock size={12} color="#D97706" />
+                    <Text style={styles.lockTxt}>Customer phone unlocked on acceptance</Text>
+                    {destLat && destLng ? (
+                      <TouchableOpacity onPress={openMapsPreview} style={styles.mapsPreviewPill}>
+                        <Navigation size={11} color="#0F766E" />
+                        <Text style={styles.mapsPreviewTxt}>Maps Preview</Text>
+                        <ExternalLink size={10} color="#0F766E" />
+                      </TouchableOpacity>
+                    ) : null}
+                  </View>
+                </View>
+                {!isInstantMatch && (
+                  <View style={styles.advanceHint}>
+                    <Text style={styles.advanceHintTxt}>
+                      📌 Advance Booking: Reserving this adds it to your Scheduled Services tab. You do not need to travel immediately.
+                    </Text>
+                  </View>
+                )}
+              </View>
+            ) : (
+              <View style={styles.routeCard}>
+                <View style={styles.rowBetween}>
+                  <Text style={styles.routeKicker}>TRIP ROUTE BREAKDOWN (2-LEGS)</Text>
+                  <Text style={styles.liveTag}>Live Distance</Text>
+                </View>
+
+                {/* Leg 1: Rider -> Store */}
+                <View style={styles.legRow}>
+                  <View style={styles.legBadge1}>
+                    <Text style={styles.legNum1}>1</Text>
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <View style={styles.rowBetween}>
+                      <Text style={styles.legType1}>PICKUP FROM MERCHANT</Text>
+                      <Text style={styles.legDistBadge}>
+                        {routeMetrics.pickupDist} km • ~{routeMetrics.pickupMins}m
+                      </Text>
+                    </View>
+                    <Text style={styles.legName} numberOfLines={1}>
+                      {vendor.businessName || incomingBroadcast.pickupName || 'Vendor Store'}
+                    </Text>
+                    <Text style={styles.legAddr} numberOfLines={2}>
+                      {incomingBroadcast.pickupAddress || vendor.street || vendor.city || 'Store address'}
+                    </Text>
+                  </View>
+                </View>
+
+                <View style={styles.legConnector}>
+                  <View style={styles.connectorLine} />
+                  <ArrowRight size={12} color={COLORS.slate} />
+                  <Text style={styles.connectorTxt}>Verify items by Order # & deliver to customer</Text>
+                </View>
+
+                {/* Leg 2: Store -> Customer */}
+                <View style={styles.legRow}>
+                  <View style={styles.legBadge2}>
+                    <Text style={styles.legNum2}>2</Text>
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <View style={styles.rowBetween}>
+                      <Text style={styles.legType2}>DELIVER TO CUSTOMER</Text>
+                      <Text style={styles.legDistBadge}>
+                        {routeMetrics.dropDist} km • ~{routeMetrics.dropMins}m
+                      </Text>
+                    </View>
+                    <Text style={styles.legName} numberOfLines={1}>
+                      {incomingBroadcast.dropoffName || 'Customer Doorstep'}
+                    </Text>
+                    <Text style={styles.legAddr} numberOfLines={2}>
+                      {incomingBroadcast.dropoffAddress || ord.deliveryLine1 || 'Customer address'}
+                    </Text>
+                    <View style={styles.lockRow}>
+                      <Lock size={11} color="#D97706" />
+                      <Text style={styles.lockTxt}>Contact unlocked after acceptance</Text>
+                      {destLat && destLng ? (
+                        <TouchableOpacity onPress={openMapsPreview} style={styles.mapsPreviewPill}>
+                          <Navigation size={11} color="#047857" />
+                          <Text style={[styles.mapsPreviewTxt, { color: '#047857' }]}>Maps</Text>
+                        </TouchableOpacity>
+                      ) : null}
+                    </View>
+                  </View>
+                </View>
+              </View>
+            )}
+
+            {/* Package Contents & Token Card */}
+            <View style={styles.pkgCard}>
+              <View style={styles.rowBetween}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                  <Package size={14} color="#B45309" />
+                  <Text style={styles.pkgTitle}>
+                    Package Contents {totalQty > 0 ? `(${totalQty} items)` : ''}
+                  </Text>
+                </View>
+                <View style={styles.tokenPill}>
+                  <Text style={styles.tokenText}>
+                    Order #{ordNo} • Token #{shortToken}
+                  </Text>
+                </View>
+              </View>
+              {items.length > 0 ? (
+                <View style={styles.itemPillsWrap}>
+                  {items.map((it, idx) => (
+                    <View key={it.id || idx} style={styles.itemPill}>
+                      <Text style={styles.itemPillTxt}>
+                        <Text style={{ fontWeight: '900', color: '#B45309' }}>{it.quantity}x </Text>
+                        {it.name}
+                      </Text>
+                    </View>
+                  ))}
+                </View>
+              ) : (
+                <Text style={styles.pkgEmpty}>Prepared order ready at store counter.</Text>
+              )}
             </View>
-          </View>
 
-          <View style={styles.locRow}>
-            <Store size={15} color={COLORS.quickOrange} />
-            <Text style={styles.locText}>
-              Pickup: {vendor.businessName || incomingBroadcast.pickupName || 'Store'} (
-              {vendor.city || incomingBroadcast.pickupAddress || ''})
-            </Text>
-          </View>
+            {claimError ? <Text style={styles.errBox}>{claimError}</Text> : null}
+          </ScrollView>
 
-          <View style={styles.locRow}>
-            <MapPin size={15} color={COLORS.quickGreen} />
-            <Text style={styles.locText}>
-              Dropoff: {incomingBroadcast.dropoffAddress || ord.deliveryLine1 || 'Customer Doorstep'}
-            </Text>
-          </View>
-
-          {err ? <Text style={styles.errText}>{err}</Text> : null}
-
-          <View style={styles.actions}>
+          {/* Pinned Sticky Action Footer */}
+          <View style={styles.footer}>
             <TouchableOpacity
               disabled={claiming}
               onPress={() => declineOrder(incomingBroadcast.id)}
-              style={styles.declineBtn}
+              style={styles.passBtn}
             >
-              <X size={16} color={COLORS.slate} />
-              <Text style={styles.declineText}>Decline</Text>
+              <Text style={styles.passTxt}>Pass Offer</Text>
             </TouchableOpacity>
             <TouchableOpacity
               disabled={claiming}
               onPress={handleAccept}
-              style={styles.acceptBtn}
+              style={[
+                styles.acceptBtn,
+                { backgroundColor: isServiceJob ? '#0D9488' : COLORS.quickOrange },
+              ]}
             >
               {claiming ? (
                 <ActivityIndicator color={COLORS.white} />
               ) : (
-                <Text style={styles.acceptText}>Accept Dispatch</Text>
+                <>
+                  <CheckCircle2 size={16} color={COLORS.white} />
+                  <Text style={styles.acceptTxt}>
+                    {isInstantMatch
+                      ? `ACCEPT & START (+₹${incomingBroadcast.deliveryFee})`
+                      : isServiceJob
+                      ? `RESERVE APPOINTMENT (+₹${incomingBroadcast.deliveryFee})`
+                      : `ACCEPT DELIVERY (+₹${incomingBroadcast.deliveryFee})`}
+                  </Text>
+                </>
               )}
             </TouchableOpacity>
           </View>
+
+          {/* Advance Appointment Reserved Overlay */}
+          {scheduledNotice && (
+            <View style={styles.reservedOverlay}>
+              <View style={styles.reservedIcon}>
+                <CheckCircle2 size={32} color={COLORS.white} />
+              </View>
+              <Text style={styles.overlayTitle}>Appointment Reserved!</Text>
+              <Text style={styles.overlaySub}>{scheduledNotice}</Text>
+            </View>
+          )}
+
+          {/* Missed Order / Taken by Another Partner Overlay */}
+          {missedOrderReason && (
+            <View style={styles.missedOverlay}>
+              <View style={styles.missedIcon}>
+                <Clock size={32} color="#FBBF24" />
+              </View>
+              <View style={styles.missedPill}>
+                <Text style={styles.missedPillTxt}>OPPORTUNITY TAKEN</Text>
+              </View>
+              <Text style={styles.overlayTitle}>You Missed This Order</Text>
+              <Text style={styles.overlaySub}>{missedOrderReason}</Text>
+              <TouchableOpacity
+                onPress={() => clearMissedOrder(incomingBroadcast.id)}
+                style={styles.missedBtn}
+              >
+                <Text style={styles.missedBtnTxt}>KEEP RADAR SCANNING</Text>
+              </TouchableOpacity>
+              <Text style={styles.autoCloseTxt}>Auto-closing in 3s...</Text>
+            </View>
+          )}
         </View>
       </View>
+
+      {/* Service Preview Modal */}
+      <Modal visible={showDetailsModal} transparent animationType="fade" onRequestClose={() => setShowDetailsModal(false)}>
+        <View style={styles.detailBackdrop}>
+          <View style={styles.detailCard}>
+            <View style={styles.rowBetween}>
+              <Text style={styles.detailTitle}>Service Job Details</Text>
+              <TouchableOpacity onPress={() => setShowDetailsModal(false)}>
+                <X size={18} color={COLORS.slate} />
+              </TouchableOpacity>
+            </View>
+            <Text style={styles.detailLbl}>SERVICE</Text>
+            <Text style={styles.detailVal}>{incomingBroadcast.pickupName}</Text>
+            <Text style={styles.detailLbl}>SLOT</Text>
+            <Text style={styles.detailVal}>{slotTimeStr || 'As per booking'}</Text>
+            <Text style={styles.detailLbl}>ADDRESS</Text>
+            <Text style={styles.detailVal}>{incomingBroadcast.dropoffAddress || 'Customer Doorstep'}</Text>
+            <TouchableOpacity onPress={() => setShowDetailsModal(false)} style={styles.detailCloseBtn}>
+              <Text style={styles.detailCloseTxt}>Close Preview</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
     </Modal>
   );
 };
@@ -139,72 +530,308 @@ export const IncomingRadarModal: React.FC = () => {
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: 'rgba(15, 23, 42, 0.78)',
-    justifyContent: 'center',
-    padding: 20,
+    backgroundColor: 'rgba(2, 6, 23, 0.78)',
+    justifyContent: 'flex-end',
   },
-  card: {
-    backgroundColor: '#0F172A',
-    borderRadius: 24,
-    padding: 20,
-    borderWidth: 1.5,
-    borderColor: '#F97316',
-    gap: 12,
+  sheet: {
+    backgroundColor: COLORS.white,
+    borderTopLeftRadius: 26,
+    borderTopRightRadius: 26,
+    borderWidth: 2,
+    maxHeight: '92%',
+    overflow: 'hidden',
   },
-  topRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  badge: {
+  progressTrack: { height: 6, width: '100%', backgroundColor: '#F1F5F9' },
+  progressFill: { height: '100%' },
+  svcModeBanner: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    backgroundColor: '#EA580C',
-    paddingHorizontal: 10,
-    paddingVertical: 5,
+    gap: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+  },
+  svcModeKicker: { color: 'rgba(255,255,255,0.85)', fontSize: 10, fontWeight: '900' },
+  svcModeSub: { color: COLORS.white, fontSize: 12, fontWeight: '800' },
+  svcBadge: { backgroundColor: COLORS.white, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 99 },
+  svcBadgeText: { fontSize: 10, fontWeight: '900' },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    borderBottomWidth: 1,
+    borderBottomColor: '#F1F5F9',
+  },
+  headerLeft: { flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1 },
+  liveDot: { width: 9, height: 9, borderRadius: 5 },
+  headerTitle: { fontSize: 11.5, fontWeight: '900', letterSpacing: 0.4 },
+  headerRight: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  timerPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#FFFBEB',
+    borderWidth: 1,
+    borderColor: '#FDE68A',
+    paddingHorizontal: 9,
+    paddingVertical: 4,
     borderRadius: 99,
   },
-  badgeText: { color: COLORS.white, fontSize: 11, fontWeight: '900' },
-  timerPill: {
-    backgroundColor: '#1E293B',
+  timerPillUrgent: { backgroundColor: '#FEF2F2', borderColor: '#FCA5A5' },
+  timerText: { fontSize: 11.5, fontWeight: '900', color: '#B45309' },
+  closeBtn: { padding: 4 },
+  scrollBody: { paddingHorizontal: 14, paddingTop: 12 },
+  earnCard: {
+    borderRadius: 18,
+    padding: 14,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  earnLabel: { color: '#94A3B8', fontSize: 10, fontWeight: '800', letterSpacing: 0.5 },
+  earnVal: { fontSize: 28, fontWeight: '900', marginTop: 2 },
+  distVal: { color: COLORS.white, fontSize: 13.5, fontWeight: '800' },
+  routeCard: {
+    backgroundColor: '#F8FAFC',
     borderWidth: 1,
-    borderColor: '#F97316',
+    borderColor: COLORS.border,
+    borderRadius: 18,
+    padding: 13,
+    gap: 8,
+  },
+  rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
+  routeKicker: { fontSize: 10, fontWeight: '900', color: COLORS.slate, letterSpacing: 0.5 },
+  liveTag: { fontSize: 10, fontWeight: '800', color: COLORS.quickOrange },
+  legRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
+  legBadge1: {
+    width: 28,
+    height: 28,
+    borderRadius: 9,
+    backgroundColor: '#FFEDD5',
+    borderWidth: 1,
+    borderColor: '#FDBA74',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  legNum1: { fontSize: 12, fontWeight: '900', color: '#C2410C' },
+  legBadge2: {
+    width: 28,
+    height: 28,
+    borderRadius: 9,
+    backgroundColor: '#D1FAE5',
+    borderWidth: 1,
+    borderColor: '#6EE7B7',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  legNum2: { fontSize: 12, fontWeight: '900', color: '#047857' },
+  legType1: { fontSize: 10, fontWeight: '900', color: '#C2410C' },
+  legType2: { fontSize: 10, fontWeight: '900', color: '#047857' },
+  legDistBadge: {
+    fontSize: 10,
+    fontWeight: '900',
+    color: COLORS.graphite,
+    backgroundColor: COLORS.white,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 6,
+  },
+  legName: { fontSize: 13.5, fontWeight: '800', color: COLORS.graphite, marginTop: 2 },
+  legAddr: { fontSize: 11.5, color: COLORS.slate, marginTop: 1 },
+  legConnector: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingLeft: 13 },
+  connectorLine: { width: 2, height: 14, backgroundColor: '#CBD5E1', marginRight: 2 },
+  connectorTxt: { fontSize: 10, color: COLORS.slate, fontStyle: 'italic' },
+  lockRow: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 5, flexWrap: 'wrap' },
+  lockTxt: { fontSize: 10, color: COLORS.slate, fontWeight: '600', flex: 1 },
+  mapsPreviewPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: COLORS.white,
+    borderWidth: 1,
+    borderColor: '#99F6E4',
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    borderRadius: 7,
+  },
+  mapsPreviewTxt: { fontSize: 10, fontWeight: '800', color: '#0F766E' },
+  svcCard: {
+    backgroundColor: '#F0FDFA',
+    borderWidth: 1,
+    borderColor: '#99F6E4',
+    borderRadius: 18,
+    padding: 13,
+    gap: 8,
+  },
+  svcCardHead: { fontSize: 10.5, fontWeight: '900', color: '#115E59' },
+  viewDetailsBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#0D9488',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 8,
+  },
+  viewDetailsTxt: { color: COLORS.white, fontSize: 10.5, fontWeight: '800' },
+  svcInnerCard: {
+    backgroundColor: COLORS.white,
+    borderRadius: 12,
+    padding: 11,
+    borderWidth: 1,
+    borderColor: '#CCFBF1',
+    gap: 4,
+  },
+  slotLine: { fontSize: 12, fontWeight: '800', color: '#0F766E' },
+  advanceHint: {
+    backgroundColor: '#D1FAE5',
+    borderRadius: 10,
+    padding: 9,
+  },
+  advanceHintTxt: { fontSize: 11, color: '#065F46', fontWeight: '600' },
+  pkgCard: {
+    backgroundColor: '#FFFBEB',
+    borderWidth: 1,
+    borderColor: '#FDE68A',
+    borderRadius: 16,
+    padding: 12,
+    gap: 8,
+  },
+  pkgTitle: { fontSize: 12, fontWeight: '800', color: '#78350F' },
+  tokenPill: {
+    backgroundColor: '#FED7AA',
+    borderWidth: 1,
+    borderColor: '#FB923C',
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 7,
+  },
+  tokenText: { fontSize: 10, fontWeight: '900', color: '#7C2D12' },
+  itemPillsWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  itemPill: {
+    backgroundColor: COLORS.white,
+    borderWidth: 1,
+    borderColor: '#FDE68A',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 8,
+  },
+  itemPillTxt: { fontSize: 11, fontWeight: '700', color: COLORS.graphite },
+  pkgEmpty: { fontSize: 11, color: COLORS.slate, fontStyle: 'italic' },
+  errBox: {
+    backgroundColor: '#FEF2F2',
+    borderWidth: 1,
+    borderColor: '#FECACA',
+    color: '#B91C1C',
+    padding: 10,
+    borderRadius: 10,
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  footer: {
+    flexDirection: 'row',
+    gap: 10,
+    padding: 14,
+    backgroundColor: COLORS.white,
+    borderTopWidth: 1,
+    borderTopColor: '#F1F5F9',
+  },
+  passBtn: {
+    flex: 1,
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: 14,
+    paddingVertical: 13,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  passTxt: { fontSize: 12.5, fontWeight: '800', color: COLORS.slate },
+  acceptBtn: {
+    flex: 2.2,
+    borderRadius: 14,
+    paddingVertical: 13,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  acceptTxt: { color: COLORS.white, fontSize: 12.5, fontWeight: '900' },
+  reservedOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: 'rgba(19, 78, 74, 0.96)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 24,
+    gap: 8,
+  },
+  reservedIcon: {
+    width: 60,
+    height: 60,
+    borderRadius: 18,
+    backgroundColor: '#10B981',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 4,
+  },
+  missedOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: 'rgba(2, 6, 23, 0.96)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 24,
+    gap: 8,
+  },
+  missedIcon: {
+    width: 64,
+    height: 64,
+    borderRadius: 22,
+    backgroundColor: 'rgba(245, 158, 11, 0.16)',
+    borderWidth: 1.5,
+    borderColor: 'rgba(245, 158, 11, 0.45)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  missedPill: {
+    backgroundColor: 'rgba(245, 158, 11, 0.16)',
+    borderWidth: 1,
+    borderColor: 'rgba(245, 158, 11, 0.45)',
     paddingHorizontal: 12,
     paddingVertical: 4,
     borderRadius: 99,
   },
-  timerText: { color: '#FDBA74', fontSize: 13, fontWeight: '900' },
-  orderNum: { color: COLORS.white, fontSize: 18, fontWeight: '900' },
-  payoutBox: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    backgroundColor: '#1E293B',
-    borderRadius: 14,
-    padding: 14,
+  missedPillTxt: { color: '#FCD34D', fontSize: 10.5, fontWeight: '900', letterSpacing: 0.6 },
+  overlayTitle: { color: COLORS.white, fontSize: 20, fontWeight: '900', textAlign: 'center' },
+  overlaySub: { color: '#CBD5E1', fontSize: 12.5, textAlign: 'center', lineHeight: 18 },
+  missedBtn: {
+    marginTop: 12,
+    width: '100%',
+    backgroundColor: COLORS.quickOrange,
+    paddingVertical: 13,
+    borderRadius: 13,
+    alignItems: 'center',
   },
-  payoutLbl: { color: '#94A3B8', fontSize: 11, fontWeight: '700' },
-  payoutVal: { color: '#34D399', fontSize: 22, fontWeight: '900', marginTop: 2 },
-  orderVal: { color: COLORS.white, fontSize: 18, fontWeight: '800', marginTop: 2 },
-  locRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
-  locText: { color: '#E2E8F0', fontSize: 13, flex: 1 },
-  errText: { color: '#FCA5A5', fontSize: 12, fontWeight: '700' },
-  actions: { flexDirection: 'row', gap: 10, marginTop: 6 },
-  declineBtn: {
+  missedBtnTxt: { color: COLORS.white, fontSize: 12.5, fontWeight: '900', letterSpacing: 0.5 },
+  autoCloseTxt: { color: '#94A3B8', fontSize: 11 },
+  detailBackdrop: {
     flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
+    backgroundColor: 'rgba(0,0,0,0.6)',
     justifyContent: 'center',
-    gap: 5,
-    borderWidth: 1,
-    borderColor: '#334155',
-    borderRadius: 14,
-    paddingVertical: 13,
+    padding: 20,
   },
-  declineText: { color: '#CBD5E1', fontWeight: '800', fontSize: 13.5 },
-  acceptBtn: {
-    flex: 2,
-    backgroundColor: '#F97316',
-    borderRadius: 14,
-    paddingVertical: 13,
+  detailCard: { backgroundColor: COLORS.white, borderRadius: 20, padding: 18, gap: 6 },
+  detailTitle: { fontSize: 15, fontWeight: '900', color: COLORS.graphite },
+  detailLbl: { fontSize: 10, fontWeight: '900', color: COLORS.slate, marginTop: 6 },
+  detailVal: { fontSize: 13, fontWeight: '700', color: COLORS.graphite },
+  detailCloseBtn: {
+    marginTop: 12,
+    backgroundColor: '#F1F5F9',
+    borderRadius: 10,
+    paddingVertical: 10,
     alignItems: 'center',
-    justifyContent: 'center',
   },
-  acceptText: { color: COLORS.white, fontWeight: '900', fontSize: 14.5 },
+  detailCloseTxt: { fontSize: 12.5, fontWeight: '800', color: COLORS.graphite },
 });

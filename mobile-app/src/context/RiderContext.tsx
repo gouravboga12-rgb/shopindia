@@ -22,19 +22,32 @@ interface RiderContextValue {
   currentCoords: { lat: number; lng: number; heading: number; speed: number } | null;
   activeDelivery: any | null;
   scheduledDelivery: any | null;
+  totalScheduledCount: number;
   broadcasts: any[];
   incomingBroadcast: any | null;
+  missedOrderReason: string | null;
   loading: boolean;
   requestLocationPrompt: (silentIfBlocked?: boolean) => Promise<boolean>;
   toggleOnline: () => Promise<void>;
-  syncGpsLocation: () => Promise<{ success: boolean; error?: string; lat?: number; lng?: number }>;
+  syncGpsLocation: () => Promise<{ success: boolean; address?: string; error?: string; lat?: number; lng?: number }>;
   refreshData: () => Promise<void>;
-  acceptOrder: (deliveryId: string) => Promise<{ success: boolean; isScheduledFuture?: boolean }>;
+  acceptOrder: (deliveryId: string) => Promise<{
+    success: boolean;
+    isScheduled?: boolean;
+    isInstant?: boolean;
+    error?: string;
+    delivery?: any;
+  }>;
   declineOrder: (deliveryId: string) => Promise<void>;
+  clearMissedOrder: (deliveryId?: string) => Promise<void>;
   advanceStage: (deliveryId: string, stage: 'arrived_pickup' | 'picked_up' | 'arrived_customer') => Promise<void>;
-  completeDelivery: (deliveryId: string, otp?: string, paymentCollectedVia?: 'cash' | 'upi_qr' | 'online') => Promise<void>;
-  startServiceJob: (deliveryId: string) => Promise<void>;
-  verifyServiceOtp: (deliveryId: string, otp: string) => Promise<void>;
+  completeDelivery: (
+    deliveryId: string,
+    otp?: string,
+    paymentCollectedVia?: 'cash' | 'upi_qr' | 'online' | 'razorpay'
+  ) => Promise<{ success: boolean; error?: string }>;
+  startServiceJob: (deliveryId: string) => Promise<{ success: boolean; error?: string }>;
+  verifyServiceOtp: (deliveryId: string, otp: string) => Promise<{ success: boolean; error?: string; serviceStartedAt?: string }>;
   ensureBackgroundTrackingForNavigation: () => Promise<void>;
 }
 
@@ -48,9 +61,15 @@ export const RiderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [backgroundLocationGranted, setBackgroundLocationGranted] = useState(false);
   const [activeDelivery, setActiveDelivery] = useState<any | null>(null);
   const [scheduledDelivery, setScheduledDelivery] = useState<any | null>(null);
+  const [totalScheduledCount, setTotalScheduledCount] = useState(0);
   const [broadcasts, setBroadcasts] = useState<any[]>([]);
   const [incomingBroadcast, setIncomingBroadcast] = useState<any | null>(null);
+  const [missedOrderReason, setMissedOrderReason] = useState<string | null>(null);
   const [declinedIds, setDeclinedIds] = useState<string[]>([]);
+  const incomingIdRef = useRef<string | null>(null);
+  incomingIdRef.current = incomingBroadcast?.id || null;
+  const missedReasonRef = useRef<string | null>(null);
+  missedReasonRef.current = missedOrderReason;
   const [loading, setLoading] = useState(true);
   const [currentCoords, setCurrentCoords] = useState<{ lat: number; lng: number; heading: number; speed: number } | null>(null);
   const socketRef = useRef<Socket | null>(null);
@@ -61,6 +80,7 @@ export const RiderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const syncGpsLocation = useCallback(async (): Promise<{
     success: boolean;
+    address?: string;
     error?: string;
     lat?: number;
     lng?: number;
@@ -103,11 +123,39 @@ export const RiderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       };
       lastCoordsRef.current = coordsObj;
       setCurrentCoords(coordsObj);
-      await api.patch('/api/rider/profile/status', {
-        currentLat: latitude,
-        currentLng: longitude,
-      });
-      return { success: true, lat: latitude, lng: longitude };
+
+      let formattedAddr = '';
+      try {
+        const rev = await Location.reverseGeocodeAsync({ latitude, longitude });
+        if (rev && rev[0]) {
+          const r = rev[0];
+          formattedAddr = [r.name, r.street, r.district || r.subregion, r.city, r.region, r.postalCode]
+            .filter(Boolean)
+            .join(', ');
+        }
+      } catch {}
+
+      await Promise.all([
+        api.patch('/api/rider/profile/status', {
+          currentLat: latitude,
+          currentLng: longitude,
+        }),
+        formattedAddr
+          ? api.patch('/api/rider/profile', {
+              currentLat: latitude,
+              currentLng: longitude,
+              address: formattedAddr,
+            }).catch(() => {})
+          : Promise.resolve(),
+      ]);
+      if (formattedAddr) {
+        setProfile((prev: any) =>
+          prev
+            ? { ...prev, currentLat: latitude, currentLng: longitude, address: formattedAddr }
+            : prev
+        );
+      }
+      return { success: true, address: formattedAddr || undefined, lat: latitude, lng: longitude };
     } catch (err: any) {
       return { success: false, error: err?.message || 'Unable to get GPS coordinates.' };
     }
@@ -195,10 +243,11 @@ export const RiderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const refreshData = useCallback(async () => {
     if (activePortal !== 'rider') return;
     try {
-      const [profRes, activeRes, feedRes] = await Promise.all([
+      const [profRes, activeRes, feedRes, schedRes] = await Promise.all([
         api.get<any>('/api/rider/profile').catch(() => null),
         api.get<any>('/api/rider/active-job').catch(() => null),
         api.get<any>('/api/rider/broadcast-feed').catch(() => ({ deliveries: [] })),
+        api.get<any>('/api/rider/orders/scheduled-services').catch(() => null),
       ]);
 
       if (profRes?.profile) {
@@ -209,6 +258,9 @@ export const RiderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       const nextActive = activeRes?.activeJob || activeRes?.activeDelivery || null;
       setActiveDelivery(nextActive);
       setScheduledDelivery(activeRes?.scheduledDelivery || null);
+      if (schedRes?.success) {
+        setTotalScheduledCount(Number(schedRes.totalCount ?? (schedRes.services || []).length));
+      }
 
       const list = Array.isArray(feedRes?.deliveries) ? feedRes.deliveries : [];
       setBroadcasts(list);
@@ -216,8 +268,14 @@ export const RiderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       // Show incoming radar modal if online, no active job blocking, and unclaimed un-declined dispatch exists
       const candidate = list.find((d: any) => !declinedIds.includes(d.id)) || null;
       if (candidate && !nextActive && (profRes?.profile?.isOnline ?? isOnline)) {
-        setIncomingBroadcast((prev: any) => (prev?.id === candidate.id ? prev : candidate));
-      } else if (!candidate) {
+        setIncomingBroadcast((prev: any) => {
+          if (prev?.id !== candidate.id) {
+            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {});
+            return candidate;
+          }
+          return prev;
+        });
+      } else if (!candidate && !missedReasonRef.current) {
         setIncomingBroadcast(null);
       }
     } finally {
@@ -273,14 +331,33 @@ export const RiderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         refreshData();
       });
 
+      socket.on('delivery:handover_confirmed', () => {
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+        refreshData();
+      });
+
+      socket.on('order:status_changed', () => {
+        refreshData();
+      });
+
+      socket.on('wallet:updated', () => {
+        refreshData();
+      });
+
+      socket.on('payout:updated', () => {
+        refreshData();
+      });
+
       socket.on('radar:order_claimed', (data: { deliveryId: string; claimedByRiderProfileId: string }) => {
         if (data?.deliveryId) {
           setBroadcasts((prev) => prev.filter((b) => b.id !== data.deliveryId));
-          setIncomingBroadcast((prev: any) =>
-            prev?.id === data.deliveryId && data.claimedByRiderProfileId !== (profile?.id || user.riderProfileId)
-              ? null
-              : prev
-          );
+          if (
+            incomingIdRef.current === data.deliveryId &&
+            data.claimedByRiderProfileId !== (profile?.id || user.riderProfileId)
+          ) {
+            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(() => {});
+            setMissedOrderReason('Another nearby partner accepted this opportunity first.');
+          }
         }
       });
     })();
@@ -494,55 +571,110 @@ export const RiderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const acceptOrder = useCallback(
     async (deliveryId: string) => {
-      const res = await api.post<any>(`/api/rider/orders/${deliveryId}/accept`, {});
-      setIncomingBroadcast(null);
-      await refreshData();
-      return {
-        success: true,
-        isScheduledFuture: Boolean(res?.isScheduledFuture),
-      };
+      try {
+        const res = await api.post<any>(`/api/rider/orders/${deliveryId}/accept`, {});
+        const isService = res?.delivery?.order?.type === 'hvac_service';
+        const notes = String(
+          res?.delivery?.order?.notes || res?.delivery?.pickupAddress || ''
+        ).toLowerCase();
+        const isInstant = Boolean(res?.isInstant ?? notes.includes('instant'));
+        const isScheduled = Boolean(res?.isScheduledFuture ?? (isService && !isInstant));
+
+        if (!isScheduled) {
+          if (res?.delivery) setActiveDelivery(res.delivery);
+          setIncomingBroadcast(null);
+        }
+        await refreshData();
+        return {
+          success: true,
+          isScheduled,
+          isInstant,
+          delivery: res?.delivery,
+        };
+      } catch (err: any) {
+        const msg = err?.message || 'Another nearby partner accepted this opportunity first.';
+        setDeclinedIds((prev) => (prev.includes(deliveryId) ? prev : [...prev, deliveryId]));
+        setMissedOrderReason(msg);
+        return { success: false, error: msg };
+      }
     },
     [refreshData]
   );
 
   const declineOrder = useCallback(async (deliveryId: string) => {
-    setDeclinedIds((prev) => [...prev, deliveryId]);
-    setIncomingBroadcast(null);
+    setDeclinedIds((prev) => (prev.includes(deliveryId) ? prev : [...prev, deliveryId]));
+    setMissedOrderReason(null);
+    setIncomingBroadcast((prev: any) => (prev?.id === deliveryId ? null : prev));
     await api.post(`/api/rider/orders/${deliveryId}/decline`, {}).catch(() => {});
   }, []);
 
+  const clearMissedOrder = useCallback(
+    async (deliveryId?: string) => {
+      setMissedOrderReason(null);
+      if (deliveryId) {
+        await declineOrder(deliveryId);
+      } else {
+        setIncomingBroadcast(null);
+      }
+    },
+    [declineOrder]
+  );
+
   const advanceStage = useCallback(
     async (deliveryId: string, stage: 'arrived_pickup' | 'picked_up' | 'arrived_customer') => {
-      await api.patch(`/api/rider/orders/${deliveryId}/stage`, { stage });
+      const res = await api.patch<any>(`/api/rider/orders/${deliveryId}/stage`, { stage });
+      if (res?.delivery) {
+        setActiveDelivery(res.delivery);
+      }
       await refreshData();
     },
     [refreshData]
   );
 
   const completeDelivery = useCallback(
-    async (deliveryId: string, otp?: string, paymentCollectedVia?: 'cash' | 'upi_qr' | 'online') => {
-      await api.post(`/api/rider/orders/${deliveryId}/complete`, {
-        otp: otp?.trim() || undefined,
-        paymentCollectedVia,
-      });
-      await stopBackgroundLocationTracking();
-      await refreshData();
+    async (
+      deliveryId: string,
+      otp?: string,
+      paymentCollectedVia?: 'cash' | 'upi_qr' | 'online' | 'razorpay'
+    ) => {
+      try {
+        await api.post(`/api/rider/orders/${deliveryId}/complete`, {
+          otp: otp?.trim() || undefined,
+          paymentCollectedVia,
+        });
+        await stopBackgroundLocationTracking().catch(() => {});
+        await refreshData();
+        return { success: true };
+      } catch (err: any) {
+        return { success: false, error: err?.message || 'Incorrect OTP code. Please verify with the customer.' };
+      }
     },
     [refreshData]
   );
 
   const startServiceJob = useCallback(
     async (deliveryId: string) => {
-      await api.post(`/api/rider/orders/${deliveryId}/start-service`, {});
-      await refreshData();
+      try {
+        const res = await api.post<any>(`/api/rider/orders/${deliveryId}/start-service`, {});
+        if (res?.delivery) setActiveDelivery(res.delivery);
+        await refreshData();
+        return { success: true };
+      } catch (err: any) {
+        return { success: false, error: err?.message || 'Failed to start service job.' };
+      }
     },
     [refreshData]
   );
 
   const verifyServiceOtp = useCallback(
     async (deliveryId: string, otp: string) => {
-      await api.post(`/api/rider/orders/${deliveryId}/verify-service-otp`, { otp });
-      await refreshData();
+      try {
+        const res = await api.post<any>(`/api/rider/orders/${deliveryId}/verify-service-otp`, { otp });
+        await refreshData();
+        return { success: true, serviceStartedAt: res?.serviceStartedAt };
+      } catch (err: any) {
+        return { success: false, error: err?.message || 'Incorrect Customer Service PIN.' };
+      }
     },
     [refreshData]
   );
@@ -557,8 +689,10 @@ export const RiderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         currentCoords,
         activeDelivery,
         scheduledDelivery,
+        totalScheduledCount,
         broadcasts,
         incomingBroadcast,
+        missedOrderReason,
         loading,
         requestLocationPrompt,
         toggleOnline,
@@ -566,6 +700,7 @@ export const RiderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         refreshData,
         acceptOrder,
         declineOrder,
+        clearMissedOrder,
         advanceStage,
         completeDelivery,
         startServiceJob,

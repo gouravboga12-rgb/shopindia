@@ -15,6 +15,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import * as WebBrowser from 'expo-web-browser';
 import * as Google from 'expo-auth-session/providers/google';
 import * as ImagePicker from 'expo-image-picker';
+import * as Location from 'expo-location';
 import Constants from 'expo-constants';
 import {
   ShoppingBag,
@@ -27,6 +28,7 @@ import {
   Upload,
   CheckCircle2,
   Camera,
+  Navigation,
 } from 'lucide-react-native';
 import { api } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
@@ -89,8 +91,14 @@ export const PortalHubLoginScreen: React.FC = () => {
   const [partnerType, setPartnerType] = useState<'delivery' | 'service' | 'both'>('delivery');
   const [vehicleType, setVehicleType] = useState<'bike' | 'scooter' | 'cycle' | 'van'>('bike');
   const [vehicleNumber, setVehicleNumber] = useState('');
+  const [licenseNumber, setLicenseNumber] = useState('');
   const [aadhaarNumber, setAadhaarNumber] = useState('');
   const [address, setAddress] = useState('');
+  const [serviceRadiusKm, setServiceRadiusKm] = useState<number>(25);
+  const [riderSkills, setRiderSkills] = useState<string[]>([]);
+  const [experienceYears, setExperienceYears] = useState('1');
+  const [detectingLoc, setDetectingLoc] = useState(false);
+  const [detectedCoords, setDetectedCoords] = useState<{ lat: number; lng: number } | null>(null);
   const [photoUrl, setPhotoUrl] = useState('');
   const [aadhaarUrl, setAadhaarUrl] = useState('');
   const [rcUrl, setRcUrl] = useState('');
@@ -371,12 +379,18 @@ export const PortalHubLoginScreen: React.FC = () => {
           partnerType,
           vehicleType,
           vehicleNumber: vehicleNumber.trim() || undefined,
+          licenseNumber: licenseNumber.trim() || undefined,
           aadhaarNumber: aadhaarNumber.trim() || undefined,
           address: address.trim() || undefined,
           photoUrl: photoUrl || undefined,
           aadhaarUrl,
           rcUrl,
           licenseUrl: licenseUrl || undefined,
+          skills: riderSkills.length > 0 ? riderSkills : undefined,
+          experienceYears: parseInt(experienceYears, 10) || 1,
+          serviceRadiusKm,
+          currentLat: detectedCoords?.lat,
+          currentLng: detectedCoords?.lng,
         });
       } else {
         await login(selectedPortal, email.trim(), password);
@@ -761,6 +775,39 @@ export const PortalHubLoginScreen: React.FC = () => {
                         style={styles.input}
                       />
 
+                      {(partnerType === 'service' || partnerType === 'both') && (
+                        <>
+                          <Text style={styles.label}>Service Skills & Experience (Years)</Text>
+                          <View style={[styles.pillRow, { flexWrap: 'wrap' }]}>
+                            {['electrician', 'plumbing', 'ac_service', 'cleaning', 'appliance_repair', 'carpentry'].map((sk) => {
+                              const active = riderSkills.includes(sk);
+                              return (
+                                <TouchableOpacity
+                                  key={sk}
+                                  onPress={() =>
+                                    setRiderSkills((prev) =>
+                                      prev.includes(sk) ? prev.filter((x) => x !== sk) : [...prev, sk]
+                                    )
+                                  }
+                                  style={[styles.choicePill, active && styles.choicePillActive]}
+                                >
+                                  <Text style={[styles.choicePillText, active && styles.choicePillTextActive]}>
+                                    {sk.replace('_', ' ')}
+                                  </Text>
+                                </TouchableOpacity>
+                              );
+                            })}
+                          </View>
+                          <TextInput
+                            value={experienceYears}
+                            onChangeText={setExperienceYears}
+                            placeholder="Years of experience (e.g. 2)"
+                            keyboardType="number-pad"
+                            style={[styles.input, { marginTop: 6 }]}
+                          />
+                        </>
+                      )}
+
                       <Text style={styles.label}>Aadhaar Number</Text>
                       <TextInput
                         value={aadhaarNumber}
@@ -770,13 +817,68 @@ export const PortalHubLoginScreen: React.FC = () => {
                         style={styles.input}
                       />
 
-                      <Text style={styles.label}>City / Current Address</Text>
+                      <Text style={styles.label}>Driving License Number</Text>
+                      <TextInput
+                        value={licenseNumber}
+                        onChangeText={setLicenseNumber}
+                        placeholder="DL Number"
+                        autoCapitalize="characters"
+                        style={styles.input}
+                      />
+
+                      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 8 }}>
+                        <Text style={[styles.label, { marginTop: 0 }]}>City / Current Address</Text>
+                        <TouchableOpacity
+                          disabled={detectingLoc}
+                          onPress={async () => {
+                            setDetectingLoc(true);
+                            try {
+                              const p = await Location.requestForegroundPermissionsAsync();
+                              if (p.granted) {
+                                const pos = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+                                setDetectedCoords({ lat: pos.coords.latitude, lng: pos.coords.longitude });
+                                const rev = await Location.reverseGeocodeAsync(pos.coords);
+                                if (rev?.[0]) {
+                                  const r = rev[0];
+                                  setAddress(
+                                    [r.name, r.street, r.district || r.subregion, r.city, r.region, r.postalCode]
+                                      .filter(Boolean)
+                                      .join(', ')
+                                  );
+                                }
+                              }
+                            } catch {}
+                            setDetectingLoc(false);
+                          }}
+                          style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}
+                        >
+                          <Navigation size={12} color={COLORS.quickOrange} />
+                          <Text style={{ fontSize: 11.5, fontWeight: '800', color: COLORS.quickOrange }}>
+                            {detectingLoc ? 'Detecting...' : 'Auto-Detect GPS'}
+                          </Text>
+                        </TouchableOpacity>
+                      </View>
                       <TextInput
                         value={address}
                         onChangeText={setAddress}
                         placeholder="Area, city, pincode"
                         style={styles.input}
                       />
+
+                      <Text style={styles.label}>Operating Service Radius</Text>
+                      <View style={styles.pillRow}>
+                        {[5, 10, 15, 25, 40].map((r) => (
+                          <TouchableOpacity
+                            key={r}
+                            onPress={() => setServiceRadiusKm(r)}
+                            style={[styles.choicePill, serviceRadiusKm === r && styles.choicePillActive]}
+                          >
+                            <Text style={[styles.choicePillText, serviceRadiusKm === r && styles.choicePillTextActive]}>
+                              {r} km
+                            </Text>
+                          </TouchableOpacity>
+                        ))}
+                      </View>
 
                       <Text style={styles.label}>KYC Documents</Text>
                       <View style={styles.docList}>

@@ -1,32 +1,49 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
-  View,
+  ActivityIndicator,
+  Alert,
+  Image,
+  Modal,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
   Text,
   TouchableOpacity,
-  ScrollView,
-  Switch,
-  RefreshControl,
-  Alert,
-  StyleSheet,
+  View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useNavigation } from '@react-navigation/native';
 import {
-  Radar,
-  Navigation,
-  LogOut,
+  AlertCircle,
+  AlertTriangle,
+  ArrowRight,
+  Banknote,
+  Bell,
+  Calendar,
   CheckCircle2,
   Clock,
-  Store,
+  LogOut,
   MapPin,
-  AlertTriangle,
-  Calendar,
+  Navigation,
+  Package,
+  Power,
+  Radar,
+  RefreshCw,
+  Sparkles,
+  Store,
+  TrendingUp,
+  Wallet,
 } from 'lucide-react-native';
+import { api } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
 import { useRider } from '../../context/RiderContext';
+import { useNotifications } from '../../context/NotificationContext';
+import { resolveImageUrl } from '../../components/ProductDetailModal';
 import { ActiveDeliveryView } from './ActiveDeliveryView';
 import { COLORS } from '../../constants/theme';
 
 export const RiderRadarScreen: React.FC = () => {
+  const navigation = useNavigation<any>();
   const { user, logout } = useAuth();
   const {
     profile,
@@ -34,6 +51,7 @@ export const RiderRadarScreen: React.FC = () => {
     locationGranted,
     activeDelivery,
     scheduledDelivery,
+    totalScheduledCount,
     broadcasts,
     requestLocationPrompt,
     toggleOnline,
@@ -43,58 +61,129 @@ export const RiderRadarScreen: React.FC = () => {
     declineOrder,
     startServiceJob,
   } = useRider();
+  const { serverNotifications, unreadCount, refreshNotifications } = useNotifications();
 
   const [refreshing, setRefreshing] = useState(false);
   const [syncingGps, setSyncingGps] = useState(false);
+  const [locFeedback, setLocFeedback] = useState<{ ok: boolean; text: string } | null>(null);
   const [mapTouching, setMapTouching] = useState(false);
+  const [startingSvc, setStartingSvc] = useState(false);
+  const [dismissedAlerts, setDismissedAlerts] = useState<string[]>([]);
+  const [completedReceipt, setCompletedReceipt] = useState<{
+    feeEarned: number;
+    orderNumber: string;
+    isService: boolean;
+  } | null>(null);
+
+  useEffect(() => {
+    refreshNotifications();
+  }, [refreshNotifications]);
 
   const handleSyncGps = async () => {
     setSyncingGps(true);
+    setLocFeedback(null);
     const res = await syncGpsLocation();
     setSyncingGps(false);
     if (res.success) {
-      Alert.alert('GPS Synchronized', 'Your live rider coordinates are synced.');
+      setLocFeedback({
+        ok: true,
+        text: res.address ? `GPS updated: ${res.address}` : 'GPS & base station synchronized.',
+      });
+      setTimeout(() => setLocFeedback(null), 4000);
     } else {
-      Alert.alert('GPS Error', res.error || 'Enable location services on your phone.');
+      setLocFeedback({ ok: false, text: res.error || 'Enable location services on your phone.' });
     }
   };
 
+  const handleDismissAlert = async (alertId: string) => {
+    setDismissedAlerts((prev) => [...prev, alertId]);
+    await api.put(`/api/rider/notifications/${alertId}/read`, {}).catch(() => {});
+    refreshNotifications();
+  };
+
+  const handleStartScheduled = async (deliveryId: string) => {
+    setStartingSvc(true);
+    const res = await startServiceJob(deliveryId);
+    setStartingSvc(false);
+    if (!res.success && res.error) {
+      Alert.alert('Notice', res.error);
+    }
+  };
+
+  const unreadBanners = serverNotifications
+    .filter((n: any) => !n.isRead && !dismissedAlerts.includes(n.id))
+    .slice(0, 2);
+
+  const walletBal = Number(profile?.walletBalance || 0);
+  const codFloat = Number(profile?.codCashFloat || 0);
+  const isNegative = walletBal < 0;
+  const avatarUri = profile?.photoUrl || user?.photoUrl || user?.avatar;
+
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
-      {/* Sticky RiderHeader Clone */}
+      {/* Sticky RiderHeader Clone Matching Website RiderHeader.tsx */}
       <View style={styles.header}>
-        <View style={{ flex: 1 }}>
-          <Text style={styles.riderName}>{user?.name || 'Rider Partner'}</Text>
-          <View style={styles.metaRow}>
-            {profile?.isApproved !== false ? (
-              <View style={styles.badgeOk}>
-                <CheckCircle2 size={11} color={COLORS.success} />
-                <Text style={styles.badgeOkText}>Verified Partner</Text>
-              </View>
+        <View style={styles.headerLeft}>
+          <View style={styles.avatarWrap}>
+            {avatarUri ? (
+              <Image source={{ uri: resolveImageUrl(avatarUri) }} style={styles.avatarImg} />
             ) : (
-              <View style={styles.badgePending}>
-                <Clock size={11} color={COLORS.warning} />
-                <Text style={styles.badgePendingText}>KYC Pending</Text>
-              </View>
+              <Text style={styles.avatarTxt}>
+                {(user?.name || 'R').charAt(0).toUpperCase()}
+              </Text>
             )}
+            <View
+              style={[
+                styles.statusDot,
+                { backgroundColor: isOnline ? '#10B981' : '#94A3B8' },
+              ]}
+            />
+          </View>
+          <View style={{ flex: 1 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+              <Text style={styles.riderName} numberOfLines={1}>
+                {user?.name || 'Delivery Partner'}
+              </Text>
+              {profile?.isApproved !== false ? (
+                <CheckCircle2 size={14} color="#059669" />
+              ) : (
+                <AlertCircle size={14} color="#D97706" />
+              )}
+            </View>
+            <Text style={styles.riderSub} numberOfLines={1}>
+              {profile?.vehicleType ? `${String(profile.vehicleType).toUpperCase()} • ` : ''}
+              Radius: {profile?.serviceRadiusKm || 25} km
+            </Text>
           </View>
         </View>
 
         <View style={styles.headerActions}>
-          <TouchableOpacity onPress={handleSyncGps} style={styles.gpsIconBtn}>
-            <Navigation size={15} color={syncingGps ? COLORS.quickOrange : COLORS.navy} />
-          </TouchableOpacity>
-          <View style={styles.switchWrap}>
-            <Text style={[styles.onlineTxt, { color: isOnline ? COLORS.quickGreen : COLORS.slate }]}>
-              {isOnline ? 'ON' : 'OFF'}
+          {/* Wallet Balance Pill */}
+          <TouchableOpacity
+            onPress={() => navigation.navigate('Wallet')}
+            style={[styles.walletPill, isNegative && styles.walletPillNeg]}
+          >
+            <Wallet size={13} color={isNegative ? '#92400E' : '#047857'} />
+            <Text style={[styles.walletPillTxt, isNegative && { color: '#92400E' }]}>
+              {isNegative
+                ? `-₹${Math.abs(Math.round(walletBal))}`
+                : `₹${Math.round(walletBal)}`}
             </Text>
-            <Switch
-              value={isOnline}
-              onValueChange={toggleOnline}
-              trackColor={{ false: '#CBD5E1', true: '#BBF7D0' }}
-              thumbColor={isOnline ? COLORS.quickGreen : '#64748B'}
-            />
-          </View>
+          </TouchableOpacity>
+
+          {/* Header Bell Shortcut */}
+          <TouchableOpacity
+            onPress={() => navigation.navigate('Profile', { initialTab: 'alerts' })}
+            style={styles.bellBtn}
+          >
+            <Bell size={16} color={COLORS.graphite} />
+            {unreadCount > 0 && (
+              <View style={styles.bellBadge}>
+                <Text style={styles.bellBadgeTxt}>{unreadCount > 9 ? '9+' : unreadCount}</Text>
+              </View>
+            )}
+          </TouchableOpacity>
+
           <TouchableOpacity onPress={logout} style={styles.logoutBtn}>
             <LogOut size={15} color={COLORS.danger} />
           </TouchableOpacity>
@@ -109,7 +198,7 @@ export const RiderRadarScreen: React.FC = () => {
             refreshing={refreshing}
             onRefresh={async () => {
               setRefreshing(true);
-              await refreshData();
+              await Promise.all([refreshData(), refreshNotifications()]);
               setRefreshing(false);
             }}
           />
@@ -128,70 +217,252 @@ export const RiderRadarScreen: React.FC = () => {
           </TouchableOpacity>
         )}
 
-        {/* Quick KPI Row */}
-        <View style={styles.kpiRow}>
-          <View style={styles.kpiCard}>
-            <Text style={styles.kpiLabel}>WALLET</Text>
-            <Text style={styles.kpiVal}>₹{Number(profile?.walletBalance || 0).toLocaleString('en-IN')}</Text>
-          </View>
-          <View style={styles.kpiCard}>
-            <Text style={styles.kpiLabel}>TRIPS</Text>
-            <Text style={styles.kpiVal}>{profile?.totalDeliveries || 0}</Text>
-          </View>
-          <View style={styles.kpiCard}>
-            <Text style={styles.kpiLabel}>RADIUS</Text>
-            <Text style={styles.kpiVal}>{profile?.serviceRadiusKm || 25} km</Text>
-          </View>
-        </View>
-
-        {/* Imminent Scheduled Service Card */}
-        {!activeDelivery && scheduledDelivery && (
-          <View style={styles.schedCard}>
-            <View style={styles.rowGap}>
-              <Calendar size={16} color={COLORS.quickGreen} />
-              <Text style={styles.schedTitle}>
-                Scheduled Service #{scheduledDelivery.order?.orderNumber}
-              </Text>
-            </View>
-            <Text style={styles.schedAddr}>
-              {scheduledDelivery.dropoffAddress || scheduledDelivery.order?.deliveryLine1}
-            </Text>
-            <TouchableOpacity
-              onPress={() => startServiceJob(scheduledDelivery.id)}
-              style={styles.startSvcBtn}
-            >
-              <Text style={styles.startSvcText}>Start Travel Now</Text>
-            </TouchableOpacity>
-          </View>
-        )}
-
-        {/* Active Delivery View OR Live Broadcast Radar */}
+        {/* Active Turn-by-Turn Delivery View OR Dashboard */}
         {activeDelivery ? (
-          <ActiveDeliveryView onMapInteractionChange={setMapTouching} />
+          <ActiveDeliveryView
+            onMapInteractionChange={setMapTouching}
+            onDeliveryCompleted={(receipt) => setCompletedReceipt(receipt)}
+          />
         ) : (
           <>
-            <View style={styles.radarBanner}>
-              <Radar size={20} color={COLORS.white} />
-              <View style={{ flex: 1 }}>
-                <Text style={styles.radarTitle}>Live Radar Dispatch Feed</Text>
-                <Text style={styles.radarSub}>
-                  {isOnline
-                    ? 'Listening for Quick 10-Min & Doorstep Service jobs nearby'
-                    : 'Toggle ON above to receive dispatches'}
+            {/* 1. Imminent Scheduled Service Reminder Card */}
+            {scheduledDelivery && (
+              <View style={styles.imminentCard}>
+                <View style={styles.imminentTop}>
+                  <View style={styles.liveDotTeal} />
+                  <Text style={styles.imminentKicker}>DOORSTEP SERVICE REMINDER</Text>
+                </View>
+                <Text style={styles.imminentTitle}>{scheduledDelivery.pickupName || 'Service Booking'}</Text>
+                <Text style={styles.imminentSub}>
+                  🗓️ {scheduledDelivery.order?.notes || 'Scheduled Today'} • +₹{scheduledDelivery.deliveryFee} Payout
                 </Text>
+                <Text style={styles.imminentAddr} numberOfLines={2}>
+                  {scheduledDelivery.dropoffAddress || scheduledDelivery.order?.deliveryLine1}
+                </Text>
+                <View style={{ flexDirection: 'row', gap: 8, marginTop: 6 }}>
+                  <TouchableOpacity
+                    disabled={startingSvc}
+                    onPress={() => handleStartScheduled(scheduledDelivery.id)}
+                    style={styles.startSvcBtn}
+                  >
+                    <Navigation size={14} color={COLORS.white} />
+                    <Text style={styles.startSvcText}>
+                      {startingSvc ? 'Starting...' : '🚀 Start Navigation & Head to Site'}
+                    </Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    onPress={() => navigation.navigate('Deliveries', { initialSubTab: 'scheduled_services' })}
+                    style={styles.rosterArrowBtn}
+                  >
+                    <ArrowRight size={16} color={COLORS.white} />
+                  </TouchableOpacity>
+                </View>
+              </View>
+            )}
+
+            {/* 2. Advance Scheduled Services Summary Pill */}
+            {!scheduledDelivery && totalScheduledCount > 0 && (
+              <View style={styles.schedSummaryPill}>
+                <View style={styles.schedCalIcon}>
+                  <Calendar size={16} color={COLORS.white} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.schedSumTitle}>
+                    {totalScheduledCount} Advance Service{totalScheduledCount > 1 ? 's' : ''} Reserved
+                  </Text>
+                  <Text style={styles.schedSumSub}>
+                    Alert appears here before departure time.
+                  </Text>
+                </View>
+                <TouchableOpacity
+                  onPress={() => navigation.navigate('Deliveries', { initialSubTab: 'scheduled_services' })}
+                  style={styles.viewRosterBtn}
+                >
+                  <Text style={styles.viewRosterTxt}>View Roster</Text>
+                </TouchableOpacity>
+              </View>
+            )}
+
+            {/* 3. Shift Overview Banner (Matches Website RiderDashboard.tsx) */}
+            <View style={styles.card}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
+                <View
+                  style={[
+                    styles.shiftDot,
+                    { backgroundColor: isOnline ? '#10B981' : '#94A3B8' },
+                  ]}
+                />
+                <Text style={styles.shiftKicker}>
+                  {isOnline ? 'ACTIVE ON DISPATCH RADAR' : 'STANDBY / OFFLINE'}
+                </Text>
+              </View>
+              <Text style={styles.shiftHeadline}>
+                {isOnline ? 'Scanning Nearby Quick Orders 🛵' : 'Ready to Start Delivering?'}
+              </Text>
+              <Text style={styles.shiftSub}>
+                Operating within{' '}
+                <Text style={{ color: COLORS.quickOrange, fontWeight: '900' }}>
+                  {profile?.serviceRadiusKm || 25} km
+                </Text>{' '}
+                radius of your base station
+              </Text>
+              <TouchableOpacity
+                onPress={toggleOnline}
+                style={[styles.shiftBtn, isOnline ? styles.shiftBtnOffline : styles.shiftBtnOnline]}
+              >
+                <Power size={16} color={isOnline ? '#DC2626' : COLORS.white} />
+                <Text style={[styles.shiftBtnTxt, isOnline && { color: '#DC2626' }]}>
+                  {isOnline ? 'GO OFFLINE' : 'GO ONLINE & RECEIVE ORDERS'}
+                </Text>
+              </TouchableOpacity>
+            </View>
+
+            {/* 4. Fleet Broadcast Alert Banners */}
+            {unreadBanners.map((al: any) => (
+              <View key={al.id} style={styles.fleetAlertCard}>
+                <View style={styles.fleetAlertIcon}>
+                  <Bell size={15} color={COLORS.white} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.fleetAlertTitle}>{al.title}</Text>
+                  <Text style={styles.fleetAlertMsg}>{al.message}</Text>
+                </View>
+                <TouchableOpacity onPress={() => handleDismissAlert(al.id)} style={styles.dismissBtn}>
+                  <Text style={styles.dismissTxt}>Dismiss</Text>
+                </TouchableOpacity>
+              </View>
+            ))}
+
+            {/* 5. Offline Cash Kept in Pocket Statement Card */}
+            {(codFloat > 0 || isNegative) && (
+              <View style={styles.cashCard}>
+                <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 10 }}>
+                  <View style={styles.cashIconBox}>
+                    <Banknote size={18} color={COLORS.white} />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.cashTitle}>
+                      Offline Cash Kept: ₹{codFloat.toLocaleString('en-IN')}
+                    </Text>
+                    <Text style={styles.cashSub}>
+                      Cash collected on COD stays with you. Future trip fees automatically pay down negative balance.
+                    </Text>
+                  </View>
+                </View>
+                <TouchableOpacity
+                  onPress={() => navigation.navigate('Deliveries', { initialSubTab: 'trips' })}
+                  style={styles.stmtBtn}
+                >
+                  <Clock size={13} color={COLORS.quickOrange} />
+                  <Text style={styles.stmtBtnTxt}>View Statement</Text>
+                </TouchableOpacity>
+              </View>
+            )}
+
+            {/* 6. Manual GPS Base Station Bar */}
+            <View style={styles.card}>
+              <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 10 }}>
+                <View style={styles.gpsStationIcon}>
+                  <MapPin size={18} color={COLORS.quickOrange} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.gpsTitle}>Rider Base Station GPS</Text>
+                  <Text style={styles.gpsAddr} numberOfLines={2}>
+                    {profile?.address || 'Tap Update GPS below to record base coordinates'}
+                  </Text>
+                  {profile?.currentLat && profile?.currentLng ? (
+                    <Text style={styles.gpsCoords}>
+                      Coords: {Number(profile.currentLat).toFixed(4)}°N, {Number(profile.currentLng).toFixed(4)}°E
+                    </Text>
+                  ) : null}
+                  {locFeedback ? (
+                    <Text style={[styles.locFeedbackTxt, !locFeedback.ok && { color: COLORS.danger }]}>
+                      {locFeedback.text}
+                    </Text>
+                  ) : null}
+                </View>
+              </View>
+              <TouchableOpacity
+                disabled={syncingGps}
+                onPress={handleSyncGps}
+                style={styles.updateGpsBtn}
+              >
+                <RefreshCw size={14} color={COLORS.white} />
+                <Text style={styles.updateGpsTxt}>
+                  {syncingGps ? 'Detecting GPS...' : 'Update GPS Location'}
+                </Text>
+              </TouchableOpacity>
+            </View>
+
+            {/* 7. 4 Metric Cards Grid (2×2) Matching Website */}
+            <View style={styles.kpiGrid}>
+              <View style={styles.kpiCard}>
+                <View style={styles.kpiHead}>
+                  <Text style={styles.kpiLabel}>Wallet Balance</Text>
+                  <TrendingUp size={14} color={isNegative ? '#D97706' : '#059669'} />
+                </View>
+                <Text style={[styles.kpiVal, { color: isNegative ? '#D97706' : '#059669' }]}>
+                  {isNegative ? `-₹${Math.abs(Math.round(walletBal))}` : `₹${Math.round(walletBal)}`}
+                </Text>
+                <Text style={styles.kpiSub}>
+                  {isNegative ? `Holds ₹${Math.round(codFloat)} cash` : 'Instant withdrawable'}
+                </Text>
+              </View>
+
+              <View style={styles.kpiCard}>
+                <View style={styles.kpiHead}>
+                  <Text style={styles.kpiLabel}>Completed Trips</Text>
+                  <Package size={14} color={COLORS.quickOrange} />
+                </View>
+                <Text style={styles.kpiVal}>{profile?.totalDeliveries || 0}</Text>
+                <Text style={styles.kpiSub}>Lifetime deliveries</Text>
+              </View>
+
+              <View style={styles.kpiCard}>
+                <View style={styles.kpiHead}>
+                  <Text style={styles.kpiLabel}>Service Radius</Text>
+                  <Navigation size={14} color="#2563EB" />
+                </View>
+                <Text style={styles.kpiVal}>{profile?.serviceRadiusKm || 25} km</Text>
+                <Text style={styles.kpiSub}>Coverage distance</Text>
+              </View>
+
+              <View style={styles.kpiCard}>
+                <View style={styles.kpiHead}>
+                  <Text style={styles.kpiLabel}>Partner Rating</Text>
+                  <Clock size={14} color="#D97706" />
+                </View>
+                <Text style={[styles.kpiVal, { color: '#D97706' }]}>
+                  ★ {profile?.rating ? Number(profile.rating).toFixed(1) : '5.0'}
+                </Text>
+                <Text style={styles.kpiSub}>Top rated tier</Text>
               </View>
             </View>
 
+            {/* 8. Radar Standby Screen OR Available Broadcasts */}
             {!isOnline ? (
-              <View style={styles.emptyCard}>
-                <Text style={styles.emptyTitle}>You are Offline</Text>
-                <Text style={styles.emptySub}>Turn the switch ON in the header to go online.</Text>
+              <View style={styles.standbyCard}>
+                <View style={styles.standbyIconOffline}>
+                  <Power size={26} color={COLORS.slate} />
+                </View>
+                <Text style={styles.standbyTitle}>You are Currently Offline</Text>
+                <Text style={styles.standbySub}>
+                  Switch Online above to start receiving delivery broadcast alerts and earn instantly.
+                </Text>
+                <TouchableOpacity onPress={toggleOnline} style={styles.goOnlineSmallBtn}>
+                  <Text style={styles.goOnlineSmallTxt}>GO ONLINE NOW</Text>
+                </TouchableOpacity>
               </View>
             ) : broadcasts.length === 0 ? (
-              <View style={styles.emptyCard}>
-                <Text style={styles.emptyTitle}>Scanning Nearby Stores...</Text>
-                <Text style={styles.emptySub}>
-                  Incoming orders automatically pop up with a 66s ring & accept button.
+              <View style={styles.standbyCard}>
+                <View style={styles.radarRingOuter}>
+                  <View style={styles.radarRingInner}>
+                    <Radar size={28} color={COLORS.quickOrange} />
+                  </View>
+                </View>
+                <Text style={styles.standbyTitle}>Radar Active — Listening for Dispatches</Text>
+                <Text style={styles.standbySub}>
+                  Incoming orders within {profile?.serviceRadiusKm || 25} km will pop up immediately with sound & 66s timer.
                 </Text>
               </View>
             ) : (
@@ -231,6 +502,34 @@ export const RiderRadarScreen: React.FC = () => {
           </>
         )}
       </ScrollView>
+
+      {/* Delivery Completed Celebration Modal (Matches Website) */}
+      <Modal
+        visible={Boolean(completedReceipt)}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setCompletedReceipt(null)}
+      >
+        <View style={styles.celebBackdrop}>
+          <View style={styles.celebCard}>
+            <View style={styles.celebIcon}>
+              <Sparkles size={32} color={COLORS.quickGreen} />
+            </View>
+            <Text style={styles.celebTitle}>
+              {completedReceipt?.isService ? 'Service Completed!' : 'Delivery Completed!'}
+            </Text>
+            <Text style={styles.celebEarn}>
+              +₹{completedReceipt?.feeEarned || 50} Credited to Wallet
+            </Text>
+            <Text style={styles.celebSub}>
+              Order #{completedReceipt?.orderNumber} finished cleanly. You are ready for your next dispatch!
+            </Text>
+            <TouchableOpacity onPress={() => setCompletedReceipt(null)} style={styles.celebBtn}>
+              <Text style={styles.celebBtnTxt}>Return to Radar</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 };
@@ -240,24 +539,67 @@ const styles = StyleSheet.create({
   header: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'space-between',
     backgroundColor: COLORS.white,
     paddingHorizontal: 14,
     paddingVertical: 10,
     borderBottomWidth: 1,
     borderBottomColor: COLORS.border,
+    gap: 8,
   },
-  riderName: { fontSize: 15, fontWeight: '900', color: COLORS.graphite },
-  metaRow: { flexDirection: 'row', marginTop: 2 },
-  badgeOk: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  badgeOkText: { fontSize: 11, fontWeight: '700', color: COLORS.success },
-  badgePending: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  badgePendingText: { fontSize: 11, fontWeight: '700', color: COLORS.warning },
+  headerLeft: { flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 },
+  avatarWrap: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: COLORS.quickOrange,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  avatarImg: { width: 38, height: 38, borderRadius: 19 },
+  avatarTxt: { color: COLORS.white, fontSize: 16, fontWeight: '900' },
+  statusDot: {
+    position: 'absolute',
+    bottom: -1,
+    right: -1,
+    width: 11,
+    height: 11,
+    borderRadius: 6,
+    borderWidth: 2,
+    borderColor: COLORS.white,
+  },
+  riderName: { fontSize: 14.5, fontWeight: '900', color: COLORS.graphite },
+  riderSub: { fontSize: 11, color: COLORS.slate, fontWeight: '600' },
   headerActions: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  gpsIconBtn: { padding: 8, borderRadius: 10, backgroundColor: '#F1F5F9' },
-  switchWrap: { flexDirection: 'row', alignItems: 'center', gap: 2 },
-  onlineTxt: { fontSize: 10, fontWeight: '900' },
-  logoutBtn: { padding: 8, borderRadius: 10, backgroundColor: '#FEF2F2' },
-  body: { padding: 14, gap: 10, paddingBottom: 28 },
+  walletPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#ECFDF5',
+    borderWidth: 1,
+    borderColor: '#A7F3D0',
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    borderRadius: 99,
+  },
+  walletPillNeg: { backgroundColor: '#FFFBEB', borderColor: '#FCD34D' },
+  walletPillTxt: { fontSize: 11.5, fontWeight: '900', color: '#047857' },
+  bellBtn: { padding: 7, borderRadius: 10, backgroundColor: '#F8FAFC', borderWidth: 1, borderColor: '#E2E8F0' },
+  bellBadge: {
+    position: 'absolute',
+    top: -3,
+    right: -3,
+    minWidth: 16,
+    height: 16,
+    borderRadius: 8,
+    backgroundColor: COLORS.quickOrange,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 3,
+  },
+  bellBadgeTxt: { color: COLORS.white, fontSize: 9, fontWeight: '900' },
+  logoutBtn: { padding: 7, borderRadius: 10, backgroundColor: '#FEF2F2' },
+  body: { padding: 14, gap: 11, paddingBottom: 30 },
   locAlertBanner: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -270,55 +612,214 @@ const styles = StyleSheet.create({
   },
   locAlertTitle: { fontSize: 13, fontWeight: '900', color: '#92400E' },
   locAlertSub: { fontSize: 11.5, color: '#92400E', marginTop: 1 },
-  kpiRow: { flexDirection: 'row', gap: 8 },
-  kpiCard: {
-    flex: 1,
-    backgroundColor: COLORS.white,
-    borderRadius: 14,
-    padding: 10,
-    borderWidth: 1,
-    borderColor: COLORS.border,
+  imminentCard: {
+    backgroundColor: '#042F2E',
+    borderWidth: 2,
+    borderColor: '#14B8A6',
+    borderRadius: 20,
+    padding: 15,
+    gap: 5,
   },
-  kpiLabel: { fontSize: 9.5, fontWeight: '900', color: COLORS.slate },
-  kpiVal: { fontSize: 16, fontWeight: '900', color: COLORS.graphite, marginTop: 2 },
-  schedCard: {
-    backgroundColor: '#ECFDF5',
-    borderWidth: 1,
-    borderColor: '#A7F3D0',
-    borderRadius: 16,
-    padding: 14,
-    gap: 6,
-  },
-  schedTitle: { fontSize: 14, fontWeight: '900', color: '#065F46' },
-  schedAddr: { fontSize: 12, color: '#047857' },
+  imminentTop: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  liveDotTeal: { width: 8, height: 8, borderRadius: 4, backgroundColor: '#34D399' },
+  imminentKicker: { fontSize: 10.5, fontWeight: '900', color: '#34D399' },
+  imminentTitle: { fontSize: 16, fontWeight: '900', color: COLORS.white },
+  imminentSub: { fontSize: 12, fontWeight: '800', color: '#5EEAD4' },
+  imminentAddr: { fontSize: 11.5, color: '#CBD5E1' },
   startSvcBtn: {
-    marginTop: 4,
-    backgroundColor: COLORS.quickGreen,
-    borderRadius: 10,
-    paddingVertical: 10,
-    alignItems: 'center',
-  },
-  startSvcText: { color: COLORS.white, fontWeight: '900', fontSize: 13 },
-  radarBanner: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
-    backgroundColor: COLORS.quickOrange,
-    borderRadius: 16,
-    padding: 14,
+    justifyContent: 'center',
+    gap: 6,
+    backgroundColor: '#10B981',
+    borderRadius: 12,
+    paddingVertical: 11,
   },
-  radarTitle: { color: COLORS.white, fontSize: 15, fontWeight: '900' },
-  radarSub: { color: 'rgba(255,255,255,0.9)', fontSize: 11.5, marginTop: 2 },
-  emptyCard: {
+  startSvcText: { color: COLORS.white, fontWeight: '900', fontSize: 12 },
+  rosterArrowBtn: {
+    backgroundColor: 'rgba(255,255,255,0.14)',
+    borderRadius: 12,
+    paddingHorizontal: 13,
+    justifyContent: 'center',
+  },
+  schedSummaryPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: '#F0FDFA',
+    borderWidth: 1,
+    borderColor: '#99F6E4',
+    borderRadius: 16,
+    padding: 12,
+  },
+  schedCalIcon: { padding: 8, backgroundColor: '#0D9488', borderRadius: 11 },
+  schedSumTitle: { fontSize: 13, fontWeight: '900', color: '#134E4A' },
+  schedSumSub: { fontSize: 11, color: '#115E59' },
+  viewRosterBtn: {
+    backgroundColor: COLORS.white,
+    borderWidth: 1,
+    borderColor: '#5EEAD4',
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    borderRadius: 10,
+  },
+  viewRosterTxt: { fontSize: 11.5, fontWeight: '800', color: '#134E4A' },
+  card: {
+    backgroundColor: COLORS.white,
+    borderRadius: 18,
+    padding: 14,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    gap: 8,
+  },
+  shiftDot: { width: 10, height: 10, borderRadius: 5 },
+  shiftKicker: { fontSize: 10.5, fontWeight: '900', color: COLORS.slate, letterSpacing: 0.4 },
+  shiftHeadline: { fontSize: 18, fontWeight: '900', color: COLORS.graphite },
+  shiftSub: { fontSize: 12, color: COLORS.slate },
+  shiftBtn: {
+    marginTop: 4,
+    borderRadius: 13,
+    paddingVertical: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+  },
+  shiftBtnOnline: { backgroundColor: '#059669' },
+  shiftBtnOffline: { backgroundColor: '#FEF2F2', borderWidth: 1, borderColor: '#FECACA' },
+  shiftBtnTxt: { color: COLORS.white, fontSize: 12.5, fontWeight: '900' },
+  fleetAlertCard: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 10,
+    backgroundColor: '#FFF7ED',
+    borderWidth: 1,
+    borderColor: '#FDBA74',
+    borderRadius: 16,
+    padding: 12,
+  },
+  fleetAlertIcon: { padding: 8, borderRadius: 10, backgroundColor: COLORS.quickOrange },
+  fleetAlertTitle: { fontSize: 12, fontWeight: '900', color: '#7C2D12' },
+  fleetAlertMsg: { fontSize: 11.5, color: COLORS.graphite, marginTop: 2 },
+  dismissBtn: {
+    backgroundColor: COLORS.white,
+    borderWidth: 1,
+    borderColor: '#FDBA74',
+    paddingHorizontal: 8,
+    paddingVertical: 5,
+    borderRadius: 8,
+  },
+  dismissTxt: { fontSize: 10.5, fontWeight: '800', color: '#9A3412' },
+  cashCard: {
+    backgroundColor: '#FFFBEB',
+    borderWidth: 1.5,
+    borderColor: '#FDBA74',
+    borderRadius: 18,
+    padding: 13,
+    gap: 8,
+  },
+  cashIconBox: { padding: 10, backgroundColor: COLORS.quickOrange, borderRadius: 13 },
+  cashTitle: { fontSize: 14, fontWeight: '900', color: '#7C2D12' },
+  cashSub: { fontSize: 11.5, color: '#78350F', marginTop: 2 },
+  stmtBtn: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: COLORS.white,
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    paddingHorizontal: 11,
+    paddingVertical: 7,
+    borderRadius: 10,
+  },
+  stmtBtnTxt: { fontSize: 11.5, fontWeight: '800', color: COLORS.graphite },
+  gpsStationIcon: {
+    width: 38,
+    height: 38,
+    borderRadius: 12,
+    backgroundColor: '#FFF7ED',
+    borderWidth: 1,
+    borderColor: '#FED7AA',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  gpsTitle: { fontSize: 12, fontWeight: '800', color: COLORS.graphite },
+  gpsAddr: { fontSize: 12.5, fontWeight: '700', color: COLORS.navy, marginTop: 2 },
+  gpsCoords: { fontSize: 10.5, color: COLORS.slate, marginTop: 2 },
+  locFeedbackTxt: { fontSize: 11, fontWeight: '800', color: '#047857', marginTop: 3 },
+  updateGpsBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    backgroundColor: COLORS.quickOrange,
+    borderRadius: 11,
+    paddingVertical: 10,
+  },
+  updateGpsTxt: { color: COLORS.white, fontSize: 12, fontWeight: '800' },
+  kpiGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 9 },
+  kpiCard: {
+    width: '48.5%',
     backgroundColor: COLORS.white,
     borderRadius: 16,
-    padding: 24,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    gap: 3,
+  },
+  kpiHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  kpiLabel: { fontSize: 11, fontWeight: '700', color: COLORS.slate },
+  kpiVal: { fontSize: 20, fontWeight: '900', color: COLORS.graphite, marginTop: 2 },
+  kpiSub: { fontSize: 10, color: COLORS.slate },
+  standbyCard: {
+    backgroundColor: COLORS.white,
+    borderRadius: 20,
+    padding: 22,
     alignItems: 'center',
     borderWidth: 1,
     borderColor: COLORS.border,
+    gap: 8,
   },
-  emptyTitle: { fontSize: 15, fontWeight: '800', color: COLORS.graphite },
-  emptySub: { fontSize: 12, color: COLORS.slate, textAlign: 'center', marginTop: 4 },
+  standbyIconOffline: {
+    width: 54,
+    height: 54,
+    borderRadius: 16,
+    backgroundColor: '#F1F5F9',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  radarRingOuter: {
+    width: 88,
+    height: 88,
+    borderRadius: 44,
+    backgroundColor: '#FFF7ED',
+    borderWidth: 1,
+    borderColor: '#FED7AA',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  radarRingInner: {
+    width: 58,
+    height: 58,
+    borderRadius: 29,
+    backgroundColor: '#FFEDD5',
+    borderWidth: 1,
+    borderColor: '#FDBA74',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  standbyTitle: { fontSize: 15.5, fontWeight: '900', color: COLORS.graphite, textAlign: 'center' },
+  standbySub: { fontSize: 12, color: COLORS.slate, textAlign: 'center', lineHeight: 17 },
+  goOnlineSmallBtn: {
+    marginTop: 4,
+    backgroundColor: '#059669',
+    paddingHorizontal: 18,
+    paddingVertical: 10,
+    borderRadius: 11,
+  },
+  goOnlineSmallTxt: { color: COLORS.white, fontSize: 12, fontWeight: '900' },
   jobCard: {
     backgroundColor: COLORS.white,
     borderRadius: 16,
@@ -350,4 +851,41 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   acceptText: { fontSize: 13.5, fontWeight: '900', color: COLORS.white },
+  celebBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(15,23,42,0.7)',
+    justifyContent: 'center',
+    padding: 24,
+  },
+  celebCard: {
+    backgroundColor: COLORS.white,
+    borderRadius: 24,
+    padding: 22,
+    alignItems: 'center',
+    borderWidth: 1.5,
+    borderColor: '#A7F3D0',
+    gap: 8,
+  },
+  celebIcon: {
+    width: 62,
+    height: 62,
+    borderRadius: 31,
+    backgroundColor: '#ECFDF5',
+    borderWidth: 1,
+    borderColor: '#A7F3D0',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  celebTitle: { fontSize: 20, fontWeight: '900', color: COLORS.graphite },
+  celebEarn: { fontSize: 15, fontWeight: '900', color: COLORS.quickGreen },
+  celebSub: { fontSize: 12, color: COLORS.slate, textAlign: 'center', lineHeight: 17 },
+  celebBtn: {
+    marginTop: 10,
+    width: '100%',
+    backgroundColor: COLORS.quickGreen,
+    paddingVertical: 13,
+    borderRadius: 13,
+    alignItems: 'center',
+  },
+  celebBtnTxt: { color: COLORS.white, fontSize: 13.5, fontWeight: '900' },
 });

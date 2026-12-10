@@ -8,9 +8,11 @@ import {
   Alert,
   ActivityIndicator,
   Image,
+  Modal,
   StyleSheet,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useRoute } from '@react-navigation/native';
 import * as ImagePicker from 'expo-image-picker';
 import {
   User,
@@ -30,6 +32,9 @@ import {
   Check,
   Camera,
   Bell,
+  Eye,
+  Trash2,
+  X,
 } from 'lucide-react-native';
 import { API_BASE, api, getStoredToken } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
@@ -61,6 +66,7 @@ const FALLBACK_SKILLS = [
 ];
 
 export const RiderProfileScreen: React.FC = () => {
+  const route = useRoute<any>();
   const { user, logout, updateAuthUser } = useAuth();
   const { profile, currentCoords, refreshData, syncGpsLocation, locationGranted, requestLocationPrompt } =
     useRider();
@@ -73,7 +79,17 @@ export const RiderProfileScreen: React.FC = () => {
     showInAppBanner,
   } = useNotifications();
 
-  const [activeTab, setActiveTab] = useState<ProfileTab>('identity');
+  const [activeTab, setActiveTab] = useState<ProfileTab>(
+    route.params?.initialTab || 'identity'
+  );
+  const [previewDoc, setPreviewDoc] = useState<{ title: string; url: string } | null>(null);
+
+  useEffect(() => {
+    if (route.params?.initialTab) {
+      setActiveTab(route.params.initialTab);
+      if (route.params.initialTab === 'alerts') refreshNotifications();
+    }
+  }, [route.params?.initialTab, refreshNotifications]);
 
   // 1. Identity & Contact
   const [name, setName] = useState(user?.name || '');
@@ -497,20 +513,35 @@ export const RiderProfileScreen: React.FC = () => {
             />
 
             <Text style={styles.fieldLbl}>Vehicle RC Document</Text>
-            <TouchableOpacity
-              onPress={() => handleUploadDoc('rc')}
-              disabled={uploading !== null}
-              style={styles.docRow}
-            >
-              <Upload size={15} color={COLORS.quickOrange} />
-              <Text style={styles.docText}>
-                {uploading === 'rc'
-                  ? 'Uploading RC...'
-                  : rcUrl
-                  ? 'Update Vehicle RC (Uploaded ✓)'
-                  : 'Upload Vehicle RC Photo'}
-              </Text>
-            </TouchableOpacity>
+            <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>
+              <TouchableOpacity
+                onPress={() => handleUploadDoc('rc')}
+                disabled={uploading !== null}
+                style={[styles.docRow, { flex: 1 }]}
+              >
+                <Upload size={15} color={COLORS.quickOrange} />
+                <Text style={styles.docText}>
+                  {uploading === 'rc'
+                    ? 'Uploading RC...'
+                    : rcUrl
+                    ? 'Update Vehicle RC (Uploaded ✓)'
+                    : 'Upload Vehicle RC Photo'}
+                </Text>
+              </TouchableOpacity>
+              {rcUrl ? (
+                <>
+                  <TouchableOpacity
+                    onPress={() => setPreviewDoc({ title: 'Vehicle RC Document', url: rcUrl })}
+                    style={styles.docActBtn}
+                  >
+                    <Eye size={15} color={COLORS.shopBlue} />
+                  </TouchableOpacity>
+                  <TouchableOpacity onPress={() => setRcUrl('')} style={styles.docActBtn}>
+                    <Trash2 size={15} color={COLORS.danger} />
+                  </TouchableOpacity>
+                </>
+              ) : null}
+            </View>
           </View>
         )}
 
@@ -527,20 +558,35 @@ export const RiderProfileScreen: React.FC = () => {
               autoCapitalize="characters"
               style={styles.input}
             />
-            <TouchableOpacity
-              onPress={() => handleUploadDoc('license')}
-              disabled={uploading !== null}
-              style={styles.docRow}
-            >
-              <Upload size={15} color={COLORS.quickOrange} />
-              <Text style={styles.docText}>
-                {uploading === 'license'
-                  ? 'Uploading DL...'
-                  : licenseUrl
-                  ? 'Update Driving License (Uploaded ✓)'
-                  : 'Upload Driving License Photo'}
-              </Text>
-            </TouchableOpacity>
+            <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>
+              <TouchableOpacity
+                onPress={() => handleUploadDoc('license')}
+                disabled={uploading !== null}
+                style={[styles.docRow, { flex: 1 }]}
+              >
+                <Upload size={15} color={COLORS.quickOrange} />
+                <Text style={styles.docText}>
+                  {uploading === 'license'
+                    ? 'Uploading DL...'
+                    : licenseUrl
+                    ? 'Update Driving License (Uploaded ✓)'
+                    : 'Upload Driving License Photo'}
+                </Text>
+              </TouchableOpacity>
+              {licenseUrl ? (
+                <>
+                  <TouchableOpacity
+                    onPress={() => setPreviewDoc({ title: 'Driving License', url: licenseUrl })}
+                    style={styles.docActBtn}
+                  >
+                    <Eye size={15} color={COLORS.shopBlue} />
+                  </TouchableOpacity>
+                  <TouchableOpacity onPress={() => setLicenseUrl('')} style={styles.docActBtn}>
+                    <Trash2 size={15} color={COLORS.danger} />
+                  </TouchableOpacity>
+                </>
+              ) : null}
+            </View>
 
             <Text style={styles.fieldLbl}>Aadhaar Number</Text>
             <TextInput
@@ -551,20 +597,35 @@ export const RiderProfileScreen: React.FC = () => {
               maxLength={12}
               style={styles.input}
             />
-            <TouchableOpacity
-              onPress={() => handleUploadDoc('aadhaar')}
-              disabled={uploading !== null}
-              style={styles.docRow}
-            >
-              <Upload size={15} color={COLORS.quickOrange} />
-              <Text style={styles.docText}>
-                {uploading === 'aadhaar'
-                  ? 'Uploading Aadhaar...'
-                  : aadhaarUrl
-                  ? 'Update Aadhaar Card (Uploaded ✓)'
-                  : 'Upload Aadhaar Photo'}
-              </Text>
-            </TouchableOpacity>
+            <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>
+              <TouchableOpacity
+                onPress={() => handleUploadDoc('aadhaar')}
+                disabled={uploading !== null}
+                style={[styles.docRow, { flex: 1 }]}
+              >
+                <Upload size={15} color={COLORS.quickOrange} />
+                <Text style={styles.docText}>
+                  {uploading === 'aadhaar'
+                    ? 'Uploading Aadhaar...'
+                    : aadhaarUrl
+                    ? 'Update Aadhaar Card (Uploaded ✓)'
+                    : 'Upload Aadhaar Photo'}
+                </Text>
+              </TouchableOpacity>
+              {aadhaarUrl ? (
+                <>
+                  <TouchableOpacity
+                    onPress={() => setPreviewDoc({ title: 'Aadhaar Card', url: aadhaarUrl })}
+                    style={styles.docActBtn}
+                  >
+                    <Eye size={15} color={COLORS.shopBlue} />
+                  </TouchableOpacity>
+                  <TouchableOpacity onPress={() => setAadhaarUrl('')} style={styles.docActBtn}>
+                    <Trash2 size={15} color={COLORS.danger} />
+                  </TouchableOpacity>
+                </>
+              ) : null}
+            </View>
 
             <Text style={styles.fieldLbl}>PAN Number</Text>
             <TextInput
@@ -575,20 +636,35 @@ export const RiderProfileScreen: React.FC = () => {
               maxLength={10}
               style={styles.input}
             />
-            <TouchableOpacity
-              onPress={() => handleUploadDoc('pan')}
-              disabled={uploading !== null}
-              style={styles.docRow}
-            >
-              <Upload size={15} color={COLORS.quickOrange} />
-              <Text style={styles.docText}>
-                {uploading === 'pan'
-                  ? 'Uploading PAN...'
-                  : panUrl
-                  ? 'Update PAN Card (Uploaded ✓)'
-                  : 'Upload PAN Card Photo'}
-              </Text>
-            </TouchableOpacity>
+            <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>
+              <TouchableOpacity
+                onPress={() => handleUploadDoc('pan')}
+                disabled={uploading !== null}
+                style={[styles.docRow, { flex: 1 }]}
+              >
+                <Upload size={15} color={COLORS.quickOrange} />
+                <Text style={styles.docText}>
+                  {uploading === 'pan'
+                    ? 'Uploading PAN...'
+                    : panUrl
+                    ? 'Update PAN Card (Uploaded ✓)'
+                    : 'Upload PAN Card Photo'}
+                </Text>
+              </TouchableOpacity>
+              {panUrl ? (
+                <>
+                  <TouchableOpacity
+                    onPress={() => setPreviewDoc({ title: 'PAN Card', url: panUrl })}
+                    style={styles.docActBtn}
+                  >
+                    <Eye size={15} color={COLORS.shopBlue} />
+                  </TouchableOpacity>
+                  <TouchableOpacity onPress={() => setPanUrl('')} style={styles.docActBtn}>
+                    <Trash2 size={15} color={COLORS.danger} />
+                  </TouchableOpacity>
+                </>
+              ) : null}
+            </View>
           </View>
         )}
 
@@ -765,6 +841,32 @@ export const RiderProfileScreen: React.FC = () => {
           </TouchableOpacity>
         )}
       </ScrollView>
+
+      {/* Document Image Preview Modal */}
+      <Modal
+        visible={Boolean(previewDoc)}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setPreviewDoc(null)}
+      >
+        <View style={styles.previewBackdrop}>
+          <View style={styles.previewCard}>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+              <Text style={styles.cardTitle}>{previewDoc?.title || 'Document Preview'}</Text>
+              <TouchableOpacity onPress={() => setPreviewDoc(null)}>
+                <X size={20} color={COLORS.graphite} />
+              </TouchableOpacity>
+            </View>
+            {previewDoc?.url ? (
+              <Image
+                source={{ uri: resolveImageUrl(previewDoc.url) }}
+                style={styles.previewImg}
+                resizeMode="contain"
+              />
+            ) : null}
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 };
@@ -978,4 +1080,30 @@ const styles = StyleSheet.create({
     paddingVertical: 14,
   },
   saveBtnText: { color: COLORS.white, fontSize: 14, fontWeight: '900' },
+  docActBtn: {
+    padding: 11,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    backgroundColor: '#F8FAFC',
+    marginTop: 4,
+  },
+  previewBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(15,23,42,0.8)',
+    justifyContent: 'center',
+    padding: 20,
+  },
+  previewCard: {
+    backgroundColor: COLORS.white,
+    borderRadius: 20,
+    padding: 16,
+    gap: 10,
+  },
+  previewImg: {
+    width: '100%',
+    height: 360,
+    borderRadius: 12,
+    backgroundColor: '#F1F5F9',
+  },
 });

@@ -1,25 +1,30 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
-  View,
+  Alert,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
   Text,
   TextInput,
   TouchableOpacity,
-  ScrollView,
-  RefreshControl,
-  Alert,
-  StyleSheet,
+  View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { io } from 'socket.io-client';
-import { Wallet, IndianRupee, CreditCard, RefreshCw, AlertTriangle } from 'lucide-react-native';
+import {
+  AlertCircle,
+  AlertTriangle,
+  ArrowDownToLine,
+  Banknote,
+  Building,
+  RefreshCw,
+  Smartphone,
+  Wallet,
+} from 'lucide-react-native';
 import { API_BASE, api, getStoredToken } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
 import { useRider } from '../../context/RiderContext';
 import { useNotifications } from '../../context/NotificationContext';
-import {
-  RazorpayCheckoutModal,
-  type RazorpaySuccessPayload,
-} from '../../components/RazorpayCheckoutModal';
 import { COLORS } from '../../constants/theme';
 
 export const RiderWalletScreen: React.FC = () => {
@@ -27,7 +32,6 @@ export const RiderWalletScreen: React.FC = () => {
   const { profile, refreshData } = useRider();
   const { showInAppBanner } = useNotifications();
   const [wallet, setWallet] = useState<any>(null);
-  const [codStatus, setCodStatus] = useState<any>(null);
   const [refreshing, setRefreshing] = useState(false);
 
   const [method, setMethod] = useState<'upi' | 'bank'>('upi');
@@ -36,16 +40,6 @@ export const RiderWalletScreen: React.FC = () => {
   const [bankAccountNumber, setBankAccountNumber] = useState(profile?.accountNumber || '');
   const [ifscCode, setIfscCode] = useState(profile?.ifsc || '');
   const [submitting, setSubmitting] = useState(false);
-  const [remittingOnline, setRemittingOnline] = useState(false);
-
-  const [rzpSession, setRzpSession] = useState<{
-    visible: boolean;
-    keyId: string;
-    orderId: string;
-    amount: number;
-    currency: string;
-    rider: { name?: string; email?: string; phone?: string };
-  } | null>(null);
 
   useEffect(() => {
     if (profile?.upiId && !upiId) setUpiId(profile.upiId);
@@ -55,12 +49,8 @@ export const RiderWalletScreen: React.FC = () => {
 
   const loadData = useCallback(async () => {
     try {
-      const [wRes, cRes] = await Promise.all([
-        api.get<any>('/api/rider/wallet').catch(() => null),
-        api.get<any>('/api/rider/cod/status').catch(() => null),
-      ]);
+      const wRes = await api.get<any>('/api/rider/wallet').catch(() => null);
       if (wRes) setWallet(wRes);
-      if (cRes) setCodStatus(cRes);
       await refreshData();
     } finally {
       setRefreshing(false);
@@ -101,12 +91,10 @@ export const RiderWalletScreen: React.FC = () => {
     };
   }, [user?.id, user?.riderProfileId, profile?.id, loadData]);
 
-  const effectiveBalance = Number(
-    wallet?.walletBalance ?? profile?.walletBalance ?? 0
-  );
-  const floatAmount = Number(codStatus?.floatAmount ?? profile?.codCashFloat ?? 0);
-  const floatLimit = Number(codStatus?.floatLimit ?? 5000);
+  const effectiveBalance = Number(wallet?.walletBalance ?? profile?.walletBalance ?? 0);
+  const pocketCash = Number(profile?.codCashFloat ?? 0);
   const isNegative = effectiveBalance < 0;
+  const payouts: any[] = Array.isArray(wallet?.payouts) ? wallet.payouts : [];
 
   const handleWithdraw = async () => {
     if (effectiveBalance <= 0) {
@@ -128,7 +116,7 @@ export const RiderWalletScreen: React.FC = () => {
       );
       return;
     }
-    if (method === 'upi' && !upiId.includes('@')) {
+    if (method === 'upi' && !upiId.trim().includes('@')) {
       Alert.alert('Invalid UPI ID', 'Enter a valid UPI ID (e.g. mobile@upi).');
       return;
     }
@@ -139,7 +127,7 @@ export const RiderWalletScreen: React.FC = () => {
 
     setSubmitting(true);
     try {
-      await api.post('/api/rider/wallet/payout-request', {
+      const res = await api.post<any>('/api/rider/wallet/payout-request', {
         amount: val,
         method,
         upiId: method === 'upi' ? upiId.trim() : undefined,
@@ -149,7 +137,7 @@ export const RiderWalletScreen: React.FC = () => {
       setAmount('');
       showInAppBanner({
         title: 'Payout Request Submitted',
-        body: `₹${val} payout sent for settlement.`,
+        body: res?.message || `₹${val} payout request sent for settlement.`,
       });
       loadData();
     } catch (err: any) {
@@ -159,62 +147,10 @@ export const RiderWalletScreen: React.FC = () => {
     }
   };
 
-  const handleRequestHubHandover = async () => {
-    try {
-      await api.post('/api/rider/cod/request-physical-handover', {});
-      showInAppBanner({
-        title: 'Hub Cash Handover Requested',
-        body: 'Visit your branch office to clear COD cash float.',
-      });
-      loadData();
-    } catch (err: any) {
-      Alert.alert('COD Notice', err?.message || 'Unable to request hub handover.');
-    }
-  };
-
-  const handleStartOnlineCodRemittance = async () => {
-    setRemittingOnline(true);
-    try {
-      const res = await api.post<any>('/api/rider/cod/create-razorpay-order', {});
-      setRzpSession({
-        visible: true,
-        keyId: res.keyId,
-        orderId: res.orderId,
-        amount: res.amount,
-        currency: res.currency || 'INR',
-        rider: res.rider || {},
-      });
-    } catch (err: any) {
-      Alert.alert('Remittance Error', err?.message || 'Unable to initialize COD Razorpay.');
-    } finally {
-      setRemittingOnline(false);
-    }
-  };
-
-  const handleVerifyCodRazorpay = async (payload: RazorpaySuccessPayload) => {
-    setRemittingOnline(true);
-    try {
-      await api.post('/api/rider/cod/verify-razorpay-remittance', {
-        razorpayOrderId: payload.razorpay_order_id,
-        razorpayPaymentId: payload.razorpay_payment_id,
-        razorpaySignature: payload.razorpay_signature,
-      });
-      showInAppBanner({
-        title: 'COD Float Cleared!',
-        body: 'Razorpay remittance verified and ledger updated.',
-      });
-      loadData();
-    } catch (err: any) {
-      Alert.alert('Verification Failed', err?.message || 'Unable to verify COD remittance.');
-    } finally {
-      setRemittingOnline(false);
-    }
-  };
-
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
       <View style={styles.header}>
-        <Text style={styles.headerTitle}>Wallet & COD Settlement</Text>
+        <Text style={styles.headerTitle}>Wallet & Withdrawals</Text>
         <TouchableOpacity
           onPress={() => {
             setRefreshing(true);
@@ -238,109 +174,142 @@ export const RiderWalletScreen: React.FC = () => {
           />
         }
       >
-        {isNegative && (
-          <View style={styles.offsetBanner}>
-            <AlertTriangle size={16} color="#B45309" />
-            <Text style={styles.offsetTxt}>
-              Net wallet offset active (holding ₹{floatAmount.toLocaleString('en-IN')} cash in
-              hand). Upcoming fees automatically offset this balance.
-            </Text>
-          </View>
-        )}
-
-        <View style={styles.balanceRow}>
-          <View style={[styles.statCard, { backgroundColor: COLORS.navy }]}>
-            <Wallet size={18} color="#93C5FD" />
-            <Text style={styles.statLabelLight}>Net Wallet Balance</Text>
-            <Text style={[styles.statValLight, isNegative && { color: '#FDE047' }]}>
-              {isNegative
-                ? `-₹${Math.abs(Math.round(effectiveBalance)).toLocaleString('en-IN')}`
-                : `₹${Math.round(effectiveBalance).toLocaleString('en-IN')}`}
-            </Text>
-            <Text style={styles.statSubLight}>
-              {wallet?.totalDeliveries || profile?.totalDeliveries || 0} completed trips
+        {/* SECTION 1: UNIFIED NET WALLET BALANCE CARD (Matches Website RiderWallet.tsx) */}
+        <View style={styles.card}>
+          <View style={styles.rowGap}>
+            <View style={[styles.iconBox, { backgroundColor: isNegative ? '#FFFBEB' : '#ECFDF5' }]}>
+              <Wallet size={17} color={isNegative ? '#D97706' : '#059669'} />
+            </View>
+            <Text style={[styles.kicker, { color: isNegative ? '#B45309' : '#047857' }]}>
+              {isNegative ? 'NET WALLET AUTO-OFFSET BALANCE' : 'TOTAL AVAILABLE EARNINGS'}
             </Text>
           </View>
 
-          <View style={styles.statCard}>
-            <IndianRupee size={18} color={COLORS.quickOrange} />
-            <Text style={styles.statLabel}>COD Cash Float</Text>
-            <Text style={styles.statVal}>₹{floatAmount.toLocaleString('en-IN')}</Text>
-            <Text style={styles.statSub}>Limit ₹{floatLimit.toLocaleString('en-IN')}</Text>
+          <Text style={[styles.bigBalance, isNegative && { color: '#D97706' }]}>
+            {isNegative
+              ? `-₹${Math.abs(Math.round(effectiveBalance)).toLocaleString('en-IN')}`
+              : `₹${Math.round(effectiveBalance).toLocaleString('en-IN')}`}
+          </Text>
+
+          <Text style={styles.subNote}>
+            {isNegative
+              ? `You hold ₹${Math.round(pocketCash).toLocaleString('en-IN')} customer cash in pocket. Upcoming trip fees automatically recover this balance.`
+              : 'Available balance can be withdrawn instantly to your bank account or UPI.'}
+          </Text>
+
+          <View style={styles.tripsFooterCard}>
+            <Text style={styles.tripsFooterLbl}>Lifetime Completed Trips</Text>
+            <Text style={styles.tripsFooterVal}>
+              {wallet?.totalDeliveries || profile?.totalDeliveries || 0} Deliveries
+            </Text>
           </View>
         </View>
 
-        {floatAmount > 0 && (
-          <View style={styles.codActionWrap}>
-            <TouchableOpacity
-              disabled={remittingOnline}
-              onPress={handleStartOnlineCodRemittance}
-              style={styles.remitRzpBtn}
-            >
-              <CreditCard size={15} color={COLORS.white} />
-              <Text style={styles.remitRzpTxt}>
-                {remittingOnline
-                  ? 'Opening Razorpay...'
-                  : `Clear ₹${floatAmount.toLocaleString('en-IN')} COD Online via Razorpay`}
+        {/* SECTION 2: OFFLINE CASH KEPT IN POCKET (AUTO-OFFSET, NO REMITTANCE NEEDED) */}
+        {pocketCash > 0 && (
+          <View style={styles.pocketCard}>
+            <View style={styles.pocketIcon}>
+              <Banknote size={20} color={COLORS.white} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                <Text style={styles.pocketTitle}>
+                  Cash in Pocket: ₹{Math.round(pocketCash).toLocaleString('en-IN')}
+                </Text>
+                <View style={styles.pocketPill}>
+                  <Text style={styles.pocketPillTxt}>Kept with Rider</Text>
+                </View>
+              </View>
+              <Text style={styles.pocketSub}>
+                All physical cash collected on Cash on Delivery stays with you. No cash submission or online remittance to admin is required.
               </Text>
-            </TouchableOpacity>
-            <TouchableOpacity onPress={handleRequestHubHandover} style={styles.hubBtn}>
-              <Text style={styles.hubBtnText}>Or Request Hub Cash Handover</Text>
-            </TouchableOpacity>
+            </View>
           </View>
         )}
 
-        {/* Withdraw Form */}
+        {/* SECTION 3: INSTANT BANK / UPI WITHDRAWAL FORM */}
         <View style={styles.card}>
-          <Text style={styles.cardTitle}>Request Earnings Payout</Text>
+          <View style={styles.rowGap}>
+            <View style={[styles.iconBox, { backgroundColor: '#FFF7ED' }]}>
+              <ArrowDownToLine size={17} color={COLORS.quickOrange} />
+            </View>
+            <Text style={styles.cardTitle}>Instant Earnings Withdrawal</Text>
+          </View>
+
+          {isNegative && (
+            <View style={styles.negWarnBox}>
+              <AlertTriangle size={15} color="#B45309" />
+              <Text style={styles.negWarnTxt}>
+                Your net balance is -₹{Math.abs(Math.round(effectiveBalance))}. Complete more delivery trips to earn fees and clear this offset.
+              </Text>
+            </View>
+          )}
+
+          <Text style={styles.inputLbl}>Withdrawal Amount (₹)</Text>
+          <TextInput
+            editable={effectiveBalance > 0}
+            value={amount}
+            onChangeText={setAmount}
+            placeholder={effectiveBalance > 0 ? `Up to ₹${effectiveBalance.toFixed(2)}` : '0'}
+            keyboardType="numeric"
+            style={[styles.input, effectiveBalance <= 0 && { opacity: 0.55 }]}
+          />
+
+          <Text style={styles.inputLbl}>Payout Method</Text>
           <View style={styles.modeRow}>
             <TouchableOpacity
+              disabled={effectiveBalance <= 0}
               onPress={() => setMethod('upi')}
               style={[styles.modePill, method === 'upi' && styles.modePillActive]}
             >
-              <Text style={[styles.modeText, method === 'upi' && { color: COLORS.white }]}>UPI</Text>
+              <Smartphone size={14} color={method === 'upi' ? COLORS.quickOrange : COLORS.slate} />
+              <Text style={[styles.modeText, method === 'upi' && { color: COLORS.quickOrange }]}>
+                UPI Transfer
+              </Text>
             </TouchableOpacity>
             <TouchableOpacity
+              disabled={effectiveBalance <= 0}
               onPress={() => setMethod('bank')}
               style={[styles.modePill, method === 'bank' && styles.modePillActive]}
             >
-              <Text style={[styles.modeText, method === 'bank' && { color: COLORS.white }]}>
-                Bank Transfer
+              <Building size={14} color={method === 'bank' ? COLORS.quickOrange : COLORS.slate} />
+              <Text style={[styles.modeText, method === 'bank' && { color: COLORS.quickOrange }]}>
+                Bank Account
               </Text>
             </TouchableOpacity>
           </View>
 
-          <TextInput
-            value={amount}
-            onChangeText={setAmount}
-            placeholder="Withdrawal Amount (₹)"
-            keyboardType="numeric"
-            style={styles.input}
-          />
-
           {method === 'upi' ? (
-            <TextInput
-              value={upiId}
-              onChangeText={setUpiId}
-              placeholder="UPI ID (e.g. 9876543210@ybl)"
-              autoCapitalize="none"
-              style={styles.input}
-            />
+            <>
+              <Text style={styles.inputLbl}>UPI ID (VPA)</Text>
+              <TextInput
+                editable={effectiveBalance > 0}
+                value={upiId}
+                onChangeText={setUpiId}
+                placeholder="e.g. mobile@upi or name@okaxis"
+                autoCapitalize="none"
+                style={[styles.input, effectiveBalance <= 0 && { opacity: 0.55 }]}
+              />
+            </>
           ) : (
             <>
+              <Text style={styles.inputLbl}>Bank Account Number</Text>
               <TextInput
+                editable={effectiveBalance > 0}
                 value={bankAccountNumber}
                 onChangeText={setBankAccountNumber}
-                placeholder="Bank Account Number"
+                placeholder="11-16 digit Account No"
                 keyboardType="number-pad"
-                style={styles.input}
+                style={[styles.input, effectiveBalance <= 0 && { opacity: 0.55 }]}
               />
+              <Text style={styles.inputLbl}>IFSC Code</Text>
               <TextInput
+                editable={effectiveBalance > 0}
                 value={ifscCode}
-                onChangeText={setIfscCode}
-                placeholder="IFSC Code"
+                onChangeText={(t) => setIfscCode(t.toUpperCase())}
+                placeholder="HDFC0001234"
                 autoCapitalize="characters"
-                style={styles.input}
+                style={[styles.input, effectiveBalance <= 0 && { opacity: 0.55 }]}
               />
             </>
           )}
@@ -354,55 +323,80 @@ export const RiderWalletScreen: React.FC = () => {
             ]}
           >
             <Text style={styles.primaryBtnText}>
-              {submitting ? 'Submitting...' : 'Submit Payout Request'}
+              {submitting
+                ? 'Submitting...'
+                : `Submit ${method === 'upi' ? 'UPI' : 'Bank'} Withdrawal Request`}
             </Text>
           </TouchableOpacity>
         </View>
 
-        {/* Payout History */}
-        {(wallet?.payouts || []).length > 0 && (
-          <View style={styles.card}>
-            <Text style={styles.cardTitle}>Payout History</Text>
-            {wallet.payouts.map((p: any) => (
-              <View key={p.id} style={styles.histRow}>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.histTitle}>
-                    ₹{Number(p.amount || 0).toLocaleString('en-IN')}
-                  </Text>
-                  <Text style={styles.histSub}>{p.bankAccountNumber || p.notes || 'UPI'}</Text>
-                </View>
-                <Text style={styles.histStatus}>{String(p.status || 'pending').toUpperCase()}</Text>
-              </View>
-            ))}
-          </View>
-        )}
-      </ScrollView>
+        {/* SECTION 4: WITHDRAWAL HISTORY WITH REJECTION REASON */}
+        <View style={styles.card}>
+          <Text style={styles.histSectionHead}>WITHDRAWAL HISTORY</Text>
+          {payouts.length === 0 ? (
+            <View style={styles.emptyHist}>
+              <Text style={styles.histSub}>No withdrawal requests made yet.</Text>
+            </View>
+          ) : (
+            payouts.map((p: any) => {
+              const st = String(p.status || 'pending').toLowerCase();
+              const isDone = st === 'processed' || st === 'completed';
+              const isRej = st === 'rejected';
+              return (
+                <View key={p.id} style={styles.histBlock}>
+                  <View style={styles.histRow}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.histTitle}>₹{Number(p.amount || 0).toLocaleString('en-IN')}</Text>
+                      <Text style={styles.histSub}>
+                        {p.bankAccountNumber?.startsWith('UPI:')
+                          ? p.bankAccountNumber
+                          : p.bankAccountNumber
+                          ? p.bankAccountNumber
+                          : 'UPI / Bank Transfer'}
+                      </Text>
+                      <Text style={styles.histDate}>
+                        {new Date(p.createdAt).toLocaleString('en-IN', {
+                          month: 'short',
+                          day: 'numeric',
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })}
+                      </Text>
+                    </View>
+                    <View
+                      style={[
+                        styles.statusPill,
+                        isDone && styles.statusPillDone,
+                        isRej && styles.statusPillRej,
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.statusPillTxt,
+                          isDone && { color: '#047857' },
+                          isRej && { color: '#BE123C' },
+                        ]}
+                      >
+                        {st.toUpperCase()}
+                      </Text>
+                    </View>
+                  </View>
 
-      {rzpSession && (
-        <RazorpayCheckoutModal
-          visible={rzpSession.visible}
-          keyId={rzpSession.keyId}
-          razorpayOrderId={rzpSession.orderId}
-          amount={rzpSession.amount}
-          currency={rzpSession.currency}
-          description="ShopIndia Rider COD Cash Remittance"
-          themeColor={COLORS.quickOrange}
-          prefill={{
-            name: rzpSession.rider.name || user?.name,
-            email: rzpSession.rider.email || user?.email,
-            contact: rzpSession.rider.phone || user?.phone,
-          }}
-          onSuccess={(payload) => {
-            setRzpSession(null);
-            handleVerifyCodRazorpay(payload);
-          }}
-          onDismiss={() => setRzpSession(null)}
-          onError={(msg) => {
-            setRzpSession(null);
-            Alert.alert('Remittance Cancelled', msg || 'COD Razorpay remittance cancelled.');
-          }}
-        />
-      )}
+                  {isRej && (p.rejectionReason || p.notes) ? (
+                    <View style={styles.rejBox}>
+                      <AlertCircle size={14} color="#DC2626" />
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.rejHead}>REJECTION REASON:</Text>
+                        <Text style={styles.rejMsg}>{p.rejectionReason || p.notes}</Text>
+                      </View>
+                    </View>
+                  ) : null}
+                </View>
+              );
+            })
+          )}
+        </View>
+      </ScrollView>
     </SafeAreaView>
   );
 };
@@ -415,99 +409,139 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     backgroundColor: COLORS.white,
     paddingHorizontal: 16,
-    paddingVertical: 14,
+    paddingVertical: 13,
     borderBottomWidth: 1,
     borderBottomColor: COLORS.border,
   },
   headerTitle: { fontSize: 18, fontWeight: '900', color: COLORS.graphite },
-  refreshBtn: { padding: 7, backgroundColor: '#F1F5F9', borderRadius: 10 },
+  refreshBtn: { padding: 8, backgroundColor: '#F1F5F9', borderRadius: 10 },
   body: { padding: 14, gap: 12, paddingBottom: 30 },
-  offsetBanner: {
+  card: {
+    backgroundColor: COLORS.white,
+    borderRadius: 18,
+    padding: 15,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    gap: 8,
+  },
+  rowGap: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  iconBox: { padding: 8, borderRadius: 10 },
+  kicker: { fontSize: 11, fontWeight: '900', letterSpacing: 0.4 },
+  bigBalance: { fontSize: 36, fontWeight: '900', color: COLORS.graphite },
+  subNote: { fontSize: 12, color: COLORS.slate, lineHeight: 17 },
+  tripsFooterCard: {
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    borderRadius: 12,
+    padding: 11,
     flexDirection: 'row',
+    justifyContent: 'space-between',
     alignItems: 'center',
+  },
+  tripsFooterLbl: { fontSize: 12, fontWeight: '700', color: COLORS.slate },
+  tripsFooterVal: { fontSize: 14, fontWeight: '900', color: COLORS.graphite },
+  pocketCard: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 11,
+    backgroundColor: '#FFFBEB',
+    borderWidth: 1.5,
+    borderColor: '#FDBA74',
+    borderRadius: 18,
+    padding: 14,
+  },
+  pocketIcon: { padding: 10, borderRadius: 12, backgroundColor: COLORS.quickOrange },
+  pocketTitle: { fontSize: 14.5, fontWeight: '900', color: '#7C2D12' },
+  pocketPill: {
+    backgroundColor: '#FDE68A',
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 99,
+  },
+  pocketPillTxt: { fontSize: 10, fontWeight: '800', color: '#92400E' },
+  pocketSub: { fontSize: 11.5, color: '#78350F', marginTop: 3, lineHeight: 16 },
+  cardTitle: { fontSize: 15.5, fontWeight: '900', color: COLORS.graphite },
+  negWarnBox: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
     gap: 8,
     backgroundColor: '#FFFBEB',
     borderWidth: 1,
     borderColor: '#FDE68A',
-    borderRadius: 12,
-    padding: 11,
+    borderRadius: 11,
+    padding: 10,
   },
-  offsetTxt: { flex: 1, fontSize: 12, fontWeight: '700', color: '#92400E' },
-  balanceRow: { flexDirection: 'row', gap: 10 },
-  statCard: {
-    flex: 1,
-    backgroundColor: COLORS.white,
-    borderRadius: 16,
-    padding: 14,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    gap: 4,
-  },
-  statLabelLight: { color: 'rgba(255,255,255,0.75)', fontSize: 11.5, fontWeight: '700' },
-  statValLight: { color: COLORS.white, fontSize: 22, fontWeight: '900' },
-  statSubLight: { color: 'rgba(255,255,255,0.75)', fontSize: 11 },
-  statLabel: { color: COLORS.slate, fontSize: 11.5, fontWeight: '700' },
-  statVal: { color: COLORS.graphite, fontSize: 22, fontWeight: '900' },
-  statSub: { color: COLORS.slate, fontSize: 11 },
-  codActionWrap: { gap: 8 },
-  remitRzpBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    backgroundColor: COLORS.quickOrange,
-    borderRadius: 12,
-    paddingVertical: 13,
-  },
-  remitRzpTxt: { fontSize: 13, fontWeight: '900', color: COLORS.white },
-  hubBtn: {
-    backgroundColor: '#FFF7ED',
-    borderWidth: 1,
-    borderColor: COLORS.quickOrange,
-    borderRadius: 12,
-    paddingVertical: 11,
-    alignItems: 'center',
-  },
-  hubBtnText: { fontSize: 12.5, fontWeight: '800', color: COLORS.quickOrange },
-  card: {
-    backgroundColor: COLORS.white,
-    borderRadius: 16,
-    padding: 14,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    gap: 8,
-  },
-  cardTitle: { fontSize: 14.5, fontWeight: '800', color: COLORS.graphite },
+  negWarnTxt: { flex: 1, fontSize: 11.5, fontWeight: '700', color: '#92400E' },
+  inputLbl: { fontSize: 11.5, fontWeight: '800', color: COLORS.graphite, marginTop: 2 },
   modeRow: { flexDirection: 'row', gap: 8 },
   modePill: {
     flex: 1,
-    paddingVertical: 8,
-    borderRadius: 10,
-    backgroundColor: '#F1F5F9',
+    flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 10,
+    borderRadius: 11,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    backgroundColor: '#F8FAFC',
   },
-  modePillActive: { backgroundColor: COLORS.navy },
-  modeText: { fontSize: 12.5, fontWeight: '800', color: COLORS.graphite },
+  modePillActive: { backgroundColor: '#FFF7ED', borderColor: '#FDBA74' },
+  modeText: { fontSize: 12.5, fontWeight: '800', color: COLORS.slate },
   input: {
     borderWidth: 1,
     borderColor: COLORS.border,
     backgroundColor: '#F8FAFC',
-    borderRadius: 10,
+    borderRadius: 11,
     paddingHorizontal: 12,
     paddingVertical: 10,
-    fontSize: 13.5,
+    fontSize: 14,
+    color: COLORS.graphite,
   },
-  primaryBtn: { backgroundColor: COLORS.navy, borderRadius: 12, paddingVertical: 12, alignItems: 'center' },
-  primaryBtnText: { color: COLORS.white, fontSize: 13.5, fontWeight: '800' },
-  histRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    borderTopWidth: 1,
-    borderTopColor: COLORS.border,
-    paddingTop: 8,
+  primaryBtn: {
     marginTop: 4,
+    backgroundColor: COLORS.quickOrange,
+    borderRadius: 12,
+    paddingVertical: 13,
+    alignItems: 'center',
   },
-  histTitle: { fontSize: 13.5, fontWeight: '900', color: COLORS.graphite },
-  histSub: { fontSize: 11, color: COLORS.slate },
-  histStatus: { fontSize: 10.5, fontWeight: '900', color: COLORS.shopBlue },
+  primaryBtnText: { color: COLORS.white, fontSize: 13.5, fontWeight: '900' },
+  histSectionHead: { fontSize: 11, fontWeight: '900', color: COLORS.slate, letterSpacing: 0.5 },
+  emptyHist: {
+    backgroundColor: '#F8FAFC',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    padding: 20,
+    alignItems: 'center',
+  },
+  histBlock: { borderTopWidth: 1, borderTopColor: '#F1F5F9', paddingTop: 10, gap: 6 },
+  histRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  histTitle: { fontSize: 15, fontWeight: '900', color: COLORS.graphite },
+  histSub: { fontSize: 12, color: COLORS.slate },
+  histDate: { fontSize: 10.5, color: '#94A3B8', marginTop: 1 },
+  statusPill: {
+    backgroundColor: '#FFFBEB',
+    borderWidth: 1,
+    borderColor: '#FDE68A',
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+    borderRadius: 99,
+  },
+  statusPillDone: { backgroundColor: '#ECFDF5', borderColor: '#A7F3D0' },
+  statusPillRej: { backgroundColor: '#FFF1F2', borderColor: '#FECDD3' },
+  statusPillTxt: { fontSize: 10, fontWeight: '900', color: '#B45309' },
+  rejBox: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 7,
+    backgroundColor: '#FFF1F2',
+    borderWidth: 1,
+    borderColor: '#FECDD3',
+    borderRadius: 10,
+    padding: 9,
+  },
+  rejHead: { fontSize: 10, fontWeight: '900', color: '#9F1239' },
+  rejMsg: { fontSize: 11.5, fontWeight: '600', color: '#881337' },
 });

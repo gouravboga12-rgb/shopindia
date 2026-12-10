@@ -451,6 +451,17 @@ router.get(['/active-job', '/orders/active-job'], async (req, res) => {
       if (!activeJob.dropoffLat) activeJob.dropoffLat = activeJob.pickupLat + 0.015;
       if (!activeJob.dropoffLng) activeJob.dropoffLng = activeJob.pickupLng - 0.008;
 
+      if (activeJob.order?.type === 'hvac_service') {
+        const svcJob = await prisma.serviceJob.findFirst({
+          where: { orderId: activeJob.orderId },
+          select: { status: true, updatedAt: true },
+        }).catch(() => null);
+        if (svcJob?.status === 'in_progress') {
+          activeJob.serviceStarted = true;
+          activeJob.serviceStartedAt = svcJob.updatedAt;
+        }
+      }
+
       return res.json({ activeJob, activeDelivery: activeJob });
     }
 
@@ -541,17 +552,28 @@ router.post(['/:id/verify-service-otp', '/orders/:id/verify-service-otp'], async
 
     if (!delivery) return res.status(404).json({ error: 'Service job not found.' });
 
-    if (delivery.deliveryOtp && otp) {
-      if (String(delivery.deliveryOtp).trim() !== String(otp).trim()) {
+    if (delivery.deliveryOtp) {
+      if (!otp || String(delivery.deliveryOtp).trim() !== String(otp).trim()) {
         return res.status(400).json({
           success: false,
           code: 'INVALID_OTP',
-          error: 'Incorrect Customer Service OTP. Please ask the customer for their 4-digit start PIN.',
+          error: 'Incorrect Customer Service OTP. Please ask the customer for their 4-digit PIN.',
         });
       }
     }
 
-    res.json({ success: true, message: 'OTP verified. Service work authorized!' });
+    const startedAt = new Date();
+    await prisma.serviceJob.updateMany({
+      where: { orderId: delivery.orderId },
+      data: { status: 'in_progress' },
+    }).catch(() => {});
+
+    res.json({
+      success: true,
+      serviceStarted: true,
+      serviceStartedAt: startedAt.toISOString(),
+      message: 'OTP verified. Service work authorized!',
+    });
   } catch (err) {
     console.error('Verify service OTP error:', err);
     res.status(500).json({ error: err.message });
@@ -585,7 +607,7 @@ router.patch(['/:id/stage', '/orders/:id/stage'], async (req, res) => {
     if (stage === 'picked_up' && isQuickCommerce) {
       if (!existing.vendorHandoverAt && existing.status !== 'picked_up') {
         return res.status(400).json({
-          error: 'Store merchant has not confirmed package handover yet. Please present your Store Pickup Code to the store merchant so they can tap Confirm Handover in their vendor panel.'
+          error: `Store merchant has not confirmed handover yet. Please tell the vendor your Order Number (#${existing.order?.orderNumber || ''}) so they can verify the items and tap Confirm Handover.`
         });
       }
     }
@@ -897,9 +919,21 @@ router.post(['/:id/complete', '/orders/:id/complete'], async (req, res) => {
 
     if (!delivery) return res.status(404).json({ error: 'Delivery job not found.' });
 
-    // Validate 4-digit OTP if one exists on the record
-    if (delivery.deliveryOtp && otp) {
-      if (String(delivery.deliveryOtp).trim() !== String(otp).trim()) {
+    // For Doorstep Service: if Customer OTP was already verified at Start PIN step, do NOT ask a 2nd time
+    let alreadyVerifiedAtStart = false;
+    if (delivery.order?.type === 'hvac_service') {
+      const svcJob = await prisma.serviceJob.findFirst({
+        where: { orderId: delivery.orderId },
+        select: { status: true },
+      }).catch(() => null);
+      if (svcJob?.status === 'in_progress') {
+        alreadyVerifiedAtStart = true;
+      }
+    }
+
+    // Validate 4-digit Customer OTP once at customer doorstep
+    if (delivery.deliveryOtp && !alreadyVerifiedAtStart) {
+      if (!otp || String(delivery.deliveryOtp).trim() !== String(otp).trim()) {
         return res.status(400).json({
           success: false,
           code: 'INVALID_OTP',
