@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { Vibration } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { GoogleSignin } from '@react-native-google-signin/google-signin';
 import * as Speech from 'expo-speech';
 import { API_BASE, api, getStoredToken, setStoredToken } from '../api/client';
 import { PORTAL_META } from '../constants/theme';
@@ -325,6 +326,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const logout = useCallback(async () => {
     Speech.stop();
     Vibration.cancel();
+    GoogleSignin.signOut().catch(() => {});
     await stopBackgroundLocationTracking().catch(() => {});
     try {
       const pushToken = await AsyncStorage.getItem('shopindia_expo_push_token');

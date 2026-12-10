@@ -12,8 +12,12 @@ import {
   Image,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import * as WebBrowser from 'expo-web-browser';
-import * as Google from 'expo-auth-session/providers/google';
+import {
+  GoogleSignin,
+  isErrorWithCode,
+  isSuccessResponse,
+  statusCodes,
+} from '@react-native-google-signin/google-signin';
 import * as ImagePicker from 'expo-image-picker';
 import * as Location from 'expo-location';
 import Constants from 'expo-constants';
@@ -34,8 +38,6 @@ import { api } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
 import { COLORS, PORTAL_META } from '../../constants/theme';
 import type { AppVariant, PortalRole } from '../../types';
-
-WebBrowser.maybeCompleteAuthSession();
 
 const PORTAL_CARDS: Array<{
   role: PortalRole;
@@ -123,62 +125,59 @@ export const PortalHubLoginScreen: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
 
   const webClientId = extra.googleWebClientId || '';
-  const androidClientId = extra.googleAndroidClientId || '';
-  const expoClientId = extra.googleExpoClientId || webClientId;
-
-  const [googleRequest, googleResponse, promptGoogleAsync] = Google.useIdTokenAuthRequest({
-    clientId: expoClientId || undefined,
-    webClientId: webClientId || undefined,
-    androidClientId: androidClientId || undefined,
-  });
 
   useEffect(() => {
-    if (!googleResponse) return;
-    if (googleResponse.type === 'success') {
-      const idToken =
-        googleResponse.params?.id_token || googleResponse.authentication?.idToken || '';
-      if (!idToken) {
-        setError('Google sign-in did not return an ID token. Verify your Google Client IDs in app.json.');
-        setGoogleLoading(false);
-        return;
-      }
-      (async () => {
-        try {
-          const result = await loginWithGoogle(idToken);
-          if (result.status === 'needs_signup') {
-            setPendingGoogleSignup({
-              credential: idToken,
-              email: result.email,
-              name: result.name,
-            });
-            setGoogleName(result.name || '');
-            setGooglePhone('');
-          }
-        } catch (err: any) {
-          setError(err?.message || 'Google authentication failed.');
-        } finally {
-          setGoogleLoading(false);
-        }
-      })();
-    } else if (googleResponse.type === 'error') {
-      setError(googleResponse.error?.message || 'Google sign-in failed.');
-      setGoogleLoading(false);
-    } else if (googleResponse.type === 'dismiss' || googleResponse.type === 'cancel') {
-      setGoogleLoading(false);
-    }
-  }, [googleResponse, loginWithGoogle]);
+    if (!webClientId) return;
+    GoogleSignin.configure({
+      webClientId,
+      offlineAccess: false,
+    });
+  }, [webClientId]);
 
   const handleGooglePress = async () => {
     setError(null);
-    if (!webClientId && !androidClientId) {
+    if (!webClientId) {
       setError('Google Client ID is not configured in mobile-app/app.json.');
       return;
     }
     setGoogleLoading(true);
     try {
-      await promptGoogleAsync();
+      await GoogleSignin.hasPlayServices({ showPlayServicesUpdateDialog: true });
+      // Clear cached selection so Android native account chooser lists all Gmail accounts on device
+      await GoogleSignin.signOut().catch(() => {});
+      const response = await GoogleSignin.signIn();
+      if (!isSuccessResponse(response)) {
+        return;
+      }
+      const idToken = response.data.idToken || '';
+      if (!idToken) {
+        setError('Google sign-in did not return an ID token. Check Google OAuth settings.');
+        return;
+      }
+      const result = await loginWithGoogle(idToken);
+      if (result.status === 'needs_signup') {
+        setPendingGoogleSignup({
+          credential: idToken,
+          email: result.email || response.data.user?.email || '',
+          name: result.name || response.data.user?.name || '',
+        });
+        setGoogleName(result.name || response.data.user?.name || '');
+        setGooglePhone('');
+      }
     } catch (err: any) {
-      setError(err?.message || 'Could not open Google sign-in.');
+      if (isErrorWithCode(err)) {
+        if (err.code === statusCodes.SIGN_IN_CANCELLED) return;
+        if (err.code === statusCodes.IN_PROGRESS) {
+          setError('Google Sign-In is already in progress.');
+          return;
+        }
+        if (err.code === statusCodes.PLAY_SERVICES_NOT_AVAILABLE) {
+          setError('Google Play Services is required and unavailable on this device.');
+          return;
+        }
+      }
+      setError(err?.message || 'Google authentication failed.');
+    } finally {
       setGoogleLoading(false);
     }
   };
@@ -1102,11 +1101,11 @@ export const PortalHubLoginScreen: React.FC = () => {
 
                       <TouchableOpacity
                         activeOpacity={0.85}
-                        disabled={!googleRequest || googleLoading || submitting}
+                        disabled={googleLoading || submitting}
                         onPress={handleGooglePress}
                         style={[
                           styles.googleBtn,
-                          (!googleRequest || googleLoading || submitting) && styles.disabledBtn,
+                          (googleLoading || submitting) && styles.disabledBtn,
                         ]}
                       >
                         {googleLoading ? (
