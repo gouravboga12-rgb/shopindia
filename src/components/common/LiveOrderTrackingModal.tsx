@@ -50,7 +50,7 @@ interface TrackingData {
     bearing: number;
     speed: number;
     updatedAt: string;
-  };
+  } | null;
 }
 
 interface LiveOrderTrackingModalProps {
@@ -109,12 +109,16 @@ export const LiveOrderTrackingModal: React.FC<LiveOrderTrackingModalProps> = ({
         if (isMounted) {
           setData(json);
           setLiveStage(json.status);
-          setRiderCoords({
-            lat: json.currentLocation.lat,
-            lng: json.currentLocation.lng,
-            bearing: json.currentLocation.bearing || 0,
-            speed: json.currentLocation.speed || 0,
-          });
+          if (json.currentLocation && json.currentLocation.lat != null) {
+            setRiderCoords({
+              lat: json.currentLocation.lat,
+              lng: json.currentLocation.lng,
+              bearing: json.currentLocation.bearing || 0,
+              speed: json.currentLocation.speed || 0,
+            });
+          } else {
+            setRiderCoords(null);
+          }
         }
       } catch (err: unknown) {
         if (isMounted) {
