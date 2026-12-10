@@ -218,7 +218,7 @@ router.get('/', customerAuth, async (req, res) => {
       where: { customerId: req.user.userId },
       include: {
         customer: { select: { id: true, name: true, email: true, phone: true } },
-        delivery: { select: { id: true, status: true, deliveryOtp: true, distanceKm: true } },
+        delivery: { select: { id: true, status: true, deliveryOtp: true, distanceKm: true, deliveredAt: true } },
         vendor: {
           select: {
             id: true,
@@ -256,7 +256,7 @@ router.get('/', customerAuth, async (req, res) => {
           }
         }
       },
-      orderBy: { createdAt: 'desc' },
+      orderBy: [{ createdAt: 'desc' }, { orderNumber: 'desc' }],
     });
 
     const mappedOrders = orders.map((o) => {
@@ -329,6 +329,7 @@ router.get('/', customerAuth, async (req, res) => {
           status: o.delivery.status,
           deliveryOtp: o.delivery.deliveryOtp,
           distanceKm: o.delivery.distanceKm,
+          deliveredAt: o.delivery.deliveredAt || null,
         } : null,
         customer: o.customer ? {
           name: o.customer.name,
@@ -365,6 +366,10 @@ router.get('/', customerAuth, async (req, res) => {
         })),
       };
     });
+
+    mappedOrders.sort(
+      (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+    );
 
     res.json({ orders: mappedOrders });
   } catch (err) {

@@ -455,19 +455,31 @@ router.get('/order/:orderId', async (req, res) => {
       cleanDropoffAddress = 'Customer Doorstep, Dilsukhnagar, Hyderabad';
     }
 
-    // Get live in-memory location ping if actively streaming, or fallback to rider profile coords
-    const livePing = getDeliveryLocation(delivery.id) || getDeliveryLocation(delivery.orderId);
-    const lastLat = livePing?.lat ?? delivery.riderProfile?.currentLat ?? pickupLat;
-    const lastLng = livePing?.lng ?? delivery.riderProfile?.currentLng ?? pickupLng;
+    const effectiveStatus = String(delivery.order?.status || delivery.status || '').toLowerCase();
+    const isTerminal = ['delivered', 'completed', 'cancelled', 'refunded'].includes(effectiveStatus);
+
+    // Stop sharing live rider coordinates once order is delivered/completed/cancelled
+    const livePing = isTerminal
+      ? null
+      : (getDeliveryLocation(delivery.id) || getDeliveryLocation(delivery.orderId));
+    const lastLat = isTerminal
+      ? null
+      : (livePing?.lat ?? delivery.riderProfile?.currentLat ?? pickupLat);
+    const lastLng = isTerminal
+      ? null
+      : (livePing?.lng ?? delivery.riderProfile?.currentLng ?? pickupLng);
 
     res.json({
       success: true,
       deliveryId: delivery.id,
       orderId: delivery.orderId,
       orderNumber: delivery.order?.orderNumber,
-      status: delivery.status,
+      status: isTerminal ? effectiveStatus : delivery.status,
+      trackingActive: !isTerminal,
+      isDelivered: effectiveStatus === 'delivered' || effectiveStatus === 'completed',
+      deliveredAt: delivery.deliveredAt || null,
       distanceKm: delivery.distanceKm,
-      deliveryOtp: delivery.deliveryOtp, // Shown to customer for verification
+      deliveryOtp: isTerminal ? null : delivery.deliveryOtp, // Shown to customer only while active
       pickup: {
         name: delivery.pickupName,
         address: delivery.pickupAddress,
@@ -491,13 +503,15 @@ router.get('/order/:orderId', async (req, res) => {
         vehicleNumber: delivery.riderProfile.vehicleNumber,
         rating: delivery.riderProfile.rating || 5.0,
       } : null,
-      currentLocation: {
-        lat: lastLat,
-        lng: lastLng,
-        bearing: livePing?.bearing || 0,
-        speed: livePing?.speed || 0,
-        updatedAt: livePing?.updatedAt || new Date().toISOString(),
-      },
+      currentLocation: isTerminal
+        ? null
+        : {
+            lat: lastLat,
+            lng: lastLng,
+            bearing: livePing?.bearing || 0,
+            speed: livePing?.speed || 0,
+            updatedAt: livePing?.updatedAt || new Date().toISOString(),
+          },
     });
   } catch (err) {
     console.error('Order tracking fetch error:', err);

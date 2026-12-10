@@ -24,14 +24,26 @@ import {
   X,
   Phone,
   Bike,
+  ChevronRight,
+  Store,
+  Receipt,
 } from 'lucide-react-native';
 import { API_BASE, api } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
+import { useCart } from '../../context/CartContext';
 import { useNotifications } from '../../context/NotificationContext';
 import { LiveTrackingMap } from '../../components/LiveTrackingMap';
-import { resolveImageUrl } from '../../components/ProductDetailModal';
+import { ProductDetailModal } from '../../components/ProductDetailModal';
+import { SafeImage } from '../../components/SafeImage';
 import { callPhoneNumber } from '../../utils/phone';
 import { COLORS } from '../../constants/theme';
+import type { Product } from '../../types';
+
+const TERMINAL_ORDER_STATUSES = ['delivered', 'completed', 'cancelled', 'refunded'];
+
+function isOrderTerminal(status?: string | null): boolean {
+  return TERMINAL_ORDER_STATUSES.includes(String(status || '').toLowerCase().trim());
+}
 
 const TRACK_STAGES = [
   'placed',
@@ -43,10 +55,15 @@ const TRACK_STAGES = [
 
 export const CustomerOrdersScreen: React.FC = () => {
   const { user, isAuthenticated, isGuest, logout } = useAuth();
+  const { addToCart, updateQty, getItemQty } = useCart();
   const { notifications } = useNotifications();
   const [orders, setOrders] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+
+  const [selectedOrder, setSelectedOrder] = useState<any | null>(null);
+  const [detailProduct, setDetailProduct] = useState<Product | null>(null);
+  const [loadingProductId, setLoadingProductId] = useState<string | null>(null);
 
   const [trackingOrder, setTrackingOrder] = useState<any | null>(null);
   const [trackData, setTrackData] = useState<any | null>(null);
@@ -69,7 +86,10 @@ export const CustomerOrdersScreen: React.FC = () => {
     try {
       const res = await api.get<any>('/api/orders');
       const list = Array.isArray(res) ? res : Array.isArray(res?.orders) ? res.orders : [];
-      setOrders(list);
+      const sorted = [...list].sort(
+        (a, b) => new Date(b?.createdAt || 0).getTime() - new Date(a?.createdAt || 0).getTime()
+      );
+      setOrders(sorted);
     } catch {
       // keep existing
     } finally {
@@ -93,7 +113,9 @@ export const CustomerOrdersScreen: React.FC = () => {
       const json = await api.get<any>(`/api/tracking/order/${orderId}`);
       setTrackData(json);
       if (json?.status) setLiveStage(json.status);
-      if (json?.currentLocation?.lat && json?.currentLocation?.lng) {
+      if (json?.isDelivered || isOrderTerminal(json?.status)) {
+        setRiderCoords(null);
+      } else if (json?.currentLocation?.lat && json?.currentLocation?.lng) {
         setRiderCoords({
           lat: json.currentLocation.lat,
           lng: json.currentLocation.lng,
@@ -106,7 +128,7 @@ export const CustomerOrdersScreen: React.FC = () => {
     }
   }, []);
 
-  // Connect to Socket.IO room order_<orderId> + delivery:<deliveryId> + 5s REST fallback
+  // Connect to Socket.IO room order_<orderId> + delivery:<deliveryId> ONLY while active (stops on delivered/completed/cancelled)
   useEffect(() => {
     if (!trackingOrder?.id) {
       setTrackData(null);
@@ -115,11 +137,36 @@ export const CustomerOrdersScreen: React.FC = () => {
       return;
     }
 
+    const initialStage = trackingOrder.delivery?.status || trackingOrder.status || 'placed';
+    setLiveStage(initialStage);
+
+    // If order is already delivered/completed/cancelled, do not open socket or polling
+    if (isOrderTerminal(trackingOrder.status) || isOrderTerminal(initialStage)) {
+      setTrackLoading(true);
+      setRiderCoords(null);
+      loadTrackingSnapshot(trackingOrder.id).finally(() => setTrackLoading(false));
+      return;
+    }
+
+    let cancelled = false;
     setTrackLoading(true);
-    setLiveStage(trackingOrder.delivery?.status || trackingOrder.status || 'placed');
-    loadTrackingSnapshot(trackingOrder.id).finally(() => setTrackLoading(false));
+    loadTrackingSnapshot(trackingOrder.id).finally(() => {
+      if (!cancelled) setTrackLoading(false);
+    });
 
     const socket = io(API_BASE, { transports: ['websocket'] });
+    const stopTrackingChannel = () => {
+      try {
+        socket.emit('leave_order', { orderId: trackingOrder.id });
+        if (trackingOrder.delivery?.id) {
+          socket.emit('leave_delivery', { deliveryId: trackingOrder.delivery.id });
+        }
+        socket.disconnect();
+      } catch {
+        // ignore disconnect errors
+      }
+    };
+
     socket.on('connect', () => {
       socket.emit('join_order', { orderId: trackingOrder.id });
       if (trackingOrder.delivery?.id) {
@@ -129,6 +176,13 @@ export const CustomerOrdersScreen: React.FC = () => {
 
     const handleCoords = (p: any) => {
       if (!p || p.lat === undefined) return;
+      if (isOrderTerminal(p.stage)) {
+        setLiveStage(p.stage);
+        setRiderCoords(null);
+        stopTrackingChannel();
+        fetchOrders();
+        return;
+      }
       setRiderCoords({
         lat: Number(p.lat),
         lng: Number(p.lng ?? p.lon ?? 0),
@@ -139,7 +193,14 @@ export const CustomerOrdersScreen: React.FC = () => {
     };
 
     const handleStage = (p: any) => {
-      if (p?.stage) setLiveStage(p.stage);
+      if (!p?.stage) return;
+      setLiveStage(p.stage);
+      if (isOrderTerminal(p.stage)) {
+        setRiderCoords(null);
+        clearInterval(pollTimer);
+        stopTrackingChannel();
+        fetchOrders();
+      }
     };
 
     socket.on('captain_location_changed', handleCoords);
@@ -153,17 +214,44 @@ export const CustomerOrdersScreen: React.FC = () => {
     }, 15000);
 
     return () => {
+      cancelled = true;
       clearInterval(pollTimer);
       socket.off('captain_location_changed', handleCoords);
       socket.off('delivery:location_update', handleCoords);
       socket.off('delivery:stage_changed', handleStage);
-      socket.emit('leave_order', { orderId: trackingOrder.id });
-      if (trackingOrder.delivery?.id) {
-        socket.emit('leave_delivery', { deliveryId: trackingOrder.delivery.id });
-      }
-      socket.disconnect();
+      stopTrackingChannel();
     };
-  }, [trackingOrder?.id, trackingOrder?.delivery?.id, loadTrackingSnapshot]);
+  }, [trackingOrder?.id, trackingOrder?.status, trackingOrder?.delivery?.id, trackingOrder?.delivery?.status, loadTrackingSnapshot, fetchOrders]);
+
+  const handleOpenOrderedProduct = async (item: any) => {
+    const pid = item?.product?.id || item?.productId;
+    if (!pid) return;
+    setLoadingProductId(pid);
+    try {
+      const prod = await api.get<Product>(`/api/products/${encodeURIComponent(pid)}`);
+      if (prod?.id) {
+        setSelectedOrder(null);
+        setDetailProduct(prod);
+        return;
+      }
+    } catch {
+      // Fallback to item snapshot if product lookup fails
+    } finally {
+      setLoadingProductId(null);
+    }
+    if (item?.product?.id) {
+      setSelectedOrder(null);
+      setDetailProduct({
+        id: item.product.id,
+        title: item.title || item.product.title || 'Product',
+        price: Number(item.price || item.product.price || 0),
+        originalPrice: Number(item.price || item.product.price || 0),
+        image: item.product.image || item.image || '',
+        vertical: 'shop',
+        category: item.product.category || '',
+      } as Product);
+    }
+  };
 
   const handleCancelOrder = (orderId: string) => {
     Alert.alert('Cancel Order?', 'Are you sure you want to cancel this order?', [
@@ -211,11 +299,12 @@ export const CustomerOrdersScreen: React.FC = () => {
   }
 
   const normalizedStage = String(liveStage || 'placed').toLowerCase();
+  const isTrackingTerminal =
+    isOrderTerminal(normalizedStage) || isOrderTerminal(trackingOrder?.status);
   const canShowLiveMap =
+    !isTrackingTerminal &&
     Boolean(trackData) &&
-    ['picked_up', 'out_for_delivery', 'arrived_customer', 'arrived', 'delivered'].includes(
-      normalizedStage
-    );
+    ['picked_up', 'out_for_delivery', 'arrived_customer', 'arrived'].includes(normalizedStage);
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
@@ -309,10 +398,15 @@ export const CustomerOrdersScreen: React.FC = () => {
                   {String(order.type || 'shop').replace(/_/g, ' ')}
                 </Text>
 
-                <View style={{ flexDirection: 'row', gap: 10, alignItems: 'center' }}>
+                <TouchableOpacity
+                  activeOpacity={0.8}
+                  onPress={() => setSelectedOrder(order)}
+                  style={styles.itemsTouchWrap}
+                >
                   {firstImg ? (
-                    <Image
-                      source={{ uri: resolveImageUrl(firstImg) }}
+                    <SafeImage
+                      uri={firstImg}
+                      fallbackType={order.vertical === 'services' ? 'service' : order.vertical === 'quick' ? 'quick' : 'shop'}
                       style={styles.orderThumb}
                       resizeMode="cover"
                     />
@@ -330,10 +424,12 @@ export const CustomerOrdersScreen: React.FC = () => {
                         {order.estimatedDeliveryDays ? ` • ETA ${order.estimatedDeliveryDays}` : ''}
                       </Text>
                     ) : null}
+                    <Text style={styles.tapDetailsHint}>Tap items to view full Order Details →</Text>
                   </View>
-                </View>
+                  <ChevronRight size={16} color={COLORS.slate} />
+                </TouchableOpacity>
 
-                {otp && status !== 'delivered' && status !== 'cancelled' && (
+                {otp && !isOrderTerminal(status) && (
                   <View style={styles.otpBanner}>
                     <Text style={styles.otpText}>Delivery / Service Verification OTP: {otp}</Text>
                   </View>
@@ -344,15 +440,20 @@ export const CustomerOrdersScreen: React.FC = () => {
                     Total: ₹{Number(order.total || 0).toLocaleString('en-IN')}
                   </Text>
                   <View style={styles.actionRow}>
-                    {status !== 'cancelled' && status !== 'refunded' && (
+                    <TouchableOpacity
+                      onPress={() => setSelectedOrder(order)}
+                      style={styles.detailsBtn}
+                    >
+                      <Receipt size={13} color={COLORS.graphite} />
+                      <Text style={styles.detailsText}>Order Details</Text>
+                    </TouchableOpacity>
+                    {!isOrderTerminal(status) && (
                       <TouchableOpacity
                         onPress={() => setTrackingOrder(order)}
                         style={styles.trackBtn}
                       >
                         <MapPin size={13} color={COLORS.navy} />
-                        <Text style={styles.trackText}>
-                          {status === 'delivered' ? 'View Details' : 'Track Live'}
-                        </Text>
+                        <Text style={styles.trackText}>Track Live</Text>
                       </TouchableOpacity>
                     )}
                     <TouchableOpacity
@@ -404,6 +505,31 @@ export const CustomerOrdersScreen: React.FC = () => {
             <ScrollView showsVerticalScrollIndicator={false} scrollEnabled={!mapTouching}>
               {trackLoading ? (
                 <ActivityIndicator size="large" color={COLORS.navy} style={{ marginVertical: 30 }} />
+              ) : isTrackingTerminal ? (
+                <View style={styles.deliveredCard}>
+                  <CheckCircle2 size={32} color={COLORS.quickGreen} />
+                  <Text style={styles.deliveredTitle}>
+                    {normalizedStage === 'cancelled' || normalizedStage === 'refunded'
+                      ? 'Order Cancelled'
+                      : 'Delivered Successfully! 🎉'}
+                  </Text>
+                  <Text style={styles.deliveredSub}>
+                    {normalizedStage === 'cancelled' || normalizedStage === 'refunded'
+                      ? 'Live GPS tracking has stopped for this order.'
+                      : 'Order verified & completed. Live GPS tracking has stopped.'}
+                  </Text>
+                  <TouchableOpacity
+                    onPress={() => {
+                      const ord = trackingOrder;
+                      setMapTouching(false);
+                      setTrackingOrder(null);
+                      if (ord) setSelectedOrder(ord);
+                    }}
+                    style={styles.viewDetailsFromTrackBtn}
+                  >
+                    <Text style={styles.viewDetailsFromTrackTxt}>View Full Order Details</Text>
+                  </TouchableOpacity>
+                </View>
               ) : canShowLiveMap ? (
                 <LiveTrackingMap
                   pickup={trackData.pickup}
@@ -436,16 +562,17 @@ export const CustomerOrdersScreen: React.FC = () => {
                 </View>
               )}
 
-              {trackData?.rider && (
+              {trackData?.rider && !isTrackingTerminal && (
                 <View style={styles.riderStrip}>
                   {(trackData.rider.photoUrl || trackData.rider.avatar || trackData.rider.profilePhoto) ? (
-                    <Image
-                      source={{
-                        uri: resolveImageUrl(
-                          trackData.rider.photoUrl || trackData.rider.avatar || trackData.rider.profilePhoto
-                        ),
-                      }}
+                    <SafeImage
+                      uri={
+                        trackData.rider.photoUrl ||
+                        trackData.rider.avatar ||
+                        trackData.rider.profilePhoto
+                      }
                       style={styles.riderAvatarImg}
+                      resizeMode="cover"
                     />
                   ) : (
                     <View style={styles.riderAvatarFallback}>
@@ -500,7 +627,7 @@ export const CustomerOrdersScreen: React.FC = () => {
                 })}
               </View>
 
-              {(trackData?.deliveryOtp || trackingOrder?.delivery?.deliveryOtp) && (
+              {(trackData?.deliveryOtp || trackingOrder?.delivery?.deliveryOtp) && !isTrackingTerminal && (
                 <View style={[styles.otpBanner, { marginTop: 14 }]}>
                   <Text style={styles.otpText}>
                     Share OTP {trackData?.deliveryOtp || trackingOrder.delivery.deliveryOtp} with
@@ -512,6 +639,220 @@ export const CustomerOrdersScreen: React.FC = () => {
           </View>
         </View>
       </Modal>
+
+      {/* Full Order Details Modal (Opens when tapping Ordered Items or Order Details button) */}
+      <Modal
+        visible={Boolean(selectedOrder)}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setSelectedOrder(null)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <View style={styles.modalTop}>
+              <View>
+                <Text style={styles.modalTitle}>Order #{selectedOrder?.orderNumber}</Text>
+                {selectedOrder?.createdAt && (
+                  <Text style={{ fontSize: 11, color: COLORS.slate, marginTop: 2 }}>
+                    Placed {new Date(selectedOrder.createdAt).toLocaleString()}
+                  </Text>
+                )}
+              </View>
+              <TouchableOpacity onPress={() => setSelectedOrder(null)}>
+                <X size={20} color={COLORS.graphite} />
+              </TouchableOpacity>
+            </View>
+
+            {selectedOrder && (
+              <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ gap: 12, paddingBottom: 10 }}>
+                <View style={styles.badgesWrap}>
+                  <View
+                    style={[
+                      styles.statusPill,
+                      isOrderTerminal(selectedOrder.status)
+                        ? String(selectedOrder.status).toLowerCase() === 'delivered'
+                          ? { backgroundColor: '#DCFCE7' }
+                          : { backgroundColor: '#FEE2E2' }
+                        : { backgroundColor: '#EFF6FF' },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.statusText,
+                        String(selectedOrder.status).toLowerCase() === 'delivered'
+                          ? { color: COLORS.success }
+                          : isOrderTerminal(selectedOrder.status)
+                          ? { color: COLORS.danger }
+                          : { color: COLORS.shopBlue },
+                      ]}
+                    >
+                      {String(selectedOrder.status || 'placed').replace(/_/g, ' ').toUpperCase()}
+                    </Text>
+                  </View>
+                  <View style={[styles.statusPill, { backgroundColor: '#F1F5F9' }]}>
+                    <Text style={[styles.statusText, { color: COLORS.graphite }]}>
+                      {String(selectedOrder.paymentStatus || '').toLowerCase() === 'paid' ? 'PAID' : 'COD'} •{' '}
+                      {String(selectedOrder.paymentMethod || 'COD').toUpperCase()}
+                    </Text>
+                  </View>
+                </View>
+
+                <View style={styles.detailBox}>
+                  <Text style={styles.detailBoxTitle}>Ordered Items ({(selectedOrder.items || []).length})</Text>
+                  {(selectedOrder.items || []).map((it: any, idx: number) => {
+                    const img =
+                      it.product?.image || it.product?.images?.[0]?.url || it.image || '';
+                    const pid = it.product?.id || it.productId;
+                    return (
+                      <TouchableOpacity
+                        key={it.id || pid || `od-${idx}`}
+                        activeOpacity={0.75}
+                        onPress={() => handleOpenOrderedProduct(it)}
+                        style={styles.detailItemRow}
+                      >
+                        <SafeImage
+                          uri={img}
+                          fallbackType={selectedOrder.vertical === 'services' ? 'service' : selectedOrder.vertical === 'quick' ? 'quick' : 'shop'}
+                          style={styles.detailItemImg}
+                          resizeMode="cover"
+                        />
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.detailItemTitle} numberOfLines={2}>
+                            {it.title || it.product?.title || it.name || 'Item'}
+                          </Text>
+                          <Text style={styles.detailItemSub}>
+                            Qty {it.quantity} × ₹{Number(it.price || 0).toLocaleString('en-IN')}
+                          </Text>
+                        </View>
+                        <View style={{ alignItems: 'flex-end', gap: 4 }}>
+                          <Text style={styles.detailItemPrice}>
+                            ₹{Number((it.price || 0) * (it.quantity || 1)).toLocaleString('en-IN')}
+                          </Text>
+                          {loadingProductId === pid ? (
+                            <ActivityIndicator size="small" color={COLORS.navy} />
+                          ) : pid ? (
+                            <Text style={{ fontSize: 10, fontWeight: '800', color: COLORS.shopBlue }}>
+                              View Item ›
+                            </Text>
+                          ) : null}
+                        </View>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+
+                {selectedOrder.vendor?.businessName && (
+                  <View style={styles.detailBox}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                      <Store size={14} color={COLORS.navy} />
+                      <Text style={styles.detailBoxTitle}>Seller / Service Store</Text>
+                    </View>
+                    <Text style={styles.detailMetaTxt}>
+                      {selectedOrder.vendor.businessName}
+                      {selectedOrder.vendor.city ? ` • ${selectedOrder.vendor.city}` : ''}
+                    </Text>
+                  </View>
+                )}
+
+                {selectedOrder.deliveryAddress && (
+                  <View style={styles.detailBox}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                      <MapPin size={14} color={COLORS.quickGreen} />
+                      <Text style={styles.detailBoxTitle}>Delivery Address</Text>
+                    </View>
+                    <Text style={styles.detailMetaTxt}>
+                      {[
+                        selectedOrder.deliveryAddress.street,
+                        selectedOrder.deliveryAddress.city,
+                        selectedOrder.deliveryAddress.state,
+                        selectedOrder.deliveryAddress.postalCode,
+                      ]
+                        .filter(Boolean)
+                        .join(', ')}
+                    </Text>
+                  </View>
+                )}
+
+                <View style={styles.detailBox}>
+                  <Text style={styles.detailBoxTitle}>Payment Summary</Text>
+                  <View style={styles.sumRow}>
+                    <Text style={styles.sumLbl}>Items Subtotal</Text>
+                    <Text style={styles.sumVal}>₹{Number(selectedOrder.subtotal ?? selectedOrder.total ?? 0).toLocaleString('en-IN')}</Text>
+                  </View>
+                  {Number(selectedOrder.deliveryFee ?? selectedOrder.shippingFee ?? 0) > 0 && (
+                    <View style={styles.sumRow}>
+                      <Text style={styles.sumLbl}>Shipping / Delivery Fee</Text>
+                      <Text style={styles.sumVal}>₹{Number(selectedOrder.deliveryFee ?? selectedOrder.shippingFee).toLocaleString('en-IN')}</Text>
+                    </View>
+                  )}
+                  {Number(selectedOrder.platformFee || 0) > 0 && (
+                    <View style={styles.sumRow}>
+                      <Text style={styles.sumLbl}>Platform Fee</Text>
+                      <Text style={styles.sumVal}>₹{Number(selectedOrder.platformFee).toLocaleString('en-IN')}</Text>
+                    </View>
+                  )}
+                  {Number(selectedOrder.discount || 0) > 0 && (
+                    <View style={styles.sumRow}>
+                      <Text style={[styles.sumLbl, { color: COLORS.quickGreen }]}>Discount</Text>
+                      <Text style={[styles.sumVal, { color: COLORS.quickGreen }]}>-₹{Number(selectedOrder.discount).toLocaleString('en-IN')}</Text>
+                    </View>
+                  )}
+                  <View style={[styles.sumRow, { borderTopWidth: 1, borderTopColor: COLORS.border, paddingTop: 6, marginTop: 2 }]}>
+                    <Text style={[styles.sumLbl, { fontWeight: '900', color: COLORS.graphite }]}>Order Total</Text>
+                    <Text style={[styles.sumVal, { fontWeight: '900', fontSize: 15, color: COLORS.navy }]}>
+                      ₹{Number(selectedOrder.total || 0).toLocaleString('en-IN')}
+                    </Text>
+                  </View>
+                </View>
+
+                {selectedOrder.delivery?.deliveryOtp && !isOrderTerminal(selectedOrder.status) && (
+                  <View style={styles.otpBanner}>
+                    <Text style={styles.otpText}>
+                      Delivery Verification OTP: {selectedOrder.delivery.deliveryOtp}
+                    </Text>
+                  </View>
+                )}
+
+                <View style={{ flexDirection: 'row', gap: 10 }}>
+                  <TouchableOpacity
+                    onPress={() => handleShareReceipt(selectedOrder)}
+                    style={[styles.detailsModalBtn, { backgroundColor: '#F1F5F9', flex: 1 }]}
+                  >
+                    <Share2 size={14} color={COLORS.graphite} />
+                    <Text style={[styles.detailsModalBtnTxt, { color: COLORS.graphite }]}>Share Receipt</Text>
+                  </TouchableOpacity>
+                  {!isOrderTerminal(selectedOrder.status) && (
+                    <TouchableOpacity
+                      onPress={() => {
+                        const ord = selectedOrder;
+                        setSelectedOrder(null);
+                        setTrackingOrder(ord);
+                      }}
+                      style={[styles.detailsModalBtn, { backgroundColor: COLORS.navy, flex: 1 }]}
+                    >
+                      <MapPin size={14} color={COLORS.white} />
+                      <Text style={[styles.detailsModalBtnTxt, { color: COLORS.white }]}>Track Live</Text>
+                    </TouchableOpacity>
+                  )}
+                </View>
+              </ScrollView>
+            )}
+          </View>
+        </View>
+      </Modal>
+
+      <ProductDetailModal
+        product={detailProduct}
+        visible={Boolean(detailProduct)}
+        qtyInCart={detailProduct ? getItemQty(detailProduct.id) : 0}
+        onClose={() => setDetailProduct(null)}
+        onAddToCart={(p) => addToCart(p, 1)}
+        onUpdateQty={updateQty}
+        onBuyNow={(p) => {
+          if (getItemQty(p.id) === 0) addToCart(p, 1);
+          setDetailProduct(null);
+        }}
+      />
     </SafeAreaView>
   );
 };
@@ -671,4 +1012,80 @@ const styles = StyleSheet.create({
   stageList: { gap: 11, marginTop: 14 },
   stageRow: { flexDirection: 'row', alignItems: 'center', gap: 11 },
   stageLabel: { fontSize: 12.5, fontWeight: '600', color: COLORS.slate },
+  itemsTouchWrap: {
+    flexDirection: 'row',
+    gap: 10,
+    alignItems: 'center',
+    backgroundColor: '#F8FAFC',
+    borderRadius: 12,
+    padding: 8,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  tapDetailsHint: { fontSize: 10.5, fontWeight: '800', color: COLORS.shopBlue, marginTop: 4 },
+  detailsBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#F1F5F9',
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
+  },
+  detailsText: { fontSize: 11.5, fontWeight: '800', color: COLORS.graphite },
+  deliveredCard: {
+    backgroundColor: '#ECFDF5',
+    borderWidth: 1,
+    borderColor: '#A7F3D0',
+    borderRadius: 16,
+    padding: 20,
+    alignItems: 'center',
+    gap: 6,
+  },
+  deliveredTitle: { fontSize: 16, fontWeight: '900', color: '#065F46', textAlign: 'center' },
+  deliveredSub: { fontSize: 12, color: '#047857', textAlign: 'center' },
+  viewDetailsFromTrackBtn: {
+    marginTop: 6,
+    backgroundColor: COLORS.navy,
+    paddingHorizontal: 16,
+    paddingVertical: 9,
+    borderRadius: 10,
+  },
+  viewDetailsFromTrackTxt: { color: COLORS.white, fontSize: 12, fontWeight: '800' },
+  detailBox: {
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: 14,
+    padding: 12,
+    gap: 8,
+  },
+  detailBoxTitle: { fontSize: 12.5, fontWeight: '900', color: COLORS.graphite },
+  detailMetaTxt: { fontSize: 12.5, color: COLORS.slate, lineHeight: 18 },
+  detailItemRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: COLORS.white,
+    borderRadius: 10,
+    padding: 8,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  detailItemImg: { width: 44, height: 44, borderRadius: 8, backgroundColor: '#F1F5F9' },
+  detailItemTitle: { fontSize: 12.5, fontWeight: '800', color: COLORS.graphite },
+  detailItemSub: { fontSize: 11, color: COLORS.slate, marginTop: 2 },
+  detailItemPrice: { fontSize: 13, fontWeight: '900', color: COLORS.navy },
+  sumRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  sumLbl: { fontSize: 12, color: COLORS.slate, fontWeight: '600' },
+  sumVal: { fontSize: 12.5, color: COLORS.graphite, fontWeight: '800' },
+  detailsModalBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 12,
+    borderRadius: 12,
+  },
+  detailsModalBtnTxt: { fontSize: 12.5, fontWeight: '800' },
 });
