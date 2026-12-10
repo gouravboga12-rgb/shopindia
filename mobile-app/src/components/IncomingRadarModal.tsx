@@ -30,7 +30,8 @@ import {
   Zap,
 } from 'lucide-react-native';
 import { useAuth } from '../context/AuthContext';
-import { useRider } from '../context/RiderContext';
+import { isScheduledServiceBroadcast, useRider } from '../context/RiderContext';
+import { setRiderRadarModalAnnouncing } from '../context/NotificationContext';
 import { COLORS } from '../constants/theme';
 
 function calculateHaversineKm(
@@ -117,12 +118,13 @@ export const IncomingRadarModal: React.FC = () => {
 
   // Keep latest unclaimed, un-snoozed broadcasts ordered for sequential voice queue
   const queuedBroadcasts = useMemo(() => {
-    const list = Array.isArray(alertBroadcasts) ? alertBroadcasts : [];
+    const raw = Array.isArray(alertBroadcasts) ? alertBroadcasts : [];
+    const list = activeDelivery ? raw.filter(isScheduledServiceBroadcast) : raw;
     if (incomingBroadcast && !list.some((b) => b.id === incomingBroadcast.id)) {
       return [incomingBroadcast, ...list];
     }
     return list;
-  }, [alertBroadcasts, incomingBroadcast]);
+  }, [alertBroadcasts, incomingBroadcast, activeDelivery]);
   speechQueueRef.current = queuedBroadcasts;
 
   const broadcastId = incomingBroadcast?.id;
@@ -135,12 +137,13 @@ export const IncomingRadarModal: React.FC = () => {
     isServiceJob &&
     (incomingBroadcast?.pickupName?.toLowerCase().includes('instant') ||
       slotTimeStr.toLowerCase().includes('instant'));
+  const isScheduledServiceOffer = isServiceJob && !isInstantMatch;
 
   const canAnnounce = Boolean(
     broadcastId &&
       isStrictRider &&
       isOnline &&
-      !activeDelivery &&
+      (!activeDelivery || isScheduledServiceOffer) &&
       !missedOrderReason &&
       !scheduledNotice &&
       queuedBroadcasts.length > 0
@@ -148,6 +151,7 @@ export const IncomingRadarModal: React.FC = () => {
 
   // Strictly isolated Rider-only Non-Overlapping Sequential + Repeating Voice & Rapido Vibration Loop
   useEffect(() => {
+    let cancelled = false;
     speechRunIdRef.current += 1;
     const runId = speechRunIdRef.current;
 
@@ -155,19 +159,22 @@ export const IncomingRadarModal: React.FC = () => {
       clearTimeout(speechTimeoutRef.current);
       speechTimeoutRef.current = null;
     }
-    Speech.stop();
     Vibration.cancel();
     setSpeakingOrderId(null);
+    setRiderRadarModalAnnouncing(canAnnounce);
 
     if (!canAnnounce) {
-      return;
+      Speech.stop().catch(() => {});
+      return () => {
+        setRiderRadarModalAnnouncing(false);
+      };
     }
 
     // Start Rapido Captain repeating vibration pulse while broadcast alert is active
     Vibration.vibrate([0, 500, 250, 500], true);
 
-    const speakAt = (idx: number) => {
-      if (speechRunIdRef.current !== runId) return;
+    const speakAt = (idx: number, useDefaultLang = false) => {
+      if (cancelled || speechRunIdRef.current !== runId) return;
       const q = speechQueueRef.current;
       if (!q || q.length === 0) return;
 
@@ -178,42 +185,66 @@ export const IncomingRadarModal: React.FC = () => {
       setSpeakingOrderId(item.id);
       const phrase = buildBroadcastSpeechPhrase(item, safeIdx, q.length);
 
-      Speech.speak(phrase, {
-        language: 'en-IN',
-        pitch: 1.0,
-        rate: 0.96,
-        onDone: () => {
-          if (speechRunIdRef.current !== runId) return;
-          const latestQ = speechQueueRef.current;
-          if (!latestQ || latestQ.length === 0) return;
+      try {
+        Speech.speak(phrase, {
+          ...(useDefaultLang ? {} : { language: 'en-IN' }),
+          pitch: 1.0,
+          rate: 0.96,
+          onDone: () => {
+            if (cancelled || speechRunIdRef.current !== runId) return;
+            const latestQ = speechQueueRef.current;
+            if (!latestQ || latestQ.length === 0) return;
 
-          const hasNextInCycle = safeIdx + 1 < latestQ.length;
-          const delayMs = hasNextInCycle ? 900 : 4500;
-          const nextIdx = hasNextInCycle ? safeIdx + 1 : 0;
+            const hasNextInCycle = safeIdx + 1 < latestQ.length;
+            const delayMs = hasNextInCycle ? 900 : 4500;
+            const nextIdx = hasNextInCycle ? safeIdx + 1 : 0;
 
+            speechTimeoutRef.current = setTimeout(() => {
+              speakAt(nextIdx, false);
+            }, delayMs);
+          },
+          onError: () => {
+            if (cancelled || speechRunIdRef.current !== runId) return;
+            if (!useDefaultLang) {
+              speechTimeoutRef.current = setTimeout(() => {
+                speakAt(safeIdx, true);
+              }, 200);
+              return;
+            }
+            speechTimeoutRef.current = setTimeout(() => {
+              speakAt(safeIdx + 1, false);
+            }, 2500);
+          },
+        });
+      } catch {
+        if (!useDefaultLang && !cancelled && speechRunIdRef.current === runId) {
           speechTimeoutRef.current = setTimeout(() => {
-            speakAt(nextIdx);
-          }, delayMs);
-        },
-        onError: () => {
-          if (speechRunIdRef.current !== runId) return;
-          speechTimeoutRef.current = setTimeout(() => {
-            speakAt(safeIdx + 1);
-          }, 3000);
-        },
-      });
+            speakAt(safeIdx, true);
+          }, 250);
+        }
+      }
     };
 
-    speakAt(0);
+    // Wait for native Android TTS stop() to finish + 150ms settle so new Speech.speak() is never cancelled
+    Promise.resolve(Speech.stop())
+      .catch(() => {})
+      .finally(() => {
+        if (cancelled || speechRunIdRef.current !== runId) return;
+        speechTimeoutRef.current = setTimeout(() => {
+          speakAt(0, false);
+        }, 150);
+      });
 
     return () => {
+      cancelled = true;
       speechRunIdRef.current += 1;
+      setRiderRadarModalAnnouncing(false);
       if (speechTimeoutRef.current) {
         clearTimeout(speechTimeoutRef.current);
         speechTimeoutRef.current = null;
       }
       Vibration.cancel();
-      Speech.stop();
+      Speech.stop().catch(() => {});
       setSpeakingOrderId(null);
     };
   }, [canAnnounce, broadcastId]);

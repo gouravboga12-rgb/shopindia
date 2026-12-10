@@ -15,10 +15,15 @@ import type { InAppNotification } from '../types';
 const EXPO_PUSH_STORAGE_KEY = 'shopindia_expo_push_token';
 
 // Tracks active signed-in identity so foreground notifications from other/logged-out accounts are suppressed
-const activeSessionGuard: { userId: string | null; portal: string | null } = {
+const activeSessionGuard: { userId: string | null; portal: string | null; modalAnnouncing: boolean } = {
   userId: null,
   portal: null,
+  modalAnnouncing: false,
 };
+
+export function setRiderRadarModalAnnouncing(active: boolean) {
+  activeSessionGuard.modalAnnouncing = active;
+}
 
 Notifications.setNotificationHandler({
   handleNotification: async (notification) => {
@@ -32,11 +37,12 @@ Notifications.setNotificationHandler({
     if (data?.targetPortal && activeSessionGuard.portal && data.targetPortal !== activeSessionGuard.portal) {
       return { shouldShowAlert: false, shouldPlaySound: false, shouldSetBadge: false };
     }
-    // Suppress duplicate OS sound/banner while Rider app is active (IncomingRadarModal handles voice + vibration)
+    // Suppress duplicate OS sound/banner ONLY when IncomingRadarModal is actively speaking/vibrating
     if (
       AppState.currentState === 'active' &&
       data?.type === 'radar_dispatch' &&
-      !data?.localSocketEcho
+      !data?.localSocketEcho &&
+      activeSessionGuard.modalAnnouncing
     ) {
       return {
         shouldShowAlert: false,

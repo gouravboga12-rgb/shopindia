@@ -60,6 +60,12 @@ const LEGACY_DECLINED_STORAGE_KEY = 'shopindia_rider_declined_ids_v1';
 const MODAL_SNOOZE_MS = 25000;
 const SELF_CANCEL_SNOOZE_MS = 90000;
 
+export function isScheduledServiceBroadcast(b: any): boolean {
+  if (!b || b?.order?.type !== 'hvac_service') return false;
+  const txt = `${b?.pickupName || ''} ${b?.order?.notes || ''} ${b?.pickupAddress || ''}`.toLowerCase();
+  return !txt.includes('instant');
+}
+
 const RiderContext = createContext<RiderContextValue | null>(null);
 
 export const RiderProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -295,13 +301,14 @@ export const RiderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       }
       setBroadcasts(list);
 
-      // Show incoming radar modal if online, no active job blocking, and any un-snoozed broadcast exists
+      // Show incoming radar modal if online: show all un-snoozed broadcasts when idle, or reservable Scheduled Services if already on a delivery
       const unSnoozed = list.filter((d: any) => (snoozedUntilRef.current[d.id] || 0) <= now);
-      const candidate = unSnoozed[0] || null;
-      if (candidate && !nextActive && (profRes?.profile?.isOnline ?? isOnline)) {
+      const modalEligible = nextActive ? unSnoozed.filter(isScheduledServiceBroadcast) : unSnoozed;
+      const candidate = modalEligible[0] || null;
+      if (candidate && (profRes?.profile?.isOnline ?? isOnline)) {
         setIncomingBroadcast((prev: any) => {
-          if (prev && unSnoozed.some((x: any) => x.id === prev.id)) {
-            return unSnoozed.find((x: any) => x.id === prev.id) || candidate;
+          if (prev && modalEligible.some((x: any) => x.id === prev.id)) {
+            return modalEligible.find((x: any) => x.id === prev.id) || candidate;
           }
           if (prev?.id !== candidate.id) {
             Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {});
@@ -319,14 +326,15 @@ export const RiderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   // Automatically re-surface unclaimed snoozed broadcasts once their 25s snooze expires
   useEffect(() => {
-    if (activePortal !== 'rider' || !isOnline || activeDelivery || incomingBroadcast || missedOrderReason) {
+    if (activePortal !== 'rider' || !isOnline || incomingBroadcast || missedOrderReason) {
       return;
     }
-    if (broadcasts.length === 0) return;
+    const eligibleList = activeDelivery ? broadcasts.filter(isScheduledServiceBroadcast) : broadcasts;
+    if (eligibleList.length === 0) return;
 
     const now = Date.now();
     let earliestRemaining = Infinity;
-    for (const d of broadcasts) {
+    for (const d of eligibleList) {
       const until = snoozedUntilRef.current[d.id] || 0;
       const rem = until - now;
       if (rem <= 0) {
@@ -748,7 +756,10 @@ export const RiderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const advanceToNextUnsnoozedModal = useCallback((excludeId: string) => {
     const now = Date.now();
     const nextCandidate = broadcastsRef.current.find(
-      (b) => b.id !== excludeId && (snoozedUntilRef.current[b.id] || 0) <= now
+      (b) =>
+        b.id !== excludeId &&
+        (snoozedUntilRef.current[b.id] || 0) <= now &&
+        (!activeDelivery || isScheduledServiceBroadcast(b))
     );
     setIncomingBroadcast((cur: any) => {
       if (!cur || cur.id === excludeId) {
@@ -756,7 +767,7 @@ export const RiderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       }
       return cur;
     });
-  }, []);
+  }, [activeDelivery]);
 
   const dismissBroadcastLocally = useCallback(
     async (deliveryId: string, clearActive = false) => {
