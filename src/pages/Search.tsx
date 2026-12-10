@@ -3,13 +3,20 @@ import { useApp } from '../context/AppContext';
 import { useCustomer } from '../context/CustomerContext';
 import { useProducts } from '../hooks/useProducts';
 import { useIsMobile } from '../hooks/useMediaQuery';
-import { Search, Star, Filter, ArrowUpDown, Heart, ShoppingCart, Zap } from 'lucide-react';
+import { Search, Star, Filter, ArrowUpDown, Heart, ShoppingCart, Zap, X } from 'lucide-react';
 import { motion } from 'framer-motion';
+import { api } from '../lib/api';
 import { requireCustomerAuth } from '../lib/customerAuth';
 import { isProductOutOfStock } from '../lib/stock';
 import { ProductGridSkeleton, ScrollRevealCard } from '../components/common/Skeleton';
 import { PrescriptionUploadModal } from '../components/common/PrescriptionUploadModal';
 import type { Product } from '../data/types';
+
+const normalizeText = (s?: string | null) =>
+  String(s || '').toLowerCase().replace(/[’‘`]/g, "'").replace(/\s+/g, ' ').trim();
+
+const stripPunct = (s?: string | null) =>
+  normalizeText(s).replace(/[^a-z0-9\s]/g, '');
 
 export const SearchPage: React.FC = () => {
   const { currentVertical, searchQuery, setSearchQuery, navigateTo, addToCart } = useApp();
@@ -28,8 +35,7 @@ export const SearchPage: React.FC = () => {
   const [officialBrands, setOfficialBrands] = useState<string[]>([]);
 
   React.useEffect(() => {
-    fetch('/api/brands')
-      .then(res => res.json())
+    api.get<{ brands: any[] }>('/api/brands')
       .then(data => {
         if (data?.brands && Array.isArray(data.brands)) {
           setOfficialBrands(data.brands.filter((b: any) => b.isActive !== false).map((b: any) => b.name));
@@ -47,8 +53,9 @@ export const SearchPage: React.FC = () => {
 
   const toggleBrand = (brand: string) => {
     setSelectedBrands(prev => {
-      const exists = prev.some(b => b.toLowerCase() === brand.toLowerCase());
-      return exists ? prev.filter(b => b.toLowerCase() !== brand.toLowerCase()) : [...prev, brand];
+      const targetKey = stripPunct(brand);
+      const exists = prev.some(b => stripPunct(b) === targetKey);
+      return exists ? prev.filter(b => stripPunct(b) !== targetKey) : [...prev, brand];
     });
   };
 
@@ -73,33 +80,48 @@ export const SearchPage: React.FC = () => {
   const searchedProducts = useMemo(() => {
     let filtered = allProducts.filter(p => p.vertical === currentVertical);
 
-    // Apply search query
+    // Apply search query (multi-token, punctuation-tolerant matching across title, category, brand, description, tags, vendor)
     if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase();
-      filtered = filtered.filter(p =>
-        p.title.toLowerCase().includes(q) ||
-        p.category.toLowerCase().includes(q) ||
-        (p.brand && p.brand.toLowerCase().includes(q)) ||
-        (p.description && p.description.toLowerCase().includes(q))
-      );
+      const qNorm = normalizeText(searchQuery);
+      const qStripped = stripPunct(searchQuery);
+      const tokens = qStripped.split(' ').filter(Boolean);
+
+      filtered = filtered.filter(p => {
+        const haystackRaw = [
+          p.title,
+          p.category,
+          p.brand,
+          p.description,
+          ...(p.tags || []),
+          (p as any).vendor?.name,
+        ].filter(Boolean).join(' ');
+        const hNorm = normalizeText(haystackRaw);
+        const hStripped = stripPunct(haystackRaw);
+
+        if (hNorm.includes(qNorm) || (qStripped && hStripped.includes(qStripped))) {
+          return true;
+        }
+        return tokens.length > 0 && tokens.every(tok => hStripped.includes(tok));
+      });
     }
 
     // Apply categories filter
     if (selectedCategories.length > 0) {
-      const selCatsLower = selectedCategories.map(c => c.toLowerCase());
+      const selCatsLower = selectedCategories.map(c => normalizeText(c));
       filtered = filtered.filter(p => {
-        const cat = (p.category || '').toLowerCase();
+        const cat = normalizeText(p.category);
         return selCatsLower.includes(cat);
       });
     }
 
-    // Apply multiple brands filter (case-insensitive & intelligent name match)
+    // Apply multiple brands filter (punctuation-tolerant & case-insensitive)
     if (selectedBrands.length > 0) {
-      const selectedBrandsLower = selectedBrands.map(b => b.toLowerCase());
+      const selectedBrandsClean = selectedBrands.map(b => stripPunct(b)).filter(Boolean);
       filtered = filtered.filter(p => {
-        const prodBrand = (p.brand || '').toLowerCase();
-        if (prodBrand && selectedBrandsLower.includes(prodBrand)) return true;
-        return selectedBrandsLower.some(b => p.title.toLowerCase().includes(b));
+        const prodBrandClean = stripPunct(p.brand);
+        const prodTitleClean = stripPunct(p.title);
+        if (prodBrandClean && selectedBrandsClean.includes(prodBrandClean)) return true;
+        return selectedBrandsClean.some(b => prodTitleClean.includes(b));
       });
     }
 
@@ -128,20 +150,22 @@ export const SearchPage: React.FC = () => {
     // 1. Collect brands explicitly set on products in current vertical
     currentProducts.forEach(p => {
       const b = (p.brand || '').trim();
-      if (b && !brandMap.has(b.toLowerCase())) {
-        brandMap.set(b.toLowerCase(), b);
+      const key = stripPunct(b);
+      if (key && !brandMap.has(key)) {
+        brandMap.set(key, b);
       }
     });
 
     // 2. Match official platform brands against products in this vertical
     officialBrands.forEach(ob => {
-      const obLower = ob.toLowerCase();
+      const obClean = stripPunct(ob);
       const hasMatch = currentProducts.some(p => {
-        const pb = (p.brand || '').toLowerCase();
-        return pb === obLower || p.title.toLowerCase().includes(obLower);
+        const pb = stripPunct(p.brand);
+        const pt = stripPunct(p.title);
+        return (pb && pb === obClean) || (obClean && pt.includes(obClean));
       });
-      if (hasMatch && !brandMap.has(obLower)) {
-        brandMap.set(obLower, ob);
+      if (hasMatch && obClean && !brandMap.has(obClean)) {
+        brandMap.set(obClean, ob);
       }
     });
 
@@ -227,7 +251,7 @@ export const SearchPage: React.FC = () => {
               </div>
               <div className="flex flex-col gap-2 max-h-44 overflow-y-auto no-scrollbar font-bold pr-1">
                 {brands.map(brand => {
-                  const isChecked = selectedBrands.some(b => b.toLowerCase() === brand.toLowerCase());
+                  const isChecked = selectedBrands.some(b => stripPunct(b) === stripPunct(brand));
                   return (
                     <label key={brand} className="flex items-center gap-2.5 text-xs text-brand-slate hover:text-brand-graphite cursor-pointer select-none">
                       <input
@@ -385,7 +409,7 @@ export const SearchPage: React.FC = () => {
       <div className="w-full flex flex-col gap-3 p-3 bg-[#FAF9F6] min-h-screen text-left pb-20 select-none text-brand-graphite font-sans">
         {/* Mobile Input Search Bar */}
         <div className="flex gap-2.5 bg-white p-3 rounded-[16px] shadow-soft items-center border border-brand-border">
-          <Search size={15} className="text-brand-slate ml-1.5" />
+          <Search size={15} className="text-brand-slate ml-1.5 shrink-0" />
           <input
             type="text"
             value={searchQuery}
@@ -393,6 +417,16 @@ export const SearchPage: React.FC = () => {
             placeholder="Search products, brands and catalog..."
             className="w-full bg-transparent focus:outline-none text-xs font-semibold text-brand-graphite"
           />
+          {searchQuery.trim().length > 0 && (
+            <button
+              type="button"
+              onClick={() => setSearchQuery('')}
+              className="p-1 rounded-full text-brand-slate hover:text-brand-graphite hover:bg-slate-100 shrink-0 cursor-pointer"
+              aria-label="Clear search"
+            >
+              <X size={14} />
+            </button>
+          )}
         </div>
 
         {/* Sort & Filter controls strip */}
@@ -402,7 +436,12 @@ export const SearchPage: React.FC = () => {
             className="flex items-center justify-center gap-2 text-xs font-bold text-brand-slate border-r border-slate-100 py-1.5"
           >
             <Filter size={14} />
-            <span>Filter</span>
+            <span>
+              Filter
+              {selectedCategories.length + selectedBrands.length + selectedRatings.length > 0
+                ? ` (${selectedCategories.length + selectedBrands.length + selectedRatings.length})`
+                : ''}
+            </span>
           </button>
           <button
             onClick={() => {
@@ -628,7 +667,7 @@ export const SearchPage: React.FC = () => {
                   </div>
                   <div className="flex flex-wrap gap-2 max-h-32 overflow-y-auto no-scrollbar pr-1">
                     {brands.map(brand => {
-                      const isChecked = selectedBrands.some(b => b.toLowerCase() === brand.toLowerCase());
+                      const isChecked = selectedBrands.some(b => stripPunct(b) === stripPunct(brand));
                       return (
                         <button
                           key={brand}

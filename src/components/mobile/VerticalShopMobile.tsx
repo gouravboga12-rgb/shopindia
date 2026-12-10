@@ -25,6 +25,23 @@ const PASTEL_BG = [
   'bg-[#FEF3C7]'
 ];
 
+const BRAND_LOGOS: Record<string, string> = {
+  'Apple': 'https://cdn.jsdelivr.net/npm/simple-icons@v11/icons/apple.svg',
+  'Samsung': 'https://cdn.jsdelivr.net/npm/simple-icons@v11/icons/samsung.svg',
+  'boAt': 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 40"><text x="50" y="27" fill="%23E11D48" font-family="Arial,sans-serif" font-weight="900" font-style="italic" font-size="22" text-anchor="middle">bo<tspan fill="%23111827">A</tspan>t</text></svg>',
+  'OnePlus': 'https://cdn.jsdelivr.net/npm/simple-icons@v11/icons/oneplus.svg',
+  'Levi’s': 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 40"><path fill="%23C41230" d="M0 0h100v28c-12 8-28 12-50 12s-38-4-50-12V0z"/><text x="50" y="24" fill="white" font-family="Arial,sans-serif" font-weight="900" font-size="16" text-anchor="middle" letter-spacing="1">LEVI%27S</text></svg>',
+  "Levi's": 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 40"><path fill="%23C41230" d="M0 0h100v28c-12 8-28 12-50 12s-38-4-50-12V0z"/><text x="50" y="24" fill="white" font-family="Arial,sans-serif" font-weight="900" font-size="16" text-anchor="middle" letter-spacing="1">LEVI%27S</text></svg>',
+  'Nike': 'https://cdn.jsdelivr.net/npm/simple-icons@v11/icons/nike.svg',
+  'Sony': 'https://cdn.jsdelivr.net/npm/simple-icons@v11/icons/sony.svg',
+  'Puma': 'https://cdn.jsdelivr.net/npm/simple-icons@v11/icons/puma.svg',
+  'Wildcraft': 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 40"><text x="60" y="26" fill="%23D97706" font-family="Arial,sans-serif" font-weight="900" font-size="15" text-anchor="middle" letter-spacing="1.5">WILDCRAFT</text></svg>',
+  'LEGO': 'https://cdn.jsdelivr.net/npm/simple-icons@v11/icons/lego.svg',
+  'Voltas': 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 40"><text x="50" y="26" fill="%230284C7" font-family="Arial,sans-serif" font-weight="900" font-size="17" text-anchor="middle" letter-spacing="2">VOLTAS</text></svg>',
+};
+
+const normalizeBrand = (str: string) => str.trim().toLowerCase().replace(/[^a-z0-9]/g, '');
+
 export const VerticalShopMobile: React.FC = () => {
   const { navigateTo, setSearchQuery, addToCart } = useApp();
   const { wishlist, toggleWishlist: customerToggleWishlist } = useCustomer();
@@ -124,6 +141,7 @@ export const VerticalShopMobile: React.FC = () => {
     productIds: []
   });
   const [spotlightPromo, setSpotlightPromo] = useState<any>(null);
+  const [apiBrands, setApiBrands] = useState<Array<{ id?: string; name: string; logo: string | null; isFeatured?: boolean }>>([]);
   const [shopFreeConfig, setShopFreeConfig] = useState<{ enabled: boolean; threshold: number }>({
     enabled: false,
     threshold: 0,
@@ -137,6 +155,12 @@ export const VerticalShopMobile: React.FC = () => {
     api.get<{ spotlight: any }>('/api/banners/spotlight')
       .then(d => {
         if (d?.spotlight) setSpotlightPromo(d.spotlight);
+      })
+      .catch(() => {});
+
+    api.get<{ brands: any[] }>('/api/brands')
+      .then(d => {
+        if (d?.brands && Array.isArray(d.brands)) setApiBrands(d.brands);
       })
       .catch(() => {});
 
@@ -160,7 +184,103 @@ export const VerticalShopMobile: React.FC = () => {
 
   const { products, loading: productsLoading } = useProducts();
   const showSkeleton = useTransitionSkeleton('shop-mobile', 220) || (productsLoading && products.length === 0);
-  const shopProducts = products.filter(p => p.vertical === 'shop');
+  const shopProducts = useMemo(() => products.filter(p => p.vertical === 'shop'), [products]);
+
+  // Dynamic Brands grid matching Desktop (Admin Brands -> Live Product Brands -> Fallback Defaults)
+  const topBrands = useMemo(() => {
+    const result: Array<{ name: string; logo?: string | null }> = [];
+    const seen = new Set<string>();
+
+    for (const b of apiBrands) {
+      const key = normalizeBrand(b.name);
+      if (key && !seen.has(key)) {
+        seen.add(key);
+        result.push({ name: b.name, logo: b.logo });
+      }
+    }
+
+    for (const p of shopProducts) {
+      if (!p.brand) continue;
+      const key = normalizeBrand(p.brand);
+      if (key && !seen.has(key)) {
+        seen.add(key);
+        result.push({ name: p.brand, logo: BRAND_LOGOS[p.brand] || BRAND_LOGOS[key] || null });
+      }
+    }
+
+    const fallbackDefaults = ['Apple', 'Samsung', 'boAt', 'OnePlus', "Levi's", 'Nike', 'Sony', 'Puma'];
+    for (const fb of fallbackDefaults) {
+      const key = normalizeBrand(fb);
+      if (!seen.has(key)) {
+        seen.add(key);
+        result.push({ name: fb, logo: BRAND_LOGOS[fb] });
+      }
+    }
+
+    return result.slice(0, 8);
+  }, [apiBrands, shopProducts]);
+
+  // Group ALL active ShopIndia products into categories so none are ever hidden
+  const populatedCategories = useMemo(() => {
+    const mappedProductIds = new Set<string>();
+
+    const fromApi = shopCategories
+      .map(category => {
+        const categoryProducts = shopProducts.filter(p => {
+          if ((p as any).categoryId && (p as any).categoryId === category.id) return true;
+          const pCat = (p.category || '').toLowerCase().trim();
+          const catName = (category.name || '').toLowerCase().trim();
+          const catSlug = (category.slug || '').toLowerCase().trim();
+          return pCat === catName || pCat === catSlug || (p.tags && p.tags.includes(category.name));
+        });
+        categoryProducts.forEach(p => mappedProductIds.add(p.id));
+        return {
+          id: category.id,
+          name: category.name,
+          products: categoryProducts,
+        };
+      })
+      .filter(c => c.products.length > 0);
+
+    const unmappedProducts = shopProducts.filter(p => !mappedProductIds.has(p.id));
+    if (unmappedProducts.length > 0) {
+      const extraMap = new Map<string, typeof shopProducts>();
+      const trulyUncategorized: typeof shopProducts = [];
+
+      for (const p of unmappedProducts) {
+        const rawCat = (p.category || '').trim();
+        if (rawCat && rawCat.toLowerCase() !== 'uncategorized') {
+          if (!extraMap.has(rawCat)) extraMap.set(rawCat, []);
+          extraMap.get(rawCat)!.push(p);
+        } else {
+          trulyUncategorized.push(p);
+        }
+      }
+
+      extraMap.forEach((prods, catTitle) => {
+        fromApi.push({
+          id: `dyn-${catTitle.toLowerCase().replace(/[^a-z0-9]/g, '-')}`,
+          name: catTitle,
+          products: prods,
+        });
+      });
+
+      if (trulyUncategorized.length > 0) {
+        fromApi.push({
+          id: 'cat-more-marketplace',
+          name: 'More ShopIndia Products',
+          products: trulyUncategorized,
+        });
+      }
+    }
+
+    if (fromApi.length > 0) return fromApi;
+
+    if (shopProducts.length > 0) {
+      return [{ id: 'all-shop', name: 'All ShopIndia Products', products: shopProducts }];
+    }
+    return [];
+  }, [shopCategories, shopProducts]);
 
   // Curated Deals of the Day (Strictly respects Super Admin configuration)
   const dealsProducts = React.useMemo(() => {
@@ -312,6 +432,67 @@ export const VerticalShopMobile: React.FC = () => {
           <div className="absolute inset-0 flex items-center justify-center text-zinc-500 text-xs bg-[#FAF9F6]">Loading promotions...</div>
         )}
       </div>
+
+      {/* 3.5. Explore Top Brands Grid (Synced from Admin & Live Products) */}
+      {topBrands.length > 0 && (
+        <div className="w-full bg-white rounded-[20px] p-4 shadow-soft border border-brand-border flex flex-col gap-3 select-none">
+          <div className="flex items-center justify-between px-0.5">
+            <div className="flex items-center gap-2">
+              <span className="h-3.5 w-1 bg-brand-blue rounded-full" />
+              <h3 className="text-[11px] font-black tracking-wider text-brand-graphite uppercase font-heading">
+                Explore Top Brands
+              </h3>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setSearchQuery('');
+                navigateTo('search');
+              }}
+              className="text-[10.5px] font-black text-brand-blue uppercase tracking-wider flex items-center gap-0.5 cursor-pointer"
+            >
+              <span>View All</span>
+              <ChevronRight size={11} />
+            </button>
+          </div>
+          <div className="grid grid-cols-4 gap-2">
+            {topBrands.map((b) => {
+              const logoUrl = b.logo || BRAND_LOGOS[b.name] || BRAND_LOGOS[b.name.replace(/[’']/g, "'")];
+              return (
+                <div
+                  key={b.name}
+                  onClick={() => {
+                    setSearchQuery(b.name);
+                    navigateTo('search');
+                  }}
+                  className="h-16 rounded-xl border border-brand-border/80 bg-slate-50/70 active:scale-95 hover:border-brand-blue/40 flex flex-col items-center justify-center cursor-pointer px-1.5 text-center gap-1 transition-all"
+                >
+                  <div className="h-6 w-full flex items-center justify-center px-1">
+                    {logoUrl ? (
+                      <img
+                        src={logoUrl}
+                        alt={b.name}
+                        onError={(e) => {
+                          e.currentTarget.style.display = 'none';
+                          const fallback = e.currentTarget.parentElement?.querySelector('.brand-fallback');
+                          if (fallback) (fallback as HTMLElement).style.display = 'block';
+                        }}
+                        className="max-h-full max-w-[52px] object-contain"
+                      />
+                    ) : null}
+                    <span className={`brand-fallback font-extrabold text-[10px] text-brand-graphite ${logoUrl ? 'hidden' : 'block'}`}>
+                      {b.name}
+                    </span>
+                  </div>
+                  <span className="font-bold text-[9.5px] text-slate-500 line-clamp-1">
+                    {b.name}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* 4. Mobile Deals of the Day / Limited Offers Box */}
       {dealsConfig.isActive !== false && dealsProducts.length > 0 && (
@@ -531,117 +712,143 @@ export const VerticalShopMobile: React.FC = () => {
         </div>
       )}
 
-      {/* 5. Mobile Product Grid Feed */}
-      <div className="w-full flex flex-col gap-2">
-        <div className="flex items-center justify-between border-b border-brand-border pb-2.5 mt-2.5 leading-none">
-          <span className="text-[10.5px] font-black text-brand-graphite uppercase tracking-wider font-heading">Suggested for You</span>
-        </div>
-
-        <div className="grid grid-cols-2 gap-3 select-none">
-          {shopProducts.map((product, idx) => {
-            const discount = Math.round(((product.originalPrice - product.price) / product.originalPrice) * 100);
-            const isWishlisted = wishlist.includes(product.id);
-            const outOfStock = isProductOutOfStock(product);
-            const lowStock = !outOfStock && typeof product.stock === 'number' && product.stock > 0 && product.stock <= 5;
-            return (
-              <ScrollRevealCard
-                key={product.id}
-                index={idx}
-                cols={2}
-                onClick={() => navigateTo('detail', product.id)}
-                className="bg-white border border-brand-border/80 rounded-[16px] p-2.5 flex flex-col cursor-pointer relative shadow-sm active:scale-[0.98] transition-transform isolate"
-              >
-                {/* Wishlist Heart */}
-                <motion.button
-                  whileTap={{ scale: 0.8 }}
-                  onClick={(e) => toggleWishlist(product.id, e)}
-                  className="absolute top-2 right-2 p-1.5 rounded-full bg-white/95 text-zinc-400 hover:text-brand-red shadow-soft border border-brand-border transition-colors z-10"
+      {/* 5. Category-wise Mobile Product Sections (Guarantees all active ShopIndia products display) */}
+      <div className="w-full flex flex-col gap-5">
+        {populatedCategories.length === 0 ? (
+          <div className="w-full bg-white p-6 rounded-[20px] shadow-soft border border-brand-border text-center text-xs font-semibold text-brand-slate">
+            No products found in ShopIndia yet.
+          </div>
+        ) : (
+          populatedCategories.map((category) => (
+            <div key={category.id} className="w-full flex flex-col gap-2.5">
+              <div className="flex items-center justify-between border-b border-brand-border pb-2 mt-1 leading-none px-0.5">
+                <div className="flex items-center gap-2">
+                  <span className="h-3.5 w-1 bg-brand-blue rounded-full" />
+                  <span className="text-[11px] font-black text-brand-graphite uppercase tracking-wider font-heading">
+                    {category.name}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchQuery(category.id === 'all-shop' ? '' : category.name);
+                    navigateTo('search');
+                  }}
+                  className="text-[10.5px] font-black text-brand-blue uppercase tracking-wider flex items-center gap-0.5 cursor-pointer"
                 >
-                  <Heart size={11} className={isWishlisted ? "fill-brand-red text-brand-red" : ""} />
-                </motion.button>
+                  <span>View All</span>
+                  <ChevronRight size={11} />
+                </button>
+              </div>
 
-                {/* Image panel */}
-                <div className="w-full aspect-[5/4] flex items-center justify-center mb-2 bg-white rounded-[16px] overflow-hidden shadow-sm border border-brand-border/60 relative">
-                  <img src={product.image} alt={product.title} className={`max-h-full max-w-full object-contain ${outOfStock ? 'opacity-50 grayscale-[35%]' : ''}`} />
-                  {outOfStock ? (
-                    <span className="absolute bottom-1.5 left-1.5 px-2 py-0.5 rounded-md bg-red-600 text-white text-[9px] font-black uppercase tracking-wider shadow-xs">
-                      Out of Stock
-                    </span>
-                  ) : lowStock ? (
-                    <span className="absolute bottom-1.5 left-1.5 px-1.5 py-0.5 rounded-md bg-amber-500 text-white text-[9px] font-black uppercase tracking-wider shadow-xs">
-                      Only {product.stock} left
-                    </span>
-                  ) : null}
-                </div>
-
-                {/* Content */}
-                <h3 className="text-xs font-bold text-brand-graphite line-clamp-2 leading-snug mb-1 min-h-[30px] font-heading px-0.5">
-                  {product.title}
-                </h3>
-
-                {/* Rating Count */}
-                <div className="flex items-center gap-1.5 mb-2 mt-auto leading-none px-0.5">
-                  <div className="flex items-center gap-0.5 bg-brand-green/10 border border-brand-green/20 text-brand-green font-extrabold text-xs px-1.5 py-0.5 rounded shadow-soft font-numbers">
-                    <span>{product.rating}</span>
-                    <Star size={7} className="fill-brand-green text-brand-green" />
-                  </div>
-                  <span className="text-xs text-brand-slate font-bold font-numbers">({product.ratingCount.toLocaleString('en-IN')})</span>
-                </div>
-
-                {/* Price block details */}
-                <div className="flex items-baseline gap-1 mt-1 leading-none font-numbers px-0.5">
-                  <span className="text-xs font-extrabold text-brand-graphite">₹{product.price.toLocaleString('en-IN')}</span>
-                  {product.originalPrice > product.price && (
-                    <>
-                      <span className="text-xs text-brand-slate line-through">₹{product.originalPrice.toLocaleString('en-IN')}</span>
-                      <span className="text-xs font-black text-brand-orange uppercase tracking-wider">{discount}% Off</span>
-                    </>
-                  )}
-                </div>
-
-                {/* Action Buttons: Add to Cart & Buy Now */}
-                {outOfStock ? (
-                  <div className="mt-2.5 pt-2 border-t border-brand-border/60">
-                    <button
-                      type="button"
-                      disabled
-                      onClick={(e) => e.stopPropagation()}
-                      className="w-full py-1.5 px-2 rounded-lg bg-slate-100 border border-red-200 text-red-600 font-extrabold text-[10px] flex items-center justify-center uppercase tracking-wider cursor-not-allowed"
+              <div className="grid grid-cols-2 gap-3 select-none">
+                {category.products.map((product, idx) => {
+                  const discount = Math.round(((product.originalPrice - product.price) / product.originalPrice) * 100);
+                  const isWishlisted = wishlist.includes(product.id);
+                  const outOfStock = isProductOutOfStock(product);
+                  const lowStock = !outOfStock && typeof product.stock === 'number' && product.stock > 0 && product.stock <= 5;
+                  return (
+                    <ScrollRevealCard
+                      key={product.id}
+                      index={idx}
+                      cols={2}
+                      onClick={() => navigateTo('detail', product.id)}
+                      className="bg-white border border-brand-border/80 rounded-[16px] p-2.5 flex flex-col cursor-pointer relative shadow-sm active:scale-[0.98] transition-transform isolate"
                     >
-                      Out of Stock
-                    </button>
-                  </div>
-                ) : (
-                  <div className="grid grid-cols-2 gap-1.5 mt-2.5 pt-2 border-t border-brand-border/60">
-                    <motion.button
-                      whileTap={{ scale: 0.94 }}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        addToCart(product);
-                      }}
-                      className="py-1.5 px-1 rounded-lg bg-orange-50 hover:bg-orange-100 border border-brand-orange/30 text-brand-orange font-extrabold text-[10px] flex items-center justify-center gap-1 shadow-xs transition-colors"
-                    >
-                      <ShoppingCart size={11} className="text-brand-orange shrink-0" />
-                      <span className="truncate">Add to Cart</span>
-                    </motion.button>
-                    <motion.button
-                      whileTap={{ scale: 0.94 }}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        if (!requireCustomerAuth('buy this product')) return;
-                        if (addToCart(product)) navigateTo('cart');
-                      }}
-                      className="py-1.5 px-1 rounded-lg bg-brand-blue hover:bg-blue-900 text-white font-extrabold text-[10px] flex items-center justify-center gap-1 shadow-xs transition-colors"
-                    >
-                      <Zap size={11} className="fill-amber-400 text-amber-400 shrink-0" />
-                      <span className="truncate">Buy Now</span>
-                    </motion.button>
-                  </div>
-                )}
-              </ScrollRevealCard>
-            );
-          })}
-        </div>
+                      {/* Wishlist Heart */}
+                      <motion.button
+                        whileTap={{ scale: 0.8 }}
+                        onClick={(e) => toggleWishlist(product.id, e)}
+                        className="absolute top-2 right-2 p-1.5 rounded-full bg-white/95 text-zinc-400 hover:text-brand-red shadow-soft border border-brand-border transition-colors z-10"
+                      >
+                        <Heart size={11} className={isWishlisted ? "fill-brand-red text-brand-red" : ""} />
+                      </motion.button>
+
+                      {/* Image panel */}
+                      <div className="w-full aspect-[5/4] flex items-center justify-center mb-2 bg-white rounded-[16px] overflow-hidden shadow-sm border border-brand-border/60 relative">
+                        <img src={product.image} alt={product.title} className={`max-h-full max-w-full object-contain ${outOfStock ? 'opacity-50 grayscale-[35%]' : ''}`} />
+                        {outOfStock ? (
+                          <span className="absolute bottom-1.5 left-1.5 px-2 py-0.5 rounded-md bg-red-600 text-white text-[9px] font-black uppercase tracking-wider shadow-xs">
+                            Out of Stock
+                          </span>
+                        ) : lowStock ? (
+                          <span className="absolute bottom-1.5 left-1.5 px-1.5 py-0.5 rounded-md bg-amber-500 text-white text-[9px] font-black uppercase tracking-wider shadow-xs">
+                            Only {product.stock} left
+                          </span>
+                        ) : null}
+                      </div>
+
+                      {/* Content */}
+                      <h3 className="text-xs font-bold text-brand-graphite line-clamp-2 leading-snug mb-1 min-h-[30px] font-heading px-0.5">
+                        {product.title}
+                      </h3>
+
+                      {/* Rating Count */}
+                      <div className="flex items-center gap-1.5 mb-2 mt-auto leading-none px-0.5">
+                        <div className="flex items-center gap-0.5 bg-brand-green/10 border border-brand-green/20 text-brand-green font-extrabold text-xs px-1.5 py-0.5 rounded shadow-soft font-numbers">
+                          <span>{product.rating}</span>
+                          <Star size={7} className="fill-brand-green text-brand-green" />
+                        </div>
+                        <span className="text-xs text-brand-slate font-bold font-numbers">({product.ratingCount.toLocaleString('en-IN')})</span>
+                      </div>
+
+                      {/* Price block details */}
+                      <div className="flex items-baseline gap-1 mt-1 leading-none font-numbers px-0.5">
+                        <span className="text-xs font-extrabold text-brand-graphite">₹{product.price.toLocaleString('en-IN')}</span>
+                        {product.originalPrice > product.price && (
+                          <>
+                            <span className="text-xs text-brand-slate line-through">₹{product.originalPrice.toLocaleString('en-IN')}</span>
+                            <span className="text-xs font-black text-brand-orange uppercase tracking-wider">{discount}% Off</span>
+                          </>
+                        )}
+                      </div>
+
+                      {/* Action Buttons: Add to Cart & Buy Now */}
+                      {outOfStock ? (
+                        <div className="mt-2.5 pt-2 border-t border-brand-border/60">
+                          <button
+                            type="button"
+                            disabled
+                            onClick={(e) => e.stopPropagation()}
+                            className="w-full py-1.5 px-2 rounded-lg bg-slate-100 border border-red-200 text-red-600 font-extrabold text-[10px] flex items-center justify-center uppercase tracking-wider cursor-not-allowed"
+                          >
+                            Out of Stock
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="grid grid-cols-2 gap-1.5 mt-2.5 pt-2 border-t border-brand-border/60">
+                          <motion.button
+                            whileTap={{ scale: 0.94 }}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              addToCart(product);
+                            }}
+                            className="py-1.5 px-1 rounded-lg bg-orange-50 hover:bg-orange-100 border border-brand-orange/30 text-brand-orange font-extrabold text-[10px] flex items-center justify-center gap-1 shadow-xs transition-colors"
+                          >
+                            <ShoppingCart size={11} className="text-brand-orange shrink-0" />
+                            <span className="truncate">Add to Cart</span>
+                          </motion.button>
+                          <motion.button
+                            whileTap={{ scale: 0.94 }}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              if (!requireCustomerAuth('buy this product')) return;
+                              if (addToCart(product)) navigateTo('cart');
+                            }}
+                            className="py-1.5 px-1 rounded-lg bg-brand-blue hover:bg-blue-900 text-white font-extrabold text-[10px] flex items-center justify-center gap-1 shadow-xs transition-colors"
+                          >
+                            <Zap size={11} className="fill-amber-400 text-amber-400 shrink-0" />
+                            <span className="truncate">Buy Now</span>
+                          </motion.button>
+                        </div>
+                      )}
+                    </ScrollRevealCard>
+                  );
+                })}
+              </div>
+            </div>
+          ))
+        )}
       </div>
     </div>
   );

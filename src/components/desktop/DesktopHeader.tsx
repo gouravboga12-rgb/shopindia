@@ -52,17 +52,35 @@ export const DesktopHeader: React.FC = () => {
       return;
     }
 
+    const tokens = searchQuery
+      .toLowerCase()
+      .replace(/[’‘`]/g, "'")
+      .replace(/[^a-z0-9\s]/g, '')
+      .split(/\s+/)
+      .filter(Boolean);
+
     const filtered = products
-      .filter(p => p.vertical === currentVertical &&
-        (p.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-         p.category.toLowerCase().includes(searchQuery.toLowerCase()) ||
-         p.brand.toLowerCase().includes(searchQuery.toLowerCase()))
-      )
+      .filter(p => {
+        if (p.vertical !== currentVertical) return false;
+        const haystack = [
+          p.title,
+          p.category,
+          p.brand,
+          ...(p.tags || []),
+          (p as any).vendor?.name,
+        ]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase()
+          .replace(/[’‘`]/g, "'")
+          .replace(/[^a-z0-9\s]/g, '');
+        return tokens.length > 0 && tokens.every(tok => haystack.includes(tok));
+      })
       .map(p => p.title)
       .slice(0, 5);
 
     setSuggestions(filtered);
-  }, [searchQuery, currentVertical]);
+  }, [searchQuery, currentVertical, products]);
 
   const handleSearchSubmit = (query: string) => {
     setSearchQuery(query);
