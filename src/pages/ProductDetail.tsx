@@ -34,6 +34,23 @@ export const ProductDetailPage: React.FC = () => {
     deliveryPincode: string;
     reason?: string;
   } | null>(null);
+  const [shopFreeShipping, setShopFreeShipping] = useState<{ enabled: boolean; threshold: number }>({
+    enabled: false,
+    threshold: 0,
+  });
+
+  useEffect(() => {
+    api.get<{ settings?: any }>('/api/orders/pricing-config')
+      .then((res) => {
+        if (res?.settings) {
+          setShopFreeShipping({
+            enabled: String(res.settings.shiprocket_free_delivery_enabled) === 'true',
+            threshold: parseFloat(res.settings.shiprocket_free_threshold) || 0,
+          });
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   const cartItemCount = (cart || []).reduce((acc, item) => acc + item.quantity, 0);
 
@@ -627,6 +644,13 @@ export const ProductDetailPage: React.FC = () => {
                       <p className="text-[10.5px] text-emerald-700/90 font-semibold">
                         {pincodeQuote.originCity ? `Dispatched from ${pincodeQuote.originCity} • ` : ''}Live rate matches your Checkout bill.
                       </p>
+                      {shopFreeShipping.enabled && shopFreeShipping.threshold > 0 && (
+                        <p className="text-[11px] font-bold text-emerald-800 pt-0.5">
+                          {pincodeQuote.shippingFee === 0 || (product && product.price >= shopFreeShipping.threshold)
+                            ? '🎉 Qualifies for Free ShopIndia Shipping!'
+                            : `💡 Free ShopIndia shipping on orders above ₹${shopFreeShipping.threshold.toLocaleString('en-IN')}`}
+                        </p>
+                      )}
                     </div>
                   ) : (
                     <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs font-bold text-red-700 flex items-start gap-2">
@@ -1029,6 +1053,13 @@ export const ProductDetailPage: React.FC = () => {
                         return `🚚 Delivery in ${pincodeQuote.estimatedDeliveryDays || '3-4'} Days${pincodeQuote.etd ? ` (by ${pincodeQuote.etd})` : ''}`;
                       })()}
                     </p>
+                    {shopFreeShipping.enabled && shopFreeShipping.threshold > 0 && (
+                      <p className="text-[10.5px] font-bold text-emerald-800">
+                        {pincodeQuote.shippingFee === 0 || (product && product.price >= shopFreeShipping.threshold)
+                          ? '🎉 Qualifies for Free ShopIndia Shipping!'
+                          : `💡 Free shipping above ₹${shopFreeShipping.threshold.toLocaleString('en-IN')}`}
+                      </p>
+                    )}
                   </div>
                 ) : (
                   <div className="p-2.5 rounded-xl bg-red-50 border border-red-200 text-[11px] font-bold text-red-700">

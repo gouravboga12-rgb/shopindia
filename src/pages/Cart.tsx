@@ -4,6 +4,7 @@ import { useIsMobile } from '../hooks/useMediaQuery';
 import { ShoppingCart, Trash2, Plus, Minus, ArrowRight, ArrowLeft, ShieldCheck, Ticket, Clock, Calendar, Zap, FileText, AlertTriangle } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { CheckoutDrawer } from '../components/common/CheckoutDrawer';
+import { FreeDeliveryProgressBar } from '../components/common/FreeDeliveryProgressBar';
 import { requireCustomerAuth } from '../lib/customerAuth';
 import { useProducts } from '../hooks/useProducts';
 import { isProductOutOfStock, getAvailableStock } from '../lib/stock';
@@ -163,18 +164,30 @@ export const CartPage: React.FC = () => {
     ? (pricingQuote?.discount != null ? pricingQuote.discount : (appliedCouponData?.discountAmount || 0))
     : 0;
 
-  const isQuick = currentVertical === 'quick';
-  const baseDelivery = isQuick
+  const shopSubtotal = useMemo(
+    () => cart.filter(i => isShopItem(i.product)).reduce((s, i) => s + i.product.price * i.quantity, 0),
+    [cart]
+  );
+  const quickSubtotal = useMemo(
+    () => cart.filter(i => !isShopItem(i.product) && !isServiceProduct(i.product)).reduce((s, i) => s + i.product.price * i.quantity, 0),
+    [cart]
+  );
+
+  const shopFreeEnabled = String(pricingConfig.shiprocket_free_delivery_enabled) === 'true';
+  const shopFreeThreshold = Math.max(0, parseFloat(pricingConfig.shiprocket_free_threshold) || 0);
+  const shopFreeUnlocked = shopFreeEnabled && shopFreeThreshold > 0 && shopSubtotal >= shopFreeThreshold;
+
+  const quickFreeEnabled = String(pricingConfig.quick_free_delivery_enabled) === 'true';
+  const quickFreeThreshold = Math.max(0, parseFloat(pricingConfig.quick_free_threshold) || 0);
+
+  const hasQuickItems = quickSubtotal > 0;
+  const baseDelivery = hasQuickItems
     ? (parseFloat(pricingConfig.quick_customer_base_fee) || 35)
     : 0;
-  const freeThreshold = isQuick
-    ? (parseFloat(pricingConfig.quick_free_threshold) || 999)
-    : 0;
-  const isFreeDeliveryEnabled = isQuick
-    ? String(pricingConfig.quick_free_delivery_enabled) === 'true'
-    : false;
+  const freeThreshold = hasQuickItems ? quickFreeThreshold : 0;
+  const isFreeDeliveryEnabled = hasQuickItems ? quickFreeEnabled : false;
 
-  const fallbackDelivery = cartTotal === 0 ? 0 : (isFreeDeliveryEnabled && cartTotal >= freeThreshold ? 0 : baseDelivery);
+  const fallbackDelivery = quickSubtotal === 0 ? 0 : (isFreeDeliveryEnabled && freeThreshold > 0 && quickSubtotal >= freeThreshold ? 0 : baseDelivery);
 
   const deliveryCharges = pricingQuote != null ? pricingQuote.deliveryFee : fallbackDelivery;
   const platformFee = pricingQuote != null
@@ -690,6 +703,24 @@ export const CartPage: React.FC = () => {
               {/* Coupon card */}
               {renderCouponCard(false)}
 
+              {/* Dynamic Free Delivery Progress (Independent for ShopIndia & Quick Instant) */}
+              {shopSubtotal > 0 && (
+                <FreeDeliveryProgressBar
+                  enabled={shopFreeEnabled}
+                  threshold={shopFreeThreshold}
+                  currentSubtotal={shopSubtotal}
+                  verticalLabel={quickSubtotal > 0 ? 'ShopIndia' : ''}
+                />
+              )}
+              {quickSubtotal > 0 && (
+                <FreeDeliveryProgressBar
+                  enabled={quickFreeEnabled}
+                  threshold={quickFreeThreshold}
+                  currentSubtotal={quickSubtotal}
+                  verticalLabel={shopSubtotal > 0 ? 'Quick Instant' : ''}
+                />
+              )}
+
               {/* Bill Details */}
               <div className="bg-white border border-brand-border rounded-card p-5 shadow-premium flex flex-col gap-4 font-numbers select-none">
                 <span className="text-brand-graphite font-black text-xs uppercase tracking-wider font-heading border-b border-brand-border/10 pb-2 text-left">
@@ -710,9 +741,15 @@ export const CartPage: React.FC = () => {
                     </div>
                   )}
                   {hasAnyTraditional ? (
-                    <div className="p-2.5 rounded-xl bg-blue-50 border border-blue-200 text-[11px] font-semibold text-blue-900 leading-snug">
-                      📦 Platform charge &amp; live shipping fee (with delivery date) are calculated at Checkout when you select your delivery pincode.
-                    </div>
+                    shopFreeUnlocked ? (
+                      <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-[11px] font-bold text-emerald-800 leading-snug">
+                        🎉 Free ShopIndia shipping unlocked! Platform charge &amp; estimated delivery date are calculated at Checkout.
+                      </div>
+                    ) : (
+                      <div className="p-2.5 rounded-xl bg-blue-50 border border-blue-200 text-[11px] font-semibold text-blue-900 leading-snug">
+                        📦 Platform charge &amp; live shipping fee (with delivery date) are calculated at Checkout when you select your delivery pincode.
+                      </div>
+                    )
                   ) : (
                     <>
                       <div className="flex justify-between items-center">
@@ -1002,6 +1039,24 @@ export const CartPage: React.FC = () => {
             {/* Mobile Coupon & Available Offers */}
             {renderCouponCard(true)}
 
+            {/* Dynamic Free Delivery Progress (Independent for ShopIndia & Quick Instant) */}
+            {shopSubtotal > 0 && (
+              <FreeDeliveryProgressBar
+                enabled={shopFreeEnabled}
+                threshold={shopFreeThreshold}
+                currentSubtotal={shopSubtotal}
+                verticalLabel={quickSubtotal > 0 ? 'ShopIndia' : ''}
+              />
+            )}
+            {quickSubtotal > 0 && (
+              <FreeDeliveryProgressBar
+                enabled={quickFreeEnabled}
+                threshold={quickFreeThreshold}
+                currentSubtotal={quickSubtotal}
+                verticalLabel={shopSubtotal > 0 ? 'Quick Instant' : ''}
+              />
+            )}
+
             {/* Bill Details */}
             <div className="bg-white border border-slate-200/60 rounded-3xl p-6 shadow-[0_2px_12px_-4px_rgba(0,0,0,0.05)] flex flex-col gap-4 font-numbers select-none">
               <span className="text-zinc-800 font-black text-xs tracking-widest uppercase font-heading border-b border-slate-100 pb-3 text-left">
@@ -1019,9 +1074,15 @@ export const CartPage: React.FC = () => {
                   </div>
                 )}
                 {hasAnyTraditional ? (
-                  <div className="p-2.5 rounded-xl bg-blue-50 border border-blue-200 text-[11px] font-semibold text-blue-900 leading-snug">
-                    📦 Platform fee, live shipping charges &amp; estimated delivery date will be calculated at Checkout based on your delivery pincode.
-                  </div>
+                  shopFreeUnlocked ? (
+                    <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-[11px] font-bold text-emerald-800 leading-snug">
+                      🎉 Free ShopIndia shipping unlocked! Platform charge &amp; estimated delivery date are calculated at Checkout.
+                    </div>
+                  ) : (
+                    <div className="p-2.5 rounded-xl bg-blue-50 border border-blue-200 text-[11px] font-semibold text-blue-900 leading-snug">
+                      📦 Platform fee, live shipping charges &amp; estimated delivery date will be calculated at Checkout based on your delivery pincode.
+                    </div>
+                  )
                 ) : (
                   <>
                     <div className="flex justify-between items-center">

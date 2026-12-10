@@ -163,6 +163,7 @@ router.post('/quote', async (req, res) => {
         distanceKm: quote.distanceKm,
         isStoreOnline: quote.isStoreOnline,
         isFreeDelivery: quote.isFreeDelivery,
+        freeDeliveryProgress: quote.freeDeliveryProgress,
         pincodeRequired: quote.pincodeRequired,
         allServiceable: quote.allServiceable,
         unserviceableMessage: quote.unserviceableMessage,

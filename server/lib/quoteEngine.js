@@ -9,7 +9,7 @@
  */
 
 const prisma = require('./prisma');
-const { calculateCartTotals } = require('./pricing');
+const { calculateCartTotals, getCachedRules } = require('./pricing');
 const { isValidIndianPincode } = require('./shiprocket');
 const { routeTraditionalItems } = require('./vendorRouter');
 const { evaluateCouponForItems, doesCouponMatchVertical } = require('./couponValidator');
@@ -241,6 +241,7 @@ async function buildAuthoritativeQuote({
         quotePlatformFee += gTotals.customerPlatformFee;
         quoteDiscount += gTotals.discount;
         quoteTotal += gTotals.finalCustomerTotal;
+        if (gTotals.delivery?.isFreeDelivery) isFreeDelivery = true;
 
         storeBreakdown.push({
           channel: 'traditional',
@@ -362,6 +363,35 @@ async function buildAuthoritativeQuote({
     }
   }
 
+  // Compute isolated per-vertical free delivery progress metadata for Cart & Checkout banners
+  const { settings } = await getCachedRules();
+  const tradSubtotal = traditionalItems.reduce((s, r) => s + r.price * r.quantity, 0);
+  const quickSubtotal = otherItems
+    .filter((it) => it.fulfillmentType === 'quick_commerce')
+    .reduce((s, it) => s + it.price * it.quantity, 0);
+
+  const shopFreeEnabled = String(settings['shiprocket_free_delivery_enabled']) === 'true';
+  const shopFreeThreshold = Math.max(0, parseFloat(settings['shiprocket_free_threshold'] || 499) || 0);
+  const quickFreeEnabled = String(settings['quick_free_delivery_enabled']) === 'true';
+  const quickFreeThreshold = Math.max(0, parseFloat(settings['quick_free_threshold'] || 999) || 0);
+
+  const freeDeliveryProgress = {
+    shop: {
+      enabled: shopFreeEnabled && shopFreeThreshold > 0,
+      threshold: shopFreeThreshold,
+      subtotal: Math.round(tradSubtotal * 100) / 100,
+      remaining: Math.max(0, Math.round((shopFreeThreshold - tradSubtotal) * 100) / 100),
+      unlocked: shopFreeEnabled && shopFreeThreshold > 0 && tradSubtotal >= shopFreeThreshold,
+    },
+    quick: {
+      enabled: quickFreeEnabled && quickFreeThreshold > 0,
+      threshold: quickFreeThreshold,
+      subtotal: Math.round(quickSubtotal * 100) / 100,
+      remaining: Math.max(0, Math.round((quickFreeThreshold - quickSubtotal) * 100) / 100),
+      unlocked: quickFreeEnabled && quickFreeThreshold > 0 && quickSubtotal >= quickFreeThreshold,
+    },
+  };
+
   // Round aggregated currency totals cleanly
   quoteSubtotal = Math.round(quoteSubtotal * 100) / 100;
   quoteDeliveryFee = Math.round(quoteDeliveryFee * 100) / 100;
@@ -388,6 +418,7 @@ async function buildAuthoritativeQuote({
     distanceKm: maxDistKm,
     isStoreOnline,
     isFreeDelivery,
+    freeDeliveryProgress,
     pincodeRequired,
     allServiceable,
     unserviceableMessage,

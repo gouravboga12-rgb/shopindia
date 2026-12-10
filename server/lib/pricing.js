@@ -324,23 +324,26 @@ async function calculateDeliveryPricing({
 } = {}) {
   const { rules, settings } = await getCachedRules();
 
-  // 1. Traditional Pan-India Delivery via Shiprocket 3PL (Dynamic Live Rate)
+  // 1. Traditional Pan-India Delivery via Shiprocket 3PL (Dynamic Live Rate + Independent Free Shipping Threshold)
   if (fulfillmentType === 'traditional' || fulfillmentType === 'shop') {
     const liveRate = shiprocketRate !== null && shiprocketRate !== undefined
       ? Math.max(0, Number(shiprocketRate) || 0)
       : parseFloat(settings['shiprocket_base_fee'] || 0);
+    const shopFreeDeliveryEnabled = String(settings['shiprocket_free_delivery_enabled']) === 'true';
+    const shopFreeThreshold = Math.max(0, parseFloat(settings['shiprocket_free_threshold'] || 499) || 0);
+    const isFree = shopFreeDeliveryEnabled && shopFreeThreshold > 0 && subtotal >= shopFreeThreshold;
 
     return {
       type: 'shiprocket',
       fulfillmentType: 'traditional',
-      customerDeliveryFee: liveRate,
+      customerDeliveryFee: isFree ? 0 : liveRate,
       riderPay: 0, // No local rider; handled by 3PL courier
-      isFreeDelivery: false,
-      freeDeliveryEnabled: false,
-      freeThreshold: 0,
+      isFreeDelivery: isFree,
+      freeDeliveryEnabled: shopFreeDeliveryEnabled,
+      freeThreshold: shopFreeThreshold,
       baseFee: liveRate,
       estimatedCourierCost: liveRate,
-      adminMargin: 0
+      adminMargin: isFree ? -liveRate : 0
     };
   }
 
@@ -509,10 +512,10 @@ async function calculateCartTotals({
     }
   }
 
-  // Delivery Pricing
+  // Delivery Pricing (evaluate free delivery threshold against whole vertical subtotal)
   const delivery = await calculateDeliveryPricing({
     fulfillmentType,
-    subtotal,
+    subtotal: wholeVerticalSubtotal,
     distanceKm,
     zoneId,
     shiprocketRate

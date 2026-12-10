@@ -124,6 +124,10 @@ export const VerticalShopMobile: React.FC = () => {
     productIds: []
   });
   const [spotlightPromo, setSpotlightPromo] = useState<any>(null);
+  const [shopFreeConfig, setShopFreeConfig] = useState<{ enabled: boolean; threshold: number }>({
+    enabled: false,
+    threshold: 0,
+  });
 
   useEffect(() => {
     api.get<{ banners: any[] }>('/api/banners')
@@ -141,6 +145,17 @@ export const VerticalShopMobile: React.FC = () => {
         if (d?.deals) setDealsConfig(d.deals);
       })
       .catch(console.error);
+
+    api.get<{ settings?: any }>('/api/orders/pricing-config')
+      .then(res => {
+        if (res?.settings) {
+          setShopFreeConfig({
+            enabled: String(res.settings.shiprocket_free_delivery_enabled) === 'true',
+            threshold: parseFloat(res.settings.shiprocket_free_threshold) || 0,
+          });
+        }
+      })
+      .catch(() => {});
   }, []);
 
   const { products, loading: productsLoading } = useProducts();
@@ -417,10 +432,17 @@ export const VerticalShopMobile: React.FC = () => {
         </div>
       )}
 
-      {/* 4.5. Trust Badges Row (Zepto / Blinkit style) */}
+      {/* 4.5. Trust Badges Row */}
       <div className="w-full bg-white rounded-[20px] p-3.5 border border-brand-border shadow-soft grid grid-cols-4 gap-1 select-none">
         {[
-          { title: 'Free Delivery', desc: 'Above ₹199', icon: Truck, color: 'text-emerald-600 bg-emerald-50' },
+          {
+            title: shopFreeConfig.enabled && shopFreeConfig.threshold > 0 ? 'Free Delivery' : 'Fast Delivery',
+            desc: shopFreeConfig.enabled && shopFreeConfig.threshold > 0
+              ? `Above ₹${Math.round(shopFreeConfig.threshold).toLocaleString('en-IN')}`
+              : 'Pan-India',
+            icon: Truck,
+            color: 'text-emerald-600 bg-emerald-50',
+          },
           { title: 'Best Quality', desc: '100% Premium', icon: Award, color: 'text-blue-600 bg-blue-50' },
           { title: 'Easy Returns', desc: 'Within 7 Days', icon: RotateCcw, color: 'text-orange-600 bg-orange-50' },
           { title: 'Secure Pay', desc: '100% Safe', icon: ShieldCheck, color: 'text-indigo-600 bg-indigo-50' }

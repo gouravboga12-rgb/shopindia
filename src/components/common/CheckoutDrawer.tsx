@@ -7,6 +7,7 @@ import { getBrowserCoordinates, reverseGeocodeMapbox } from '../../lib/mapbox';
 import { isProductOutOfStock } from '../../lib/stock';
 import { X, ChevronRight, ChevronDown, ChevronUp, ShieldCheck, Loader2, MapPin, CheckCircle2, FileText, Wrench, Truck, AlertTriangle } from 'lucide-react';
 import { PrescriptionUploadModal } from './PrescriptionUploadModal';
+import { FreeDeliveryProgressBar } from './FreeDeliveryProgressBar';
 
 interface StoreQuoteBreakdown {
   channel: string;
@@ -40,6 +41,10 @@ interface LiveCheckoutQuote {
   unserviceableMessage?: string | null;
   storeCount: number;
   storeBreakdown?: StoreQuoteBreakdown[];
+  freeDeliveryProgress?: {
+    shop: { enabled: boolean; threshold: number; subtotal: number; remaining: number; unlocked: boolean };
+    quick: { enabled: boolean; threshold: number; subtotal: number; remaining: number; unlocked: boolean };
+  };
 }
 
 interface CheckoutDrawerProps {
@@ -86,6 +91,33 @@ export const CheckoutDrawer: React.FC<CheckoutDrawerProps> = ({ isOpen, onClose,
   const [liveQuote, setLiveQuote] = useState<LiveCheckoutQuote | null>(null);
   const [quoteLoading, setQuoteLoading] = useState(false);
   const [quoteError, setQuoteError] = useState<string | null>(null);
+  const [freeRuleSettings, setFreeRuleSettings] = useState<{
+    shopEnabled: boolean;
+    shopThreshold: number;
+    quickEnabled: boolean;
+    quickThreshold: number;
+  }>({
+    shopEnabled: false,
+    shopThreshold: 0,
+    quickEnabled: false,
+    quickThreshold: 0,
+  });
+
+  React.useEffect(() => {
+    if (!isOpen) return;
+    api.get<{ settings?: any }>('/api/orders/pricing-config')
+      .then((res) => {
+        if (res?.settings) {
+          setFreeRuleSettings({
+            shopEnabled: String(res.settings.shiprocket_free_delivery_enabled) === 'true',
+            shopThreshold: parseFloat(res.settings.shiprocket_free_threshold) || 0,
+            quickEnabled: String(res.settings.quick_free_delivery_enabled) === 'true',
+            quickThreshold: parseFloat(res.settings.quick_free_threshold) || 0,
+          });
+        }
+      })
+      .catch(() => {});
+  }, [isOpen]);
 
   // Inline forms state
   const [isAddingAddress, setIsAddingAddress] = useState(false);
@@ -722,8 +754,8 @@ export const CheckoutDrawer: React.FC<CheckoutDrawerProps> = ({ isOpen, onClose,
                             >
                               <div className="flex items-center justify-between gap-2">
                                 <span className="font-extrabold text-brand-graphite truncate">{st.vendorName}</span>
-                                <span className="font-black text-brand-graphite font-numbers shrink-0">
-                                  {st.serviceable ? `₹${st.shippingFee}` : 'Unavailable'}
+                                <span className={`font-black font-numbers shrink-0 ${st.serviceable && st.shippingFee === 0 ? 'text-emerald-700' : 'text-brand-graphite'}`}>
+                                  {st.serviceable ? (st.shippingFee === 0 ? 'FREE' : `₹${st.shippingFee}`) : 'Unavailable'}
                                 </span>
                               </div>
                               <div className="flex items-center justify-between gap-2 text-[10.5px] text-slate-500 font-semibold">
@@ -747,6 +779,48 @@ export const CheckoutDrawer: React.FC<CheckoutDrawerProps> = ({ isOpen, onClose,
                   )}
                 </div>
               )}
+
+              {/* Independent Free Delivery Progress Banner (ShopIndia & Quick Instant) */}
+              {(() => {
+                const isItemService = (p: any) => p?.vertical === 'services' || p?.type === 'hvac_service' || p?.fulfillmentType === 'hvac_service';
+                const isItemShop = (p: any) => (p?.vertical || 'shop') === 'shop' && !isItemService(p);
+                const shopSub = cart.filter(i => isItemShop(i.product)).reduce((s, i) => s + i.product.price * i.quantity, 0);
+                const quickSub = cart.filter(i => !isItemShop(i.product) && !isItemService(i.product)).reduce((s, i) => s + i.product.price * i.quantity, 0);
+
+                const shopProg = liveQuote?.freeDeliveryProgress?.shop || {
+                  enabled: freeRuleSettings.shopEnabled && freeRuleSettings.shopThreshold > 0,
+                  threshold: freeRuleSettings.shopThreshold,
+                  subtotal: shopSub,
+                };
+                const quickProg = liveQuote?.freeDeliveryProgress?.quick || {
+                  enabled: freeRuleSettings.quickEnabled && freeRuleSettings.quickThreshold > 0,
+                  threshold: freeRuleSettings.quickThreshold,
+                  subtotal: quickSub,
+                };
+
+                return (
+                  <div className="space-y-2.5">
+                    {shopSub > 0 && (
+                      <FreeDeliveryProgressBar
+                        enabled={shopProg.enabled}
+                        threshold={shopProg.threshold}
+                        currentSubtotal={shopProg.subtotal}
+                        verticalLabel={quickSub > 0 ? 'ShopIndia' : ''}
+                        compact
+                      />
+                    )}
+                    {quickSub > 0 && (
+                      <FreeDeliveryProgressBar
+                        enabled={quickProg.enabled}
+                        threshold={quickProg.threshold}
+                        currentSubtotal={quickProg.subtotal}
+                        verticalLabel={shopSub > 0 ? 'Quick Instant' : ''}
+                        compact
+                      />
+                    )}
+                  </div>
+                );
+              })()}
 
               {/* Payment Method */}
               <div className="space-y-3">

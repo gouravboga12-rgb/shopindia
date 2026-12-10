@@ -836,6 +836,101 @@ export const PricingSettingsPage: React.FC = () => {
                 </p>
               </div>
             </div>
+
+            {/* Free Shipping Policy & Threshold Control for ShopIndia (Independent from Quick Instant) */}
+            <div className="pt-4 border-t border-gray-100 space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-gray-800">
+                    Free Shipping on High-Value ShopIndia Orders
+                  </label>
+                  <p className="text-[11px] text-gray-500">
+                    Independent from Quick Instant. When enabled, ShopIndia orders meeting the item subtotal threshold receive free courier shipping.
+                  </p>
+                </div>
+                <label className="relative inline-flex items-center cursor-pointer shrink-0">
+                  <input
+                    type="checkbox"
+                    checked={settings.shiprocket_free_delivery_enabled === 'true'}
+                    onChange={e =>
+                      setSettings({
+                        ...settings,
+                        shiprocket_free_delivery_enabled: e.target.checked ? 'true' : 'false'
+                      })
+                    }
+                    className="sr-only peer"
+                  />
+                  <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-blue-600"></div>
+                </label>
+              </div>
+
+              {settings.shiprocket_free_delivery_enabled === 'true' ? (
+                <div className="flex flex-col sm:flex-row sm:items-end gap-3 pt-1">
+                  <div className="flex-1">
+                    <label className="block text-xs font-bold text-blue-900 mb-1">
+                      Free ShopIndia Shipping Cart Threshold (₹)
+                    </label>
+                    <div className="relative">
+                      <span className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400 font-bold">₹</span>
+                      <input
+                        type="number"
+                        min="1"
+                        value={settings.shiprocket_free_threshold}
+                        onChange={e => setSettings({ ...settings, shiprocket_free_threshold: e.target.value })}
+                        className="w-full pl-9 pr-4 py-2.5 bg-white border border-blue-300 rounded-xl text-sm font-bold text-gray-900 focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                      />
+                    </div>
+                    <span className="text-[11px] text-blue-700 mt-1 block">
+                      Active: ShopIndia orders with item subtotal ₹{settings.shiprocket_free_threshold || 0} or more receive free shipping.
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      saveSettingsBundle(
+                        {
+                          shiprocket_free_delivery_enabled: settings.shiprocket_free_delivery_enabled,
+                          shiprocket_free_threshold: settings.shiprocket_free_threshold,
+                        },
+                        undefined,
+                        'shop_free_shipping',
+                        'ShopIndia free shipping rule saved!'
+                      )
+                    }
+                    disabled={savingKey === 'shop_free_shipping'}
+                    className="px-5 py-2.5 bg-[#0F2C59] hover:bg-[#1a3d73] text-white rounded-xl text-xs font-extrabold flex items-center justify-center gap-2 shadow-sm transition-all disabled:opacity-50 cursor-pointer shrink-0"
+                  >
+                    <Save className="w-4 h-4" />
+                    <span>{savingKey === 'shop_free_shipping' ? 'Saving...' : 'Save ShopIndia Free Shipping'}</span>
+                  </button>
+                </div>
+              ) : (
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 bg-amber-50/70 border border-amber-200 rounded-xl text-xs text-amber-800">
+                  <div>
+                    <strong>Free Shipping Disabled:</strong> Live shipping charges will always be applied to ShopIndia orders.
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      saveSettingsBundle(
+                        {
+                          shiprocket_free_delivery_enabled: settings.shiprocket_free_delivery_enabled,
+                          shiprocket_free_threshold: settings.shiprocket_free_threshold,
+                        },
+                        undefined,
+                        'shop_free_shipping',
+                        'ShopIndia free shipping rule saved!'
+                      )
+                    }
+                    disabled={savingKey === 'shop_free_shipping'}
+                    className="px-4 py-2 bg-[#0F2C59] hover:bg-[#1a3d73] text-white rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 shadow-xs transition-all disabled:opacity-50 cursor-pointer shrink-0"
+                  >
+                    <Save className="w-3.5 h-3.5" />
+                    <span>{savingKey === 'shop_free_shipping' ? 'Saving...' : 'Save Rule'}</span>
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
 
           {/* Card 2: Vendor Commission Matrix */}
