@@ -1,6 +1,6 @@
-import React from 'react';
-import { View, ActivityIndicator, StyleSheet } from 'react-native';
-import { NavigationContainer } from '@react-navigation/native';
+import React, { useEffect } from 'react';
+import { View, ActivityIndicator, Linking, StyleSheet } from 'react-native';
+import { NavigationContainer, createNavigationContainerRef } from '@react-navigation/native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import {
   Home,
@@ -130,8 +130,41 @@ const RiderPortalShell = () => (
   </RiderProvider>
 );
 
+export const navigationRef = createNavigationContainerRef<any>();
+
+function extractSharedProductId(url?: string | null): string | null {
+  if (!url) return null;
+  try {
+    const productPathMatch = url.match(/\/(?:api\/share\/)?product\/([^/?#]+)/i);
+    if (productPathMatch?.[1]) return decodeURIComponent(productPathMatch[1]);
+    const schemeMatch = url.match(/^shopindia:\/\/product\/([^/?#]+)/i);
+    if (schemeMatch?.[1]) return decodeURIComponent(schemeMatch[1]);
+    const qMatch = url.match(/[?&](?:productId|id)=([^&#]+)/i);
+    if (qMatch?.[1]) return decodeURIComponent(qMatch[1]);
+  } catch {}
+  return null;
+}
+
 export const RootNavigator: React.FC = () => {
-  const { loading, isAuthenticated, isGuest, activePortal } = useAuth();
+  const { loading, isAuthenticated, isGuest, activePortal, continueAsGuest } = useAuth();
+  const { setPendingProductId } = useCart();
+
+  useEffect(() => {
+    const handleIncomingUrl = (rawUrl?: string | null) => {
+      const pid = extractSharedProductId(rawUrl);
+      if (!pid) return;
+      setPendingProductId(pid);
+      if (!isAuthenticated && !isGuest) {
+        continueAsGuest();
+      } else if (activePortal !== 'rider' && navigationRef.isReady()) {
+        navigationRef.navigate('Home');
+      }
+    };
+
+    Linking.getInitialURL().then(handleIncomingUrl).catch(() => {});
+    const sub = Linking.addEventListener('url', (evt) => handleIncomingUrl(evt.url));
+    return () => sub.remove();
+  }, [isAuthenticated, isGuest, activePortal, continueAsGuest, setPendingProductId]);
 
   if (loading) {
     return (
@@ -142,7 +175,7 @@ export const RootNavigator: React.FC = () => {
   }
 
   return (
-    <NavigationContainer>
+    <NavigationContainer ref={navigationRef}>
       {!isAuthenticated && !isGuest ? (
         <PortalHubLoginScreen />
       ) : activePortal === 'rider' ? (

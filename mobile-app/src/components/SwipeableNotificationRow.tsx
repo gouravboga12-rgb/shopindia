@@ -1,4 +1,4 @@
-import React, { useRef } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -34,6 +34,15 @@ export const SwipeableNotificationRow: React.FC<SwipeableNotificationRowProps> =
 }) => {
   const translateX = useRef(new Animated.Value(0)).current;
   const deletingRef = useRef(false);
+  const [expanded, setExpanded] = useState(false);
+  const isLong = body.length > 90 || title.length > 34;
+
+  const handleRowPress = () => {
+    if (isLong) {
+      setExpanded((v) => !v);
+    }
+    onPress?.();
+  };
 
   const triggerDelete = (direction: -1 | 1) => {
     if (deletingRef.current) return;
@@ -111,7 +120,7 @@ export const SwipeableNotificationRow: React.FC<SwipeableNotificationRowProps> =
       >
         <TouchableOpacity
           activeOpacity={0.85}
-          onPress={onPress}
+          onPress={handleRowPress}
           onLongPress={confirmDelete}
           delayLongPress={380}
           style={styles.rowInner}
@@ -119,7 +128,7 @@ export const SwipeableNotificationRow: React.FC<SwipeableNotificationRowProps> =
           <View style={styles.rowHeader}>
             <View style={styles.titleRow}>
               {isUnread && <View style={[styles.dot, { backgroundColor: accentColor }]} />}
-              <Text style={styles.title} numberOfLines={1}>
+              <Text style={styles.title} numberOfLines={expanded ? undefined : 2}>
                 {title}
               </Text>
             </View>
@@ -133,14 +142,21 @@ export const SwipeableNotificationRow: React.FC<SwipeableNotificationRowProps> =
           </View>
 
           {!!body && (
-            <Text style={styles.body} numberOfLines={3}>
+            <Text style={styles.body} numberOfLines={expanded ? undefined : 3}>
               {body}
             </Text>
           )}
 
           <View style={styles.footer}>
             {!!timeText && <Text style={styles.time}>{timeText}</Text>}
-            <Text style={styles.hint}>Swipe or hold to delete</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+              {isLong && (
+                <Text style={[styles.expandTxt, { color: accentColor }]}>
+                  {expanded ? 'Show less' : 'Read full message'}
+                </Text>
+              )}
+              <Text style={styles.hint}>Swipe or hold</Text>
+            </View>
           </View>
         </TouchableOpacity>
       </Animated.View>
@@ -233,5 +249,9 @@ const styles = StyleSheet.create({
     fontSize: 10,
     color: '#CBD5E1',
     fontWeight: '600',
+  },
+  expandTxt: {
+    fontSize: 10.5,
+    fontWeight: '800',
   },
 });

@@ -112,9 +112,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       window.history.replaceState(null, '', clean);
     }
     const searchParams = new URLSearchParams(window.location.search);
-    const urlProductId = searchParams.get('productId') || searchParams.get('id');
+    const prodMatch = window.location.pathname.match(/^\/product\/([^/?#]+)/i);
+    const urlProductId = prodMatch?.[1] ? decodeURIComponent(prodMatch[1]) : (searchParams.get('productId') || searchParams.get('id'));
     const p = window.location.pathname.toLowerCase().replace(/\/$/, '') || '/';
-    if (p.startsWith('/detail') || urlProductId) return { path: 'detail' as PathType, vertical: 'shop' as VerticalType, productId: urlProductId };
+    if (p.startsWith('/detail') || p.startsWith('/product/') || urlProductId) return { path: 'detail' as PathType, vertical: 'shop' as VerticalType, productId: urlProductId };
     if (p === '/dashboard' || p === '/account') return { path: 'dashboard' as PathType, vertical: 'shop' as VerticalType };
     if (p === '/profile' || p === '/login' || p === '/signin') return { path: 'profile' as PathType, vertical: 'shop' as VerticalType };
     if (p === '/orders') return { path: 'orders' as PathType, vertical: 'shop' as VerticalType };
@@ -381,9 +382,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         window.history.replaceState(null, '', clean);
       }
       const searchParams = new URLSearchParams(window.location.search);
-      const urlProductId = searchParams.get('productId') || searchParams.get('id');
+      const prodMatch = window.location.pathname.match(/^\/product\/([^/?#]+)/i);
+      const urlProductId = prodMatch?.[1] ? decodeURIComponent(prodMatch[1]) : (searchParams.get('productId') || searchParams.get('id'));
       const p = window.location.pathname.toLowerCase().replace(/\/$/, '') || '/';
-      if (p.startsWith('/detail') || urlProductId) {
+      if (p.startsWith('/detail') || p.startsWith('/product/') || urlProductId) {
         if (urlProductId) setSelectedProductId(urlProductId);
         setCurrentPath('detail');
       } else if (p === '/dashboard' || p === '/account') setCurrentPath('dashboard');
@@ -450,8 +452,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     document.documentElement.scrollTop = 0;
     document.body.scrollTop = 0;
 
+    const activePid = productId || selectedProductId;
     const targetUrl = path === 'detail'
-      ? (productId ? `/detail?id=${productId}` : (selectedProductId ? `/detail?id=${selectedProductId}` : '/detail'))
+      ? (activePid ? `/product/${encodeURIComponent(activePid)}` : '/detail')
       : path === 'home'
       ? (currentVertical === 'shop' ? '/' : `/${currentVertical}`)
       : `/${path}`;

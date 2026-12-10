@@ -9,6 +9,7 @@ import {
   TextInput,
   Alert,
   ActivityIndicator,
+  Share,
   StyleSheet,
 } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
@@ -27,6 +28,7 @@ import {
   CheckCircle2,
   Calendar,
   Truck,
+  Share2,
 } from 'lucide-react-native';
 import { API_BASE, api } from '../api/client';
 import { useCart } from '../context/CartContext';
@@ -200,6 +202,15 @@ export const ProductDetailModal: React.FC<Props> = ({
   const showRxSection = Boolean(product.requiresPrescription || product.prescriptionOptional);
   const outOfStock = Boolean(product.isOutOfStock || (typeof product.stock === 'number' && product.stock <= 0));
 
+  const handleShareProduct = async () => {
+    const uniqueShareUrl = `${API_BASE}/api/share/product/${encodeURIComponent(product.id)}`;
+    await Share.share({
+      title: product.title,
+      message: `Check out ${product.title} (₹${Number(product.price || 0).toLocaleString('en-IN')}) on ShopIndia!\n${uniqueShareUrl}`,
+      url: uniqueShareUrl,
+    }).catch(() => {});
+  };
+
   const handleUploadRx = async () => {
     const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (!perm.granted) {
@@ -287,6 +298,13 @@ export const ProductDetailModal: React.FC<Props> = ({
                 : '🛍 SHOPINDIA'}
             </Text>
             <View style={styles.topActionRow}>
+              <TouchableOpacity
+                onPress={handleShareProduct}
+                accessibilityLabel="Share Product"
+                style={styles.closeBtn}
+              >
+                <Share2 size={17} color={COLORS.navy} />
+              </TouchableOpacity>
               {onToggleWishlist && (
                 <TouchableOpacity
                   onPress={() => onToggleWishlist(product.id)}

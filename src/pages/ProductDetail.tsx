@@ -17,6 +17,8 @@ export const ProductDetailPage: React.FC = () => {
   const { reviews, wishlist, toggleWishlist, recordView, addresses, isAuthenticated } = useCustomer();
   const isMobile = useIsMobile();
   const { products, loading } = useProducts();
+  const [directProduct, setDirectProduct] = useState<Product | null>(null);
+  const [linkCopied, setLinkCopied] = useState(false);
   const [isNotified, setIsNotified] = useState(false);
   const [isSlotPickerOpen, setIsSlotPickerOpen] = useState(false);
   const [rxModalProduct, setRxModalProduct] = useState<Product | null>(null);
@@ -54,8 +56,43 @@ export const ProductDetailPage: React.FC = () => {
 
   const cartItemCount = (cart || []).reduce((acc, item) => acc + item.quantity, 0);
 
-  // Retrieve the selected product
-  const product = products.find(p => p.id === selectedProductId);
+  // Retrieve the selected product (fallback to direct API fetch if shared link opened directly)
+  const product = products.find(p => p.id === selectedProductId) || (directProduct?.id === selectedProductId ? directProduct : undefined);
+
+  useEffect(() => {
+    setDirectProduct(null);
+    if (!selectedProductId) return;
+    if (!products.some(p => p.id === selectedProductId)) {
+      api.get<Product>(`/api/products/${encodeURIComponent(selectedProductId)}`)
+        .then((res) => {
+          if (res?.id) setDirectProduct(res);
+        })
+        .catch(() => {});
+    }
+  }, [selectedProductId, products]);
+
+  const handleShareProduct = async () => {
+    if (!product) return;
+    const uniqueUrl = `${window.location.origin}/product/${encodeURIComponent(product.id)}`;
+    const shareTitle = `${product.title} — ₹${Number(product.price || 0).toLocaleString('en-IN')}`;
+    try {
+      if (navigator.share) {
+        await navigator.share({
+          title: shareTitle,
+          text: `Check out ${product.title} on ShopIndia:`,
+          url: uniqueUrl,
+        });
+        return;
+      }
+    } catch (err: any) {
+      if (err?.name === 'AbortError') return;
+    }
+    try {
+      await navigator.clipboard?.writeText(uniqueUrl);
+      setLinkCopied(true);
+      setTimeout(() => setLinkCopied(false), 2200);
+    } catch {}
+  };
   const isWishlisted = product ? wishlist.includes(product.id) : false;
   const discount = product ? Math.round(((product.originalPrice - product.price) / product.originalPrice) * 100) : 0;
   const isServices = currentVertical === 'services' || product?.vertical === 'services' || (product as any)?.type === 'hvac_service' || (product as any)?.fulfillmentType === 'hvac_service';
@@ -436,14 +473,25 @@ export const ProductDetailPage: React.FC = () => {
           {/* Left Column: Image & Checkout Buttons (Span 2) */}
           <div className="col-span-2 flex flex-col gap-5">
             <div className="border rounded-[20px] p-6 aspect-square flex items-center justify-center relative bg-white border-brand-border shadow-premium overflow-hidden">
-              {/* Floating Wishlist Heart */}
-              <motion.button
-                whileTap={{ scale: 0.85 }}
-                onClick={() => product && toggleWishlist(product.id)}
-                className="absolute top-4 right-4 p-2.5 rounded-full bg-white text-zinc-400 hover:text-brand-red shadow-soft border border-brand-border transition-colors z-20"
-              >
-                <Heart size={16} className={isWishlisted ? "fill-brand-red text-brand-red" : ""} />
-              </motion.button>
+              {/* Floating Wishlist Heart & Share Link */}
+              <div className="absolute top-4 right-4 flex items-center gap-2 z-20">
+                <motion.button
+                  whileTap={{ scale: 0.9 }}
+                  onClick={handleShareProduct}
+                  title="Share unique product link"
+                  className="p-2.5 rounded-full bg-white text-zinc-600 hover:text-brand-blue shadow-soft border border-brand-border transition-colors flex items-center gap-1 cursor-pointer"
+                >
+                  <Share2 size={16} />
+                  {linkCopied && <span className="text-[10px] font-bold text-emerald-600 pr-0.5">Copied!</span>}
+                </motion.button>
+                <motion.button
+                  whileTap={{ scale: 0.85 }}
+                  onClick={() => product && toggleWishlist(product.id)}
+                  className="p-2.5 rounded-full bg-white text-zinc-400 hover:text-brand-red shadow-soft border border-brand-border transition-colors cursor-pointer"
+                >
+                  <Heart size={16} className={isWishlisted ? "fill-brand-red text-brand-red" : ""} />
+                </motion.button>
+              </div>
 
               {activeMedia?.type === 'video' ? (
                 <video
@@ -916,14 +964,16 @@ export const ProductDetailPage: React.FC = () => {
               )}
             </button>
             <button
-              onClick={() => {
-                if (navigator.share) {
-                  navigator.share({ title: product?.title || 'ShopIndia', url: window.location.href }).catch(() => { });
-                }
-              }}
-              className="w-9 h-9 rounded-full flex items-center justify-center transition-colors active:scale-95 bg-slate-100 hover:bg-slate-200 text-zinc-700 cursor-pointer"
+              onClick={handleShareProduct}
+              title="Share product link"
+              className="w-9 h-9 rounded-full flex items-center justify-center transition-colors active:scale-95 bg-slate-100 hover:bg-slate-200 text-zinc-700 cursor-pointer relative"
             >
               <Share2 size={16} strokeWidth={2.5} className="text-zinc-700" />
+              {linkCopied && (
+                <span className="absolute -bottom-6 right-0 bg-emerald-600 text-white text-[9px] font-bold px-1.5 py-0.5 rounded whitespace-nowrap shadow">
+                  Copied!
+                </span>
+              )}
             </button>
           </div>
         </div>

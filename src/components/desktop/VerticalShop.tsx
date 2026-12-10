@@ -495,14 +495,14 @@ export const VerticalShop: React.FC = () => {
                 View All Brands
               </button>
             </div>
-            <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-3.5">
+            <div className="flex overflow-x-auto no-scrollbar gap-3.5 pb-1 scroll-smooth">
               {topBrands.map(b => {
                 const logoUrl = b.logo || BRAND_LOGOS[b.name] || BRAND_LOGOS[b.name.replace(/[’']/g, "'")];
                 return (
                   <div
                     key={b.name}
                     onClick={() => { setSearchQuery(b.name); navigateTo('search'); }}
-                    className="h-20 rounded-xl border border-brand-border/80 bg-slate-50/70 hover:bg-white hover:border-brand-blue/40 flex flex-col items-center justify-center cursor-pointer hover:shadow-soft transition-all group px-2 text-center active:scale-95 gap-1.5"
+                    className="h-20 min-w-[136px] flex-1 shrink-0 rounded-xl border border-brand-border/80 bg-slate-50/70 hover:bg-white hover:border-brand-blue/40 flex flex-col items-center justify-center cursor-pointer hover:shadow-soft transition-all group px-3 text-center active:scale-95 gap-1.5"
                   >
                     <div className="h-7 w-full flex items-center justify-center px-2">
                       {logoUrl ? (

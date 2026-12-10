@@ -31,6 +31,8 @@ interface CartContextValue {
   removeFromCart: (productId: string) => void;
   clearCart: () => void;
   getItemQty: (productId: string) => number;
+  pendingProductId: string | null;
+  setPendingProductId: (id: string | null) => void;
 }
 
 const DEFAULT_LOCATION: SelectedLocation = {
@@ -47,6 +49,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [items, setItems] = useState<CartItem[]>([]);
   const [activeVertical, setActiveVertical] = useState<VerticalType>('shop');
   const [selectedLocation, setSelectedLocationState] = useState<SelectedLocation>(DEFAULT_LOCATION);
+  const [pendingProductId, setPendingProductId] = useState<string | null>(null);
 
   useEffect(() => {
     (async () => {
@@ -278,6 +281,8 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
         removeFromCart,
         clearCart,
         getItemQty,
+        pendingProductId,
+        setPendingProductId,
       }}
     >
       {children}

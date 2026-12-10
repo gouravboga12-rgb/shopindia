@@ -387,17 +387,21 @@ export const RiderOrdersScreen: React.FC = () => {
               const tok = String(rawNo).replace(/^OD-/, '').slice(-4) || '9786';
               return (
                 <View key={t.id} style={styles.card}>
-                  <View style={styles.rowBetween}>
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1 }}>
+                  <View style={[styles.rowBetween, { gap: 10 }]}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1, minWidth: 0 }}>
                       <CheckCircle2 size={15} color={COLORS.quickGreen} />
                       <View style={styles.tokenChip}>
                         <Text style={styles.tokenChipTxt}>#{tok}</Text>
                       </View>
-                      <Text style={styles.title} numberOfLines={1}>
+                      <Text
+                        style={[styles.title, { flex: 1, flexShrink: 1 }]}
+                        numberOfLines={1}
+                        ellipsizeMode="middle"
+                      >
                         Order #{rawNo}
                       </Text>
                     </View>
-                    <View style={{ alignItems: 'flex-end' }}>
+                    <View style={{ alignItems: 'flex-end', flexShrink: 0 }}>
                       <Text style={styles.fee}>+₹{Number(t.deliveryFee || 0)}</Text>
                       <Text style={styles.meta}>Credited</Text>
                     </View>
@@ -430,8 +434,8 @@ export const RiderOrdersScreen: React.FC = () => {
                 item.entryType === 'cash_collection' || item.clearanceMode === 'customer_cash';
               return (
                 <View key={item.id} style={styles.card}>
-                  <View style={styles.rowBetween}>
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7, flex: 1 }}>
+                  <View style={[styles.rowBetween, { gap: 10 }]}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7, flex: 1, minWidth: 0 }}>
                       <View
                         style={[
                           styles.codIcon,
@@ -444,17 +448,17 @@ export const RiderOrdersScreen: React.FC = () => {
                           <CreditCard size={15} color="#047857" />
                         )}
                       </View>
-                      <View style={{ flex: 1 }}>
-                        <Text style={styles.title}>
+                      <View style={{ flex: 1, minWidth: 0 }}>
+                        <Text style={styles.title} numberOfLines={1}>
                           {isCollection ? 'Customer Cash Collected' : 'Online Float Settlement'}
                         </Text>
-                        <Text style={styles.meta}>
+                        <Text style={styles.meta} numberOfLines={1}>
                           {item.displayStatus ||
                             (isCollection ? 'Cash in Pocket (Auto-Offset)' : 'Settled Online')}
                         </Text>
                       </View>
                     </View>
-                    <View style={{ alignItems: 'flex-end' }}>
+                    <View style={{ alignItems: 'flex-end', flexShrink: 0 }}>
                       <Text
                         style={[
                           styles.fee,

@@ -51,6 +51,8 @@ export const CustomerHomeScreen: React.FC = () => {
     updateQty,
     getItemQty,
     itemCount,
+    pendingProductId,
+    setPendingProductId,
   } = useCart();
   const { unreadCount } = useNotifications();
 
@@ -121,6 +123,38 @@ export const CustomerHomeScreen: React.FC = () => {
   useEffect(() => {
     fetchStorefront();
   }, [fetchStorefront]);
+
+  // Open exact shared product when launched via deep link (shopindia://product/:id)
+  useEffect(() => {
+    if (!pendingProductId) return;
+    let active = true;
+    const pid = pendingProductId;
+    setPendingProductId(null);
+
+    const existing = products.find((p) => p.id === pid);
+    if (existing) {
+      if (existing.vertical && existing.vertical !== activeVertical) {
+        setActiveVertical(existing.vertical);
+      }
+      setDetailProduct(existing);
+      return;
+    }
+
+    api
+      .get<Product>(`/api/products/${encodeURIComponent(pid)}`)
+      .then((prod) => {
+        if (!active || !prod?.id) return;
+        if (prod.vertical && prod.vertical !== activeVertical) {
+          setActiveVertical(prod.vertical);
+        }
+        setDetailProduct(prod);
+      })
+      .catch(() => {});
+
+    return () => {
+      active = false;
+    };
+  }, [pendingProductId, products, activeVertical, setActiveVertical, setPendingProductId]);
 
   const handleToggleWishlist = async (productId: string) => {
     const exists = wishlistIds.includes(productId);
@@ -248,15 +282,21 @@ export const CustomerHomeScreen: React.FC = () => {
                       ShopIndia
                     </SvgText>
                     <Path
-                      d="M35 26 C48 33.5, 72 33.5, 85 26 C72 30.8, 48 30.8, 35 26 Z"
+                      d="M34 26 C48 34, 72 34, 86 26 C72 31, 48 31, 34 26 Z"
                       fill={active ? '#FBBF24' : '#EA580C'}
                     />
                     <Path
-                      d="M82 25 L86.5 26 L83.5 29.5"
+                      d="M32 28.5 Q34 25 37.5 26"
                       stroke={active ? '#FBBF24' : '#EA580C'}
-                      strokeWidth="1.6"
+                      strokeWidth="1.8"
                       strokeLinecap="round"
-                      strokeLinejoin="round"
+                      fill="none"
+                    />
+                    <Path
+                      d="M88 28.5 Q86 25 82.5 26"
+                      stroke={active ? '#FBBF24' : '#EA580C'}
+                      strokeWidth="1.8"
+                      strokeLinecap="round"
                       fill="none"
                     />
                   </Svg>

@@ -455,7 +455,7 @@ export const VerticalShopMobile: React.FC = () => {
               <ChevronRight size={11} />
             </button>
           </div>
-          <div className="grid grid-cols-4 gap-2">
+          <div className="flex overflow-x-auto no-scrollbar gap-2.5 pb-1 scroll-smooth">
             {topBrands.map((b) => {
               const logoUrl = b.logo || BRAND_LOGOS[b.name] || BRAND_LOGOS[b.name.replace(/[’']/g, "'")];
               return (
@@ -465,7 +465,7 @@ export const VerticalShopMobile: React.FC = () => {
                     setSearchQuery(b.name);
                     navigateTo('search');
                   }}
-                  className="h-16 rounded-xl border border-brand-border/80 bg-slate-50/70 active:scale-95 hover:border-brand-blue/40 flex flex-col items-center justify-center cursor-pointer px-1.5 text-center gap-1 transition-all"
+                  className="h-16 min-w-[84px] shrink-0 rounded-xl border border-brand-border/80 bg-slate-50/70 active:scale-95 hover:border-brand-blue/40 flex flex-col items-center justify-center cursor-pointer px-2 text-center gap-1 transition-all"
                 >
                   <div className="h-6 w-full flex items-center justify-center px-1">
                     {logoUrl ? (

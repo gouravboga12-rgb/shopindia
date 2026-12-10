@@ -52,6 +52,7 @@ app.use('/api/auth', require('./routes/auth'));
 // Public storefront + customer auth
 app.use('/api/customer', require('./routes/customer-auth'));
 app.use('/api/products', require('./routes/products'));
+app.use('/api/share', require('./routes/share'));
 app.use('/api/categories', require('./routes/categories'));
 app.use('/api/brands', require('./routes/brands'));
 app.use('/api/banners', require('./routes/banners'));

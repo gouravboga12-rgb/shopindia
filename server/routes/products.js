@@ -65,6 +65,138 @@ function parseProductDescription(raw) {
   return { description: raw, showcaseReviews: [] };
 }
 
+/**
+ * Format a Prisma product record for API responses (used by catalog list and single-product deep link lookup)
+ */
+function formatProductRecord(p, options = {}) {
+  const {
+    vertical = mapVertical(p.fulfillmentType),
+    subVertical = mapSubVertical(p.fulfillmentType, p.category, p.tags, p.name),
+    distanceKm = null,
+    isServiceAvailable = true,
+    nearbyTechniciansCount = 0,
+  } = options;
+
+  let resolvedCategory = p.category?.name || '';
+  if (!resolvedCategory && p.tags && p.tags.length) {
+    const genericTags = new Set([
+      'food', 'grocery', 'pharmacy', 'home_service', 'vehicle_service',
+      'retail', 'veg', 'non-veg', 'rx', 'car', 'bike', 'both',
+    ]);
+    const specificTag = p.tags.find((t) => !genericTags.has(t.toLowerCase()));
+    resolvedCategory = specificTag || p.tags[0];
+  }
+  if (!resolvedCategory && p.vendor?.category) resolvedCategory = p.vendor.category;
+
+  let prepTime = '10-15 min';
+  if (vertical === 'quick') {
+    if (distanceKm != null) {
+      if (distanceKm <= 5) prepTime = '10-15 min';
+      else if (distanceKm <= 15) prepTime = '25-35 min';
+      else if (distanceKm <= 50) prepTime = '45-60 min';
+      else prepTime = 'Same-Day Express';
+    } else {
+      prepTime = subVertical === 'food' ? '20-30 min' : '10-15 min';
+    }
+  } else if (vertical === 'services') {
+    prepTime = isServiceAvailable ? 'Arrives in 45 min' : 'Currently Unavailable';
+  } else {
+    prepTime = '2-4 days';
+  }
+
+  const { description: cleanDesc, showcaseReviews } = parseProductDescription(p.description);
+  const cleanMerchantPrice = (vertical === 'shop' || vertical === 'quick') && p.vendorPrice != null && p.vendorPrice > 0
+    ? p.vendorPrice
+    : p.basePrice;
+
+  return {
+    id: p.id,
+    title: p.name,
+    name: p.name,
+    description: cleanDesc,
+    showcaseReviews: showcaseReviews || [],
+    price: cleanMerchantPrice,
+    originalPrice: p.mrp || cleanMerchantPrice,
+    rating: p.ratingAvg,
+    ratingCount: p.ratingCount,
+    image: p.images && p.images.length ? p.images[0].url : '',
+    images: p.images && p.images.length ? p.images.map((img) => img.url) : [],
+    videoUrl: p.videoUrl || null,
+    category: resolvedCategory,
+    categoryId: p.categoryId,
+    brand: p.brand || (() => {
+      const lowerName = (p.name || '').toLowerCase();
+      if (lowerName.includes('iphone') || lowerName.includes('ipad') || lowerName.includes('apple')) return 'Apple';
+      if (lowerName.includes('samsung') || lowerName.includes('galaxy')) return 'Samsung';
+      if (lowerName.includes('oneplus') || lowerName.includes('nord')) return 'OnePlus';
+      if (lowerName.includes('levis') || lowerName.includes("levi's")) return "Levi's";
+      if (lowerName.includes('lego')) return 'LEGO';
+      if (lowerName.includes('wildcraft')) return 'Wildcraft';
+      if (lowerName.includes('boat')) return 'boAt';
+      if (lowerName.includes('nike')) return 'Nike';
+      if (lowerName.includes('puma')) return 'Puma';
+      if (lowerName.includes('sony')) return 'Sony';
+      return '';
+    })(),
+    vertical,
+    subVertical,
+    stock: p.stock,
+    isOutOfStock: p.isOutOfStock || p.stock <= 0,
+    weightGrams: p.weightGrams || null,
+    lengthCm: p.lengthCm || null,
+    breadthCm: p.breadthCm || null,
+    heightCm: p.heightCm || null,
+    isAssured: false,
+    vendor: {
+      id: p.vendor?.id,
+      name: p.vendor?.businessName,
+      city: p.vendor?.city,
+      pincode: p.vendor?.pincode,
+      lat: p.vendor?.lat,
+      lng: p.vendor?.lng,
+      deliveryRadiusKm: p.vendor?.deliveryRadiusKm || 10,
+      isOnline: p.vendor?.isOnline !== false,
+      distanceKm: distanceKm != null ? distanceKm : undefined,
+    },
+    distanceKm: distanceKm != null ? distanceKm : undefined,
+    isServiceAvailable: vertical === 'services' ? isServiceAvailable : undefined,
+    nearbyTechniciansCount: vertical === 'services' ? nearbyTechniciansCount : undefined,
+    isVeg: (() => {
+      const tagsLower = (p.tags || []).map((t) => t.toLowerCase().trim());
+      if (tagsLower.some((t) => t === 'non-veg' || t === 'nonveg' || t === 'non veg')) return false;
+      return true;
+    })(),
+    prepTime,
+    restaurantName: subVertical === 'food' ? p.brand || 'ShopIndia Cloud Kitchen' : undefined,
+    cuisine: subVertical === 'food' ? p.tags?.[0] || 'Indian & Continental' : undefined,
+    requiresPrescription: (() => {
+      if (subVertical !== 'pharmacy') return false;
+      const tags = (p.tags || []).map((t) => t.toLowerCase().trim());
+      if (tags.includes('rx_required') || tags.includes('rx') || tags.includes('prescription_required')) return true;
+      if (tags.includes('rx_optional') || tags.includes('prescription_optional') || tags.includes('otc')) return false;
+      return p.name.toLowerCase().includes('tablet') || p.name.toLowerCase().includes('capsule');
+    })(),
+    prescriptionOptional: (() => {
+      if (subVertical !== 'pharmacy') return false;
+      const tags = (p.tags || []).map((t) => t.toLowerCase().trim());
+      return tags.includes('rx_optional') || tags.includes('prescription_optional');
+    })(),
+    dosageForm: subVertical === 'pharmacy' ? (p.name.includes('Syrup') ? 'Syrup' : 'Tablet / Capsule') : undefined,
+    packSize: subVertical === 'pharmacy' ? '10 Units / Strip' : undefined,
+    serviceType: subVertical === 'vehicle_service' ? 'vehicle' : vertical === 'services' ? 'home' : undefined,
+    serviceSlots:
+      p.serviceSlots && p.serviceSlots.length > 0
+        ? p.serviceSlots
+        : vertical === 'services'
+        ? ['08:00 AM', '10:00 AM', '01:00 PM', '04:00 PM', '06:00 PM']
+        : [],
+    durationEstimate: p.durationEstimate || (vertical === 'services' ? '45 - 90 mins' : undefined),
+    warrantyDays: vertical === 'services' ? 30 : undefined,
+    vehicleType: subVertical === 'vehicle_service' ? 'both' : undefined,
+    serviceLocationType: subVertical === 'vehicle_service' ? 'both' : undefined,
+  };
+}
+
 /** GET /api/products — public storefront catalog */
 router.get('/', async (req, res) => {
   try {
@@ -223,142 +355,58 @@ router.get('/', async (req, res) => {
         }
       }
 
-      // Traditional products (Shop / Pan-India) remain universally visible across India!
-
-      // Determine clean category display name
-      let resolvedCategory = p.category?.name || '';
-      if (!resolvedCategory && p.tags && p.tags.length) {
-        const genericTags = new Set([
-          'food', 'grocery', 'pharmacy', 'home_service', 'vehicle_service',
-          'retail', 'veg', 'non-veg', 'rx', 'car', 'bike', 'both',
-        ]);
-        const specificTag = p.tags.find((t) => !genericTags.has(t.toLowerCase()));
-        if (specificTag) resolvedCategory = specificTag;
-        else resolvedCategory = p.tags[0];
-      }
-      if (!resolvedCategory && p.vendor?.category) resolvedCategory = p.vendor.category;
-
-      // Dynamic preparation / delivery time estimate based on distance
-      let prepTime = '10-15 min';
-      if (vertical === 'quick') {
-        if (distanceKm != null) {
-          if (distanceKm <= 5) prepTime = '10-15 min';
-          else if (distanceKm <= 15) prepTime = '25-35 min';
-          else if (distanceKm <= 50) prepTime = '45-60 min';
-          else prepTime = 'Same-Day Express';
-        } else {
-          prepTime = subVertical === 'food' ? '20-30 min' : '10-15 min';
-        }
-      } else if (vertical === 'services') {
-        prepTime = isServiceAvailable ? 'Arrives in 45 min' : 'Currently Unavailable';
-      } else {
-        prepTime = '2-4 days';
-      }
-
-      const { description: cleanDesc, showcaseReviews } = parseProductDescription(p.description);
-
-      const cleanMerchantPrice = (vertical === 'shop' || vertical === 'quick') && p.vendorPrice != null && p.vendorPrice > 0
-        ? p.vendorPrice
-        : p.basePrice;
-
-      mapped.push({
-        id: p.id,
-        title: p.name,
-        name: p.name,
-        description: cleanDesc,
-        showcaseReviews: showcaseReviews || [],
-        price: cleanMerchantPrice,
-        originalPrice: p.mrp || cleanMerchantPrice,
-        rating: p.ratingAvg,
-        ratingCount: p.ratingCount,
-        image: p.images && p.images.length ? p.images[0].url : '',
-        images: p.images && p.images.length ? p.images.map(img => img.url) : [],
-        videoUrl: p.videoUrl || null,
-        category: resolvedCategory,
-        categoryId: p.categoryId,
-        brand: p.brand || (() => {
-          const lowerName = (p.name || '').toLowerCase();
-          if (lowerName.includes('iphone') || lowerName.includes('ipad') || lowerName.includes('apple')) return 'Apple';
-          if (lowerName.includes('samsung') || lowerName.includes('galaxy')) return 'Samsung';
-          if (lowerName.includes('oneplus') || lowerName.includes('nord')) return 'OnePlus';
-          if (lowerName.includes('levis') || lowerName.includes("levi's")) return "Levi's";
-          if (lowerName.includes('lego')) return 'LEGO';
-          if (lowerName.includes('wildcraft')) return 'Wildcraft';
-          if (lowerName.includes('boat')) return 'boAt';
-          if (lowerName.includes('nike')) return 'Nike';
-          if (lowerName.includes('puma')) return 'Puma';
-          if (lowerName.includes('sony')) return 'Sony';
-          return '';
-        })(),
-        vertical,
-        subVertical,
-        stock: p.stock,
-        isOutOfStock: p.isOutOfStock || p.stock <= 0,
-        weightGrams: p.weightGrams || null,
-        lengthCm: p.lengthCm || null,
-        breadthCm: p.breadthCm || null,
-        heightCm: p.heightCm || null,
-        isAssured: false,
-        // Hyper-local vendor metadata
-        vendor: {
-          id: p.vendor?.id,
-          name: p.vendor?.businessName,
-          city: p.vendor?.city,
-          pincode: p.vendor?.pincode,
-          lat: p.vendor?.lat,
-          lng: p.vendor?.lng,
-          deliveryRadiusKm: p.vendor?.deliveryRadiusKm || 10,
-          isOnline: p.vendor?.isOnline !== false,
-          distanceKm: distanceKm != null ? distanceKm : undefined,
-        },
-        distanceKm: distanceKm != null ? distanceKm : undefined,
-        isServiceAvailable: vertical === 'services' ? isServiceAvailable : undefined,
-        nearbyTechniciansCount: vertical === 'services' ? nearbyTechniciansCount : undefined,
-        // Specific metadata inferred or default
-        isVeg: (() => {
-          const tagsLower = (p.tags || []).map(t => t.toLowerCase().trim());
-          const hasNonVeg = tagsLower.some(t => t === 'non-veg' || t === 'nonveg' || t === 'non veg');
-          if (hasNonVeg) return false;
-          const hasVeg = tagsLower.some(t => t === 'veg' || t === 'pure veg');
-          if (hasVeg) return true;
-          return true;
-        })(),
-        prepTime,
-        restaurantName: subVertical === 'food' ? p.brand || 'ShopIndia Cloud Kitchen' : undefined,
-        cuisine: subVertical === 'food' ? p.tags?.[0] || 'Indian & Continental' : undefined,
-        requiresPrescription: (() => {
-          if (subVertical !== 'pharmacy') return false;
-          const tags = (p.tags || []).map(t => t.toLowerCase().trim());
-          if (tags.includes('rx_required') || tags.includes('rx') || tags.includes('prescription_required')) return true;
-          if (tags.includes('rx_optional') || tags.includes('prescription_optional') || tags.includes('otc')) return false;
-          // Fallback heuristic for tablets/capsules if tag not explicitly set
-          return p.name.toLowerCase().includes('tablet') || p.name.toLowerCase().includes('capsule');
-        })(),
-        prescriptionOptional: (() => {
-          if (subVertical !== 'pharmacy') return false;
-          const tags = (p.tags || []).map(t => t.toLowerCase().trim());
-          return tags.includes('rx_optional') || tags.includes('prescription_optional');
-        })(),
-        dosageForm: subVertical === 'pharmacy' ? (p.name.includes('Syrup') ? 'Syrup' : 'Tablet / Capsule') : undefined,
-        packSize: subVertical === 'pharmacy' ? '10 Units / Strip' : undefined,
-        serviceType: subVertical === 'vehicle_service' ? 'vehicle' : vertical === 'services' ? 'home' : undefined,
-        serviceSlots:
-          p.serviceSlots && p.serviceSlots.length > 0
-            ? p.serviceSlots
-            : vertical === 'services'
-            ? ['08:00 AM', '10:00 AM', '01:00 PM', '04:00 PM', '06:00 PM']
-            : [],
-        durationEstimate: p.durationEstimate || (vertical === 'services' ? '45 - 90 mins' : undefined),
-        warrantyDays: vertical === 'services' ? 30 : undefined,
-        vehicleType: subVertical === 'vehicle_service' ? 'both' : undefined,
-        serviceLocationType: subVertical === 'vehicle_service' ? 'both' : undefined,
-      });
+      mapped.push(
+        formatProductRecord(p, {
+          vertical,
+          subVertical,
+          distanceKm,
+          isServiceAvailable,
+          nearbyTechniciansCount,
+        })
+      );
     }
 
     res.json(mapped);
   } catch (err) {
     console.error('[Products] GET error:', err);
     res.status(500).json({ error: err.message });
+  }
+});
+
+/**
+ * GET /api/products/:id — Retrieve single product by exact unique ID (used by shared links & deep links)
+ */
+router.get('/:id', async (req, res) => {
+  try {
+    const product = await prisma.product.findUnique({
+      where: { id: req.params.id },
+      include: {
+        images: { orderBy: { displayOrder: 'asc' } },
+        vendor: {
+          select: {
+            id: true,
+            businessName: true,
+            category: true,
+            city: true,
+            pincode: true,
+            lat: true,
+            lng: true,
+            deliveryRadiusKm: true,
+            supportsQuick: true,
+            isActive: true,
+            isOnline: true,
+          },
+        },
+        category: { select: { id: true, name: true, slug: true, vertical: true } },
+      },
+    });
+    if (!product || product.status !== 'active') {
+      return res.status(404).json({ error: 'Product not found' });
+    }
+    return res.json(formatProductRecord(product));
+  } catch (err) {
+    console.error('[Products] GET /:id error:', err);
+    return res.status(500).json({ error: 'Failed to load product' });
   }
 });
 

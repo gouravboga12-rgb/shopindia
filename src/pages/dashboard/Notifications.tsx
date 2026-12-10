@@ -83,11 +83,11 @@ export const NotificationsPage: React.FC = () => {
             <div key={n.id} onClick={() => !n.isRead && markNotificationRead(n.id)} className={`bg-white border rounded-card shadow-premium p-4 flex items-start gap-3 cursor-pointer transition-colors ${n.isRead ? 'border-brand-border opacity-75' : 'border-brand-blue/20 bg-blue-50/20'}`}>
               <div className="w-9 h-9 rounded-xl bg-brand-blue/5 text-brand-blue flex items-center justify-center flex-shrink-0">{meta.icon}</div>
               <div className="flex-1 min-w-0">
-                <div className="flex items-center justify-between gap-2">
-                  <p className="text-xs font-bold text-brand-graphite">{n.title}</p>
-                  {!n.isRead && <span className="w-2 h-2 rounded-full bg-brand-blue flex-shrink-0" />}
+                <div className="flex items-start justify-between gap-2">
+                  <p className="text-xs font-bold text-brand-graphite break-words">{n.title}</p>
+                  {!n.isRead && <span className="w-2 h-2 rounded-full bg-brand-blue flex-shrink-0 mt-1" />}
                 </div>
-                <p className="text-xs text-brand-slate mt-0.5">{n.message}</p>
+                <p className="text-xs text-brand-slate mt-0.5 break-words whitespace-pre-line">{n.message}</p>
                 <div className="flex items-center gap-2 mt-1.5">
                   <Badge tone="slate">{meta.label}</Badge>
                   <span className="text-xs text-brand-slate">{n.createdAt ? new Date(n.createdAt).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'Recently'}</span>

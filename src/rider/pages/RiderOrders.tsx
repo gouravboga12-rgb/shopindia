@@ -390,18 +390,18 @@ export const RiderOrders: React.FC<RiderOrdersProps> = ({ initialTab = 'trips' }
                   const rawOrderNo = order.orderNumber || order.order?.orderNumber || (order.orderId ? order.orderId.slice(0, 8) : '') || (order.id ? order.id.slice(0, 8) : '');
                   const token = (order.orderNumber || order.order?.orderNumber || '').replace(/^OD-/, '').slice(-4) || (rawOrderNo ? rawOrderNo.slice(-4) : '9786');
                   return (
-                    <div key={order.id} className="py-3 flex items-center justify-between">
-                      <div>
-                        <div className="flex items-center gap-2">
+                    <div key={order.id} className="py-3 flex items-center justify-between gap-3">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2 min-w-0">
                           <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                          <span className="px-1.5 py-0.5 bg-orange-100 text-orange-900 border border-orange-300 font-black rounded text-[10px] font-mono">
+                          <span className="px-1.5 py-0.5 bg-orange-100 text-orange-900 border border-orange-300 font-black rounded text-[10px] font-mono shrink-0">
                             Token: #{token}
                           </span>
-                          <span className="text-xs sm:text-sm font-bold text-slate-900 truncate max-w-[140px] sm:max-w-none">
+                          <span className="text-xs sm:text-sm font-bold text-slate-900 truncate min-w-0">
                             Order #{rawOrderNo}
                           </span>
                         </div>
-                        <p className="text-xs text-slate-600 mt-0.5 truncate max-w-[200px] sm:max-w-md">
+                        <p className="text-xs text-slate-600 mt-0.5 truncate">
                           {order.pickupName} ➔ {order.dropoffName}
                         </p>
                         <span className="text-[10px] text-slate-400">
@@ -414,7 +414,7 @@ export const RiderOrders: React.FC<RiderOrdersProps> = ({ initialTab = 'trips' }
                         </span>
                       </div>
 
-                      <div className="text-right">
+                      <div className="text-right shrink-0">
                         <span className="text-sm font-black text-emerald-600">+₹{order.deliveryFee}</span>
                         <span className="block text-[10px] text-slate-400 font-medium">Credited</span>
                       </div>

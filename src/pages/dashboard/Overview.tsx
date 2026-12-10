@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { useCustomer } from '../../context/CustomerContext';
 import { useApp } from '../../context/AppContext';
 import { SectionCard, Badge, statusTone } from '../../components/dashboard/DashboardUI';
@@ -12,6 +12,7 @@ import { motion } from 'framer-motion';
 export const OverviewPage: React.FC<{ onNavigate: (t: DashboardTab) => void }> = ({ onNavigate }) => {
   const { profile, notifications, unread, wishlist } = useCustomer();
   const { cart, orders } = useApp();
+  const [expandedNotifId, setExpandedNotifId] = useState<string | null>(null);
 
   const cartCount = cart.reduce((s, i) => s + i.quantity, 0);
   const recentOrders = [...orders].slice(0, 3);
@@ -126,15 +127,24 @@ export const OverviewPage: React.FC<{ onNavigate: (t: DashboardTab) => void }> =
         action={<button onClick={() => onNavigate('notifications')} className="text-xs font-bold text-brand-blue inline-flex items-center gap-1">View all <ChevronRight className="w-3 h-3" /></button>}
       >
         <div className="flex flex-col gap-3">
-          {recentNotifs.map((n) => (
-            <div key={n.id} className="flex items-start gap-3">
-              <div className={`mt-1.5 w-2 h-2 rounded-full flex-shrink-0 ${n.isRead ? 'bg-slate-200' : 'bg-brand-blue'}`} />
-              <div className="min-w-0">
-                <p className="text-xs font-bold text-brand-graphite">{n.title}</p>
-                <p className="text-xs text-brand-slate line-clamp-1">{n.message}</p>
+          {recentNotifs.map((n) => {
+            const isExpanded = expandedNotifId === n.id;
+            return (
+              <div
+                key={n.id}
+                onClick={() => setExpandedNotifId(isExpanded ? null : n.id)}
+                className="flex items-start gap-3 cursor-pointer"
+              >
+                <div className={`mt-1.5 w-2 h-2 rounded-full flex-shrink-0 ${n.isRead ? 'bg-slate-200' : 'bg-brand-blue'}`} />
+                <div className="min-w-0 flex-1">
+                  <p className="text-xs font-bold text-brand-graphite break-words">{n.title}</p>
+                  <p className={`text-xs text-brand-slate break-words ${isExpanded ? 'whitespace-pre-line' : 'line-clamp-2'}`}>
+                    {n.message}
+                  </p>
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
           {notifications.length === 0 && <p className="text-xs text-brand-slate">No notifications.</p>}
         </div>
       </SectionCard>

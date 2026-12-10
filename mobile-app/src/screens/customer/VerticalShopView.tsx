@@ -548,7 +548,11 @@ export const VerticalShopView: React.FC<Props> = ({
               <ChevronRight size={12} color={COLORS.shopBlue} />
             </TouchableOpacity>
           </View>
-          <View style={styles.brandGrid4}>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.brandScrollRow}
+          >
             {topBrands.map((b) => {
               const bKey = normalizeBrand(b.name);
               const badgeColor = BRAND_COLORS[bKey] || COLORS.navy;
@@ -557,7 +561,7 @@ export const VerticalShopView: React.FC<Props> = ({
                   key={b.name}
                   activeOpacity={0.85}
                   onPress={() => onSearchBrand(b.name)}
-                  style={styles.brandCardTile}
+                  style={styles.brandCardScrollTile}
                 >
                   <View style={styles.brandLogoFrame}>
                     <BrandLogo name={b.name} logo={b.logo} color={badgeColor} />
@@ -568,7 +572,7 @@ export const VerticalShopView: React.FC<Props> = ({
                 </TouchableOpacity>
               );
             })}
-          </View>
+          </ScrollView>
         </View>
       )}
 
@@ -1026,22 +1030,22 @@ const styles = StyleSheet.create({
     borderColor: COLORS.border,
     gap: 12,
   },
-  brandGrid4: {
+  brandScrollRow: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
+    gap: 10,
+    paddingRight: 4,
   },
-  brandCardTile: {
-    width: '23.2%',
-    height: 62,
-    borderRadius: 12,
+  brandCardScrollTile: {
+    width: 92,
+    height: 68,
+    borderRadius: 14,
     borderWidth: 1,
     borderColor: COLORS.border,
     backgroundColor: '#F8FAFC',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 4,
-    gap: 4,
+    paddingHorizontal: 6,
+    gap: 5,
   },
   brandLogoFrame: {
     height: 24,
