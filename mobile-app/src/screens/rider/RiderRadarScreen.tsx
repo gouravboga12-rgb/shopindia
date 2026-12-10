@@ -5,6 +5,7 @@ import {
   Animated,
   Easing,
   Image,
+  Linking,
   Modal,
   RefreshControl,
   ScrollView,
@@ -63,7 +64,7 @@ export const RiderRadarScreen: React.FC = () => {
     declineOrder,
     startServiceJob,
   } = useRider();
-  const { serverNotifications, unreadCount, refreshNotifications } = useNotifications();
+  const { serverNotifications, unreadCount, pushStatus, refreshNotifications } = useNotifications();
 
   const [refreshing, setRefreshing] = useState(false);
   const [syncingGps, setSyncingGps] = useState(false);
@@ -267,6 +268,28 @@ export const RiderRadarScreen: React.FC = () => {
               <Text style={styles.locAlertTitle}>Turn On Location Required</Text>
               <Text style={styles.locAlertSub}>
                 Tap here to enable GPS so stores & customers receive live tracking.
+              </Text>
+            </View>
+          </TouchableOpacity>
+        )}
+
+        {(pushStatus === 'denied' || pushStatus === 'missing_fcm') && (
+          <TouchableOpacity
+            activeOpacity={0.85}
+            onPress={() => Linking.openSettings().catch(() => {})}
+            style={styles.locAlertBanner}
+          >
+            <Bell size={18} color="#B45309" />
+            <View style={{ flex: 1 }}>
+              <Text style={styles.locAlertTitle}>
+                {pushStatus === 'denied'
+                  ? 'Notification Permission Disabled'
+                  : 'Background Ride Push Pending Firebase Build'}
+              </Text>
+              <Text style={styles.locAlertSub}>
+                {pushStatus === 'denied'
+                  ? 'Tap here to enable notifications in Phone Settings so incoming ride calls ring when outside the app.'
+                  : 'Install the Firebase-enabled ShopIndia Rider v5 APK once so ride calls ring & vibrate even when closed.'}
               </Text>
             </View>
           </TouchableOpacity>

@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
-import { Platform, View, Text, TouchableOpacity, Animated, StyleSheet } from 'react-native';
+import { AppState, Platform, View, Text, TouchableOpacity, Animated, StyleSheet } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Notifications from 'expo-notifications';
 import * as Device from 'expo-device';
@@ -32,6 +32,18 @@ Notifications.setNotificationHandler({
     if (data?.targetPortal && activeSessionGuard.portal && data.targetPortal !== activeSessionGuard.portal) {
       return { shouldShowAlert: false, shouldPlaySound: false, shouldSetBadge: false };
     }
+    // Suppress duplicate OS sound/banner while Rider app is active (IncomingRadarModal handles voice + vibration)
+    if (
+      AppState.currentState === 'active' &&
+      data?.type === 'radar_dispatch' &&
+      !data?.localSocketEcho
+    ) {
+      return {
+        shouldShowAlert: false,
+        shouldPlaySound: false,
+        shouldSetBadge: true,
+      };
+    }
     return {
       shouldShowAlert: true,
       shouldPlaySound: true,
@@ -42,6 +54,7 @@ Notifications.setNotificationHandler({
 
 interface NotificationContextValue {
   expoPushToken: string | null;
+  pushStatus: 'unknown' | 'ready' | 'denied' | 'missing_fcm';
   notifications: InAppNotification[];
   serverNotifications: any[];
   unreadCount: number;
@@ -58,6 +71,7 @@ const NotificationContext = createContext<NotificationContextValue | null>(null)
 export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { isAuthenticated, isGuest, activePortal, user } = useAuth();
   const [expoPushToken, setExpoPushToken] = useState<string | null>(null);
+  const [pushStatus, setPushStatus] = useState<'unknown' | 'ready' | 'denied' | 'missing_fcm'>('unknown');
   const [notifications, setNotifications] = useState<InAppNotification[]>([]);
   const [serverNotifications, setServerNotifications] = useState<any[]>([]);
   const [serverUnreadCount, setServerUnreadCount] = useState<number>(0);
@@ -78,7 +92,7 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
 
       const channelId =
         activeSessionGuard.portal === 'rider' || type === 'radar'
-          ? 'rider_radar_v2'
+          ? 'rider_radar_call_v3'
           : 'orders_v2';
 
       Notifications.scheduleNotificationAsync({
@@ -239,6 +253,7 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
         if (Platform.OS === 'android') {
           await Notifications.deleteNotificationChannelAsync('orders').catch(() => {});
           await Notifications.deleteNotificationChannelAsync('rider_radar').catch(() => {});
+          await Notifications.deleteNotificationChannelAsync('rider_radar_v2').catch(() => {});
           await Notifications.setNotificationChannelAsync('orders_v2', {
             name: 'Order & Booking Updates',
             importance: Notifications.AndroidImportance.MAX,
@@ -248,16 +263,25 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
             lightColor: '#0F2C59',
             lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
           });
-          await Notifications.setNotificationChannelAsync('rider_radar_v2', {
-            name: 'Rider & Technician Radar Alerts',
+          await Notifications.setNotificationChannelAsync('rider_radar_call_v3', {
+            name: 'Incoming Ride & Service Call Alerts',
             importance: Notifications.AndroidImportance.MAX,
             sound: 'default',
             enableVibrate: true,
-            vibrationPattern: [0, 400, 200, 400],
+            vibrationPattern: [0, 900, 350, 900, 350, 900, 350, 900],
             lightColor: '#F97316',
+            bypassDnd: true,
             lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
           });
         }
+
+        await Notifications.setNotificationCategoryAsync('incoming_ride', [
+          {
+            identifier: 'VIEW_RIDE',
+            buttonTitle: 'Accept / View Ride',
+            options: { opensAppToForeground: true },
+          },
+        ]).catch(() => {});
 
         if (!Device.isDevice) return;
 
@@ -267,7 +291,10 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
           const { status } = await Notifications.requestPermissionsAsync();
           finalStatus = status;
         }
-        if (finalStatus !== 'granted') return;
+        if (finalStatus !== 'granted') {
+          setPushStatus('denied');
+          return;
+        }
 
         const projectId = Constants.expoConfig?.extra?.eas?.projectId;
         const tokenData = await Notifications.getExpoPushTokenAsync(
@@ -275,6 +302,7 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
         );
         if (tokenData?.data) {
           setExpoPushToken(tokenData.data);
+          setPushStatus('ready');
           await AsyncStorage.setItem(EXPO_PUSH_STORAGE_KEY, tokenData.data).catch(() => {});
           await api.post('/api/notifications/register-token', {
             expoPushToken: tokenData.data,
@@ -282,6 +310,7 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
         }
       } catch (err) {
         console.warn('[Notifications] Setup skipped:', err);
+        setPushStatus('missing_fcm');
       }
     })();
   }, [isAuthenticated, isGuest, user?.id, activePortal]);
@@ -418,6 +447,7 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
     <NotificationContext.Provider
       value={{
         expoPushToken,
+        pushStatus,
         notifications,
         serverNotifications,
         unreadCount,

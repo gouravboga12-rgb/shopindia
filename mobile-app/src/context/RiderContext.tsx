@@ -2,6 +2,7 @@ import React, { createContext, useContext, useState, useEffect, useCallback, use
 import { Alert, AppState, Linking } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Location from 'expo-location';
+import * as Notifications from 'expo-notifications';
 import * as Haptics from 'expo-haptics';
 import { io, type Socket } from 'socket.io-client';
 import { API_BASE, api, getStoredToken } from '../api/client';
@@ -324,9 +325,24 @@ export const RiderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         refreshData();
       }
     });
+    const recvSub = Notifications.addNotificationReceivedListener((notification) => {
+      const data: any = notification?.request?.content?.data || {};
+      if (data?.type === 'radar_dispatch') {
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {});
+        refreshData();
+      }
+    });
+    const respSub = Notifications.addNotificationResponseReceivedListener((response) => {
+      const data: any = response?.notification?.request?.content?.data || {};
+      if (data?.type === 'radar_dispatch') {
+        refreshData();
+      }
+    });
     return () => {
       clearInterval(timer);
       sub.remove();
+      recvSub.remove();
+      respSub.remove();
     };
   }, [activePortal, refreshData]);
 

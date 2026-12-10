@@ -392,6 +392,33 @@ router.post('/:id/broadcast', async (req, res) => {
       data: { status: 'packing' },
     });
 
+    try {
+      const { getIo } = require('../../lib/socket');
+      const { pushRideBroadcastToNearbyRiders } = require('../../lib/expoPush');
+      const io = getIo();
+      if (io) {
+        io.to('panel:rider:radar').emit('radar:new_dispatch', {
+          deliveryId: delivery.id,
+          orderId: order.id,
+          orderNumber: order.orderNumber,
+          type: order.type,
+          total: order.total,
+        });
+      }
+      pushRideBroadcastToNearbyRiders({
+        orderId: order.id,
+        deliveryId: delivery.id,
+        orderNumber: order.orderNumber,
+        type: order.type || 'quick_commerce',
+        total: order.total,
+        deliveryFee,
+        pickupName: delivery.pickupName,
+        dropoffAddress: delivery.dropoffAddress,
+        pickupLat,
+        pickupLng,
+      }).catch(() => {});
+    } catch (_) {}
+
     res.json({
       success: true,
       message: 'Order broadcasted to active nearby riders!',

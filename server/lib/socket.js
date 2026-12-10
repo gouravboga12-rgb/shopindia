@@ -272,34 +272,16 @@ function notifyNewOrder(order) {
       }).catch(() => {});
     }
     if (order.type === 'quick_commerce' || order.type === 'hvac_service') {
-      const allowedPartnerTypes =
-        order.type === 'hvac_service' ? ['service', 'both'] : ['delivery', 'both'];
-      prisma.user.findMany({
-        where: {
-          role: 'rider',
-          status: { not: 'blocked' },
-          expoPushToken: { not: null },
-          riderProfile: {
-            isOnline: true,
-            isApproved: true,
-            isActive: true,
-            partnerType: { in: allowedPartnerTypes },
-          },
-        },
-        select: { id: true, expoPushToken: true },
-        take: 50,
-      }).then((riders) => {
-        if (riders.length > 0) {
-          sendExpoPushMessages(riders.map((r) => ({
-            to: r.expoPushToken,
-            title: order.type === 'hvac_service' ? 'New Service Job Nearby' : 'New Quick Delivery Alert',
-            body: `Order #${order.orderNumber || ''} • ₹${Number(order.total || 0).toLocaleString('en-IN')}`,
-            data: { type: 'radar_dispatch', orderId: order.id },
-            channelId: 'rider_radar_v2',
-            targetUserId: r.id,
-            targetPortal: 'rider',
-          })));
-        }
+      const { pushRideBroadcastToNearbyRiders } = require('./expoPush');
+      pushRideBroadcastToNearbyRiders({
+        orderId: order.id,
+        orderNumber: order.orderNumber,
+        type: order.type,
+        total: order.total,
+        pickupName: order.vendor?.businessName || 'Nearby Store',
+        dropoffAddress: order.deliveryCity || order.deliveryPincode || 'Customer Doorstep',
+        pickupLat: order.vendor?.lat ?? null,
+        pickupLng: order.vendor?.lng ?? null,
       }).catch(() => {});
     }
   } catch (_) {}

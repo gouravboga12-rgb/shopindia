@@ -28,7 +28,9 @@ async function sendExpoPushMessages(messages = []) {
           to: m.to.trim(),
           sound: 'default',
           priority: 'high',
+          ttl: 120,
           channelId: m.channelId || 'orders_v2',
+          ...(m.categoryId ? { categoryId: m.categoryId } : {}),
           title: m.title || 'ShopIndia',
           body: m.body || '',
           data: {
@@ -105,7 +107,7 @@ async function sendExpoPushToUser(userId, { title, body, data = {}, channelId = 
 
 async function sendExpoPushToRiderProfile(
   riderProfileId,
-  { title, body, data = {}, channelId = 'rider_radar_v2' }
+  { title, body, data = {}, channelId = 'rider_radar_call_v3' }
 ) {
   if (!riderProfileId) return { sent: 0 };
   try {
@@ -180,10 +182,125 @@ async function saveAndPushUserNotification({
   }
 }
 
+function calcDistanceKm(lat1, lon1, lat2, lon2) {
+  if (lat1 == null || lon1 == null || lat2 == null || lon2 == null) return null;
+  const R = 6371;
+  const dLat = ((lat2 - lat1) * Math.PI) / 180;
+  const dLon = ((lon2 - lon1) * Math.PI) / 180;
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos((lat1 * Math.PI) / 180) *
+      Math.cos((lat2 * Math.PI) / 180) *
+      Math.sin(dLon / 2) *
+      Math.sin(dLon / 2);
+  return R * (2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)));
+}
+
+/**
+ * Push high-priority call-style ride/service alert to all eligible online riders nearby.
+ */
+async function pushRideBroadcastToNearbyRiders({
+  orderId,
+  deliveryId = null,
+  orderNumber = '',
+  type = 'quick_commerce',
+  total = 0,
+  deliveryFee = null,
+  pickupName = '',
+  dropoffAddress = '',
+  pickupLat = null,
+  pickupLng = null,
+  excludeUserId = null,
+  isRebroadcast = false,
+}) {
+  try {
+    const isService = type === 'hvac_service' || type === 'hvac';
+    const allowedPartnerTypes = isService ? ['service', 'both'] : ['delivery', 'both'];
+
+    const riders = await prisma.user.findMany({
+      where: {
+        role: 'rider',
+        status: { not: 'blocked' },
+        expoPushToken: { not: null },
+        ...(excludeUserId ? { id: { not: excludeUserId } } : {}),
+        riderProfile: {
+          isOnline: true,
+          isApproved: true,
+          isActive: true,
+          partnerType: { in: allowedPartnerTypes },
+          deliveries: {
+            none: {
+              status: { in: ['assigned', 'arrived_pickup', 'picked_up', 'arrived_customer'] },
+            },
+          },
+        },
+      },
+      select: {
+        id: true,
+        expoPushToken: true,
+        riderProfile: {
+          select: {
+            currentLat: true,
+            currentLng: true,
+            serviceRadiusKm: true,
+          },
+        },
+      },
+      take: 60,
+    });
+
+    const eligible = riders.filter((r) => {
+      if (pickupLat == null || pickupLng == null) return true;
+      const rLat = r.riderProfile?.currentLat;
+      const rLng = r.riderProfile?.currentLng;
+      if (rLat == null || rLng == null) return true;
+      const maxRad = r.riderProfile?.serviceRadiusKm || 25;
+      const dist = calcDistanceKm(pickupLat, pickupLng, rLat, rLng);
+      return dist === null || dist <= maxRad;
+    });
+
+    if (eligible.length === 0) return { sent: 0 };
+
+    const feeAmt = Math.round(Number(deliveryFee || (total ? Math.max(30, total * 0.1) : 40)));
+    const shortPickup = String(pickupName || (isService ? 'Customer Site' : 'Local Store')).slice(0, 40);
+    const shortDrop = String(dropoffAddress || 'Nearby Area').split(',')[0].slice(0, 36);
+    const titlePrefix = isRebroadcast ? 'Urgent Re-Broadcast: ' : '';
+    const title = isService
+      ? `${titlePrefix}Incoming Service Job (₹${feeAmt})`
+      : `${titlePrefix}Incoming Delivery Ride (₹${feeAmt})`;
+    const body = `${shortPickup} ➔ ${shortDrop} • Order #${orderNumber || ''}. Tap to accept!`;
+
+    return sendExpoPushMessages(
+      eligible.map((r) => ({
+        to: r.expoPushToken,
+        title,
+        body,
+        data: {
+          type: 'radar_dispatch',
+          orderId,
+          deliveryId,
+          orderNumber,
+          fee: feeAmt,
+          pickupName: shortPickup,
+          dropoffAddress: shortDrop,
+        },
+        channelId: 'rider_radar_call_v3',
+        categoryId: 'incoming_ride',
+        targetUserId: r.id,
+        targetPortal: 'rider',
+      }))
+    );
+  } catch (err) {
+    console.warn('[ExpoPush] pushRideBroadcastToNearbyRiders error:', err.message);
+    return { sent: 0 };
+  }
+}
+
 module.exports = {
   isValidExpoToken,
   sendExpoPushMessages,
   sendExpoPushToUser,
   sendExpoPushToRiderProfile,
   saveAndPushUserNotification,
+  pushRideBroadcastToNearbyRiders,
 };

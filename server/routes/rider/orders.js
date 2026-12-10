@@ -3,6 +3,7 @@ const prisma = require('../../lib/prisma');
 const { verifyToken } = require('../../middleware/auth');
 const { requireRole } = require('../../middleware/rbac');
 const { emitDeliveryStageChange, cleanDeliveryTracking, getIo, notifyOrderStatus } = require('../../lib/socket');
+const { pushRideBroadcastToNearbyRiders } = require('../../lib/expoPush');
 const { recordRiderCredit } = require('../../lib/ledger');
 const { createOrder: createRazorpayOrder, verifyPaymentSignature } = require('../../lib/razorpay');
 
@@ -1362,6 +1363,33 @@ router.post(['/:id/cancel-service', '/orders/:id/cancel-service'], async (req, r
         }),
       ]);
 
+      try {
+        const io = getIo();
+        if (io) {
+          io.to('panel:rider:radar').emit('radar:new_dispatch', {
+            deliveryId: delivery.id,
+            orderId: delivery.orderId,
+            orderNumber: delivery.order?.orderNumber,
+            type: delivery.order?.type || 'hvac_service',
+            total: delivery.order?.total,
+          });
+        }
+        pushRideBroadcastToNearbyRiders({
+          orderId: delivery.orderId,
+          deliveryId: delivery.id,
+          orderNumber: delivery.order?.orderNumber,
+          type: delivery.order?.type || 'hvac_service',
+          total: delivery.order?.total,
+          deliveryFee: delivery.deliveryFee,
+          pickupName: urgentPickupName,
+          dropoffAddress: delivery.dropoffAddress,
+          pickupLat: delivery.pickupLat,
+          pickupLng: delivery.pickupLng,
+          excludeUserId: req.user.userId,
+          isRebroadcast: true,
+        }).catch(() => {});
+      } catch (_) {}
+
       return res.json({
         success: true,
         message: 'Service appointment cancelled. Order has been automatically re-broadcasted for a replacement technician.',
@@ -1442,6 +1470,20 @@ router.post(['/:id/cancel-active', '/orders/:id/cancel-active'], async (req, res
         title: `Finding Another Partner for #${delivery.order?.orderNumber || ''}`,
         body: 'Previous rider stepped back. Assigning another nearby partner now.',
       });
+      pushRideBroadcastToNearbyRiders({
+        orderId: delivery.orderId,
+        deliveryId: delivery.id,
+        orderNumber: delivery.order?.orderNumber,
+        type: delivery.order?.type || 'quick_commerce',
+        total: delivery.order?.total,
+        deliveryFee: delivery.deliveryFee,
+        pickupName: urgentPickupName,
+        dropoffAddress: delivery.dropoffAddress,
+        pickupLat: delivery.pickupLat,
+        pickupLng: delivery.pickupLng,
+        excludeUserId: req.user.userId,
+        isRebroadcast: true,
+      }).catch(() => {});
     } catch (_) {}
 
     res.json({

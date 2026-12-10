@@ -420,6 +420,34 @@ router.post('/deliveries/:id/reassign', async (req, res) => {
       include: { order: true },
     });
 
+    try {
+      const { getIo } = require('../../lib/socket');
+      const { pushRideBroadcastToNearbyRiders } = require('../../lib/expoPush');
+      const io = getIo();
+      if (io) {
+        io.to('panel:rider:radar').emit('radar:new_dispatch', {
+          deliveryId: delivery.id,
+          orderId: delivery.orderId,
+          orderNumber: delivery.order?.orderNumber,
+          type: delivery.order?.type,
+          total: delivery.order?.total,
+        });
+      }
+      pushRideBroadcastToNearbyRiders({
+        orderId: delivery.orderId,
+        deliveryId: delivery.id,
+        orderNumber: delivery.order?.orderNumber,
+        type: delivery.order?.type || 'quick_commerce',
+        total: delivery.order?.total,
+        deliveryFee: delivery.deliveryFee,
+        pickupName: delivery.pickupName,
+        dropoffAddress: delivery.dropoffAddress,
+        pickupLat: delivery.pickupLat,
+        pickupLng: delivery.pickupLng,
+        isRebroadcast: true,
+      }).catch(() => {});
+    } catch (_) {}
+
     res.json({
       success: true,
       message: `Delivery ${delivery.order.orderNumber} re-broadcasted to available riders.`,
