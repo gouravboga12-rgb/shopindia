@@ -23,6 +23,7 @@ import {
 } from 'lucide-react-native';
 import { COLORS } from '../../constants/theme';
 import { resolveImageUrl } from '../../components/ProductDetailModal';
+import { SafeImage } from '../../components/SafeImage';
 import { BrandLogo } from '../../components/BrandLogo';
 import { AnimatedEntranceCard } from '../../components/AnimatedEntranceCard';
 import type { Product } from '../../types';
@@ -321,8 +322,9 @@ export const VerticalShopView: React.FC<Props> = ({
           onPress={() => onOpenProduct(p)}
         >
         <View style={styles.cardImgWrap}>
-          <Image
-            source={{ uri: resolveImageUrl(p.image) }}
+          <SafeImage
+            uri={p.image}
+            fallbackType="shop"
             style={[styles.cardImg, outOfStock && { opacity: 0.45 }]}
             resizeMode="contain"
           />
@@ -617,8 +619,9 @@ export const VerticalShopView: React.FC<Props> = ({
                   onPress={() => onOpenProduct(p)}
                   style={styles.dealCard}
                 >
-                  <Image
-                    source={{ uri: resolveImageUrl(p.image) }}
+                  <SafeImage
+                    uri={p.image}
+                    fallbackType="shop"
                     style={styles.dealImg}
                     resizeMode="contain"
                   />

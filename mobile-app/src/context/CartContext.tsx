@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { Alert } from 'react-native';
 import * as Location from 'expo-location';
 import { api } from '../api/client';
 import type { CartItem, Product, VerticalType } from '../types';
@@ -65,6 +66,15 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (rawLoc) {
           const parsedLoc = JSON.parse(rawLoc);
           if (parsedLoc?.pincode) setSelectedLocationState(parsedLoc);
+        } else {
+          // On first launch with no saved location, auto-detect GPS if permission already granted
+          Location.getForegroundPermissionsAsync()
+            .then((perm) => {
+              if (perm.granted) {
+                detectGpsLocation().catch(() => {});
+              }
+            })
+            .catch(() => {});
         }
       } catch {
         // Ignore storage read errors
@@ -192,11 +202,21 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const addToCart = useCallback(
     (product: Product, qty = 1) => {
+      if (product.isOutOfStock || (typeof product.stock === 'number' && product.stock <= 0)) {
+        Alert.alert('Out of Stock', `${product.title} is currently out of stock.`);
+        return;
+      }
       setItems((prev) => {
         const existing = prev.find((it) => it.product.id === product.id);
+        const maxStock = typeof product.stock === 'number' && product.stock > 0 ? product.stock : null;
+        const desiredQty = (existing ? existing.quantity : 0) + qty;
+        if (maxStock !== null && desiredQty > maxStock) {
+          Alert.alert('Stock Limit Reached', `Only ${maxStock} unit(s) available in stock.`);
+          return prev;
+        }
         const next = existing
           ? prev.map((it) =>
-              it.product.id === product.id ? { ...it, quantity: it.quantity + qty } : it
+              it.product.id === product.id ? { ...it, quantity: desiredQty } : it
             )
           : [...prev, { product, quantity: qty }];
         persistCart(next);
@@ -222,6 +242,15 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const updateQty = useCallback(
     (productId: string, qty: number) => {
       setItems((prev) => {
+        const existing = prev.find((it) => it.product.id === productId);
+        const maxStock =
+          existing && typeof existing.product?.stock === 'number' && existing.product.stock > 0
+            ? existing.product.stock
+            : null;
+        if (maxStock !== null && qty > maxStock) {
+          Alert.alert('Stock Limit Reached', `Only ${maxStock} unit(s) available in stock.`);
+          return prev;
+        }
         const next =
           qty <= 0
             ? prev.filter((it) => it.product.id !== productId)

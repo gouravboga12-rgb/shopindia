@@ -14,6 +14,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect, useNavigation, useRoute } from '@react-navigation/native';
+import { io } from 'socket.io-client';
 import {
   AlertTriangle,
   Banknote,
@@ -31,7 +32,8 @@ import {
   Wrench,
   X,
 } from 'lucide-react-native';
-import { api } from '../../api/client';
+import { API_BASE, api, getStoredToken } from '../../api/client';
+import { useAuth } from '../../context/AuthContext';
 import { useRider } from '../../context/RiderContext';
 import { useNotifications } from '../../context/NotificationContext';
 import { callPhoneNumber } from '../../utils/phone';
@@ -56,6 +58,7 @@ function getTradeBadge(pickupName: string, items?: Array<{ name: string }>) {
 export const RiderOrdersScreen: React.FC = () => {
   const navigation = useNavigation<any>();
   const route = useRoute<any>();
+  const { user } = useAuth();
   const { activeDelivery, startServiceJob, dismissBroadcastLocally } = useRider();
   const { showInAppBanner } = useNotifications();
 
@@ -125,6 +128,35 @@ export const RiderOrdersScreen: React.FC = () => {
       loadAll();
     }, [loadAll])
   );
+
+  // Live socket refresh for incoming/claimed service dispatches
+  useEffect(() => {
+    if (!user?.id) return;
+    let cancelled = false;
+    let socket: any = null;
+    (async () => {
+      const token = await getStoredToken();
+      if (cancelled) return;
+      socket = io(API_BASE, {
+        transports: ['websocket'],
+        auth: token ? { token } : undefined,
+      });
+      socket.on('connect', () => {
+        socket.emit('join_panel', {
+          role: 'rider',
+          userId: user.id,
+          riderProfileId: user.riderProfileId,
+          token,
+        });
+      });
+      socket.on('radar:new_dispatch', () => loadAll());
+      socket.on('order:updated', () => loadAll());
+    })();
+    return () => {
+      cancelled = true;
+      socket?.disconnect();
+    };
+  }, [user?.id, user?.riderProfileId, loadAll]);
 
   const handleClaimService = async (serviceId: string) => {
     setClaimingId(serviceId);

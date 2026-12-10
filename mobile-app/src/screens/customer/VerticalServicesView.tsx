@@ -11,7 +11,7 @@ import {
 import { Home, Wrench, Star, Clock, ShieldCheck, Calendar, Bell, LayoutGrid } from 'lucide-react-native';
 import { api } from '../../api/client';
 import { COLORS } from '../../constants/theme';
-import { resolveImageUrl } from '../../components/ProductDetailModal';
+import { SafeImage } from '../../components/SafeImage';
 import { AnimatedEntranceCard } from '../../components/AnimatedEntranceCard';
 import type { Product } from '../../types';
 
@@ -241,8 +241,9 @@ export const VerticalServicesView: React.FC<Props> = ({
                   onPress={() => !unavailable && onOpenService(s)}
                   style={styles.card}
                 >
-                <Image
-                  source={{ uri: resolveImageUrl(s.image) }}
+                <SafeImage
+                  uri={s.image}
+                  fallbackType="service"
                   style={styles.thumb}
                   resizeMode="cover"
                 />

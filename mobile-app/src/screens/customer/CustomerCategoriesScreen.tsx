@@ -28,7 +28,13 @@ import {
 import { api } from '../../api/client';
 import { useCart } from '../../context/CartContext';
 import { COLORS } from '../../constants/theme';
-import { ProductDetailModal, resolveImageUrl } from '../../components/ProductDetailModal';
+import { ProductDetailModal } from '../../components/ProductDetailModal';
+import { SafeImage } from '../../components/SafeImage';
+import {
+  ScrollViewportProvider,
+  AnimatedEntranceCard,
+  useScrollViewport,
+} from '../../components/AnimatedEntranceCard';
 import type { Product, VerticalType } from '../../types';
 
 function normalizeVertical(v?: string): VerticalType {
@@ -80,7 +86,8 @@ const MODULE_INFO: Record<
   },
 };
 
-export const CustomerCategoriesScreen: React.FC = () => {
+const CustomerCategoriesContent: React.FC = () => {
+  const { notifyScroll } = useScrollViewport();
   const navigation = useNavigation<any>();
   const { activeVertical, itemCount, selectedLocation, addToCart, updateQty, getItemQty } =
     useCart();
@@ -263,6 +270,8 @@ export const CustomerCategoriesScreen: React.FC = () => {
 
       <ScrollView
         contentContainerStyle={styles.body}
+        onScroll={() => notifyScroll()}
+        scrollEventThrottle={16}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
@@ -299,45 +308,47 @@ export const CustomerCategoriesScreen: React.FC = () => {
           ) : (
             /* 3-Column Clean Circular Category Grid matching Website Categories.tsx */
             <View style={styles.catGrid}>
-              {activeVerticalCategories.map((cat) => {
+              {activeVerticalCategories.map((cat, idx) => {
                 const count = getProductCount(cat);
                 return (
-                  <TouchableOpacity
-                    key={cat.id}
-                    activeOpacity={0.85}
-                    onPress={() => {
-                      setSelectedCategory({ id: cat.id, name: cat.name });
-                      setQuery('');
-                    }}
-                    style={styles.catCard}
-                  >
-                    <View style={styles.catImgCircle}>
-                      {cat.image ? (
-                        <Image
-                          source={{ uri: resolveImageUrl(cat.image) }}
-                          style={styles.catImg}
-                          resizeMode="cover"
-                        />
-                      ) : (
-                        <Text style={styles.catInitial}>
-                          {String(cat.name || 'C').charAt(0).toUpperCase()}
-                        </Text>
-                      )}
-                    </View>
-                    <Text style={styles.catName} numberOfLines={2}>
-                      {cat.name}
-                    </Text>
-                    {count > 0 ? (
-                      <Text style={styles.catCount}>
-                        {count} {count === 1 ? 'item' : 'items'}
-                      </Text>
-                    ) : (
-                      <View style={styles.exploreRow}>
-                        <Text style={styles.catCount}>Explore</Text>
-                        <ChevronRight size={10} color={COLORS.slate} />
+                  <AnimatedEntranceCard key={cat.id} index={idx} style={styles.catCard}>
+                    <TouchableOpacity
+                      activeOpacity={0.85}
+                      onPress={() => {
+                        setSelectedCategory({ id: cat.id, name: cat.name });
+                        setQuery('');
+                      }}
+                      style={{ alignItems: 'center', width: '100%' }}
+                    >
+                      <View style={styles.catImgCircle}>
+                        {cat.image ? (
+                          <SafeImage
+                            uri={cat.image}
+                            fallbackType={activeVertical === 'services' ? 'service' : activeVertical === 'quick' ? 'quick' : 'shop'}
+                            style={styles.catImg}
+                            resizeMode="cover"
+                          />
+                        ) : (
+                          <Text style={styles.catInitial}>
+                            {String(cat.name || 'C').charAt(0).toUpperCase()}
+                          </Text>
+                        )}
                       </View>
-                    )}
-                  </TouchableOpacity>
+                      <Text style={styles.catName} numberOfLines={2}>
+                        {cat.name}
+                      </Text>
+                      {count > 0 ? (
+                        <Text style={styles.catCount}>
+                          {count} {count === 1 ? 'item' : 'items'}
+                        </Text>
+                      ) : (
+                        <View style={styles.exploreRow}>
+                          <Text style={styles.catCount}>Explore</Text>
+                          <ChevronRight size={10} color={COLORS.slate} />
+                        </View>
+                      )}
+                    </TouchableOpacity>
+                  </AnimatedEntranceCard>
                 );
               })}
             </View>
@@ -361,59 +372,60 @@ export const CustomerCategoriesScreen: React.FC = () => {
           </View>
         ) : (
           <View style={styles.prodGrid}>
-            {categoryProducts.map((p) => {
+            {categoryProducts.map((p, idx) => {
               const qty = getItemQty(p.id);
               return (
-                <TouchableOpacity
-                  key={p.id}
-                  onPress={() => setDetailProduct(p)}
-                  activeOpacity={0.9}
-                  style={styles.prodCard}
-                >
-                  <Image
-                    source={{ uri: resolveImageUrl(p.image) }}
-                    style={styles.prodImg}
-                    resizeMode="contain"
-                  />
-                  <Text style={styles.prodTitle} numberOfLines={2}>
-                    {p.title}
-                  </Text>
-                  <View style={styles.meta}>
-                    <Star size={11} color={COLORS.quickGreen} fill={COLORS.quickGreen} />
-                    <Text style={styles.metaText}>{Number(p.rating || 4.5).toFixed(1)}</Text>
-                    <Text style={styles.catLabel} numberOfLines={1}>
-                      • {p.category || currentModule.title}
+                <AnimatedEntranceCard key={p.id} index={idx} style={styles.prodCard}>
+                  <TouchableOpacity
+                    onPress={() => setDetailProduct(p)}
+                    activeOpacity={0.9}
+                  >
+                    <SafeImage
+                      uri={p.image}
+                      fallbackType={activeVertical === 'services' ? 'service' : activeVertical === 'quick' ? 'quick' : 'shop'}
+                      style={styles.prodImg}
+                      resizeMode="contain"
+                    />
+                    <Text style={styles.prodTitle} numberOfLines={2}>
+                      {p.title}
                     </Text>
-                  </View>
-                  <View style={styles.priceRow}>
-                    <Text style={styles.price}>₹{Number(p.price || 0).toLocaleString('en-IN')}</Text>
-                    {qty > 0 ? (
-                      <View style={styles.stepper}>
-                        <TouchableOpacity onPress={() => updateQty(p.id, qty - 1)}>
-                          <Minus size={14} color={COLORS.navy} />
+                    <View style={styles.meta}>
+                      <Star size={11} color={COLORS.quickGreen} fill={COLORS.quickGreen} />
+                      <Text style={styles.metaText}>{Number(p.rating || 4.5).toFixed(1)}</Text>
+                      <Text style={styles.catLabel} numberOfLines={1}>
+                        • {p.category || currentModule.title}
+                      </Text>
+                    </View>
+                    <View style={styles.priceRow}>
+                      <Text style={styles.price}>₹{Number(p.price || 0).toLocaleString('en-IN')}</Text>
+                      {qty > 0 ? (
+                        <View style={styles.stepper}>
+                          <TouchableOpacity onPress={() => updateQty(p.id, qty - 1)}>
+                            <Minus size={14} color={COLORS.navy} />
+                          </TouchableOpacity>
+                          <Text style={styles.qty}>{qty}</Text>
+                          <TouchableOpacity onPress={() => updateQty(p.id, qty + 1)}>
+                            <Plus size={14} color={COLORS.navy} />
+                          </TouchableOpacity>
+                        </View>
+                      ) : (
+                        <TouchableOpacity
+                          disabled={p.isOutOfStock}
+                          onPress={() => addToCart(p, 1)}
+                          style={[
+                            styles.addBtn,
+                            { borderColor: currentModule.accent },
+                            p.isOutOfStock && { opacity: 0.4 },
+                          ]}
+                        >
+                          <Text style={[styles.addText, { color: currentModule.accent }]}>
+                            {p.isOutOfStock ? 'OOS' : '+ Add'}
+                          </Text>
                         </TouchableOpacity>
-                        <Text style={styles.qty}>{qty}</Text>
-                        <TouchableOpacity onPress={() => updateQty(p.id, qty + 1)}>
-                          <Plus size={14} color={COLORS.navy} />
-                        </TouchableOpacity>
-                      </View>
-                    ) : (
-                      <TouchableOpacity
-                        disabled={p.isOutOfStock}
-                        onPress={() => addToCart(p, 1)}
-                        style={[
-                          styles.addBtn,
-                          { borderColor: currentModule.accent },
-                          p.isOutOfStock && { opacity: 0.4 },
-                        ]}
-                      >
-                        <Text style={[styles.addText, { color: currentModule.accent }]}>
-                          {p.isOutOfStock ? 'OOS' : '+ Add'}
-                        </Text>
-                      </TouchableOpacity>
-                    )}
-                  </View>
-                </TouchableOpacity>
+                      )}
+                    </View>
+                  </TouchableOpacity>
+                </AnimatedEntranceCard>
               );
             })}
           </View>
@@ -432,6 +444,12 @@ export const CustomerCategoriesScreen: React.FC = () => {
     </SafeAreaView>
   );
 };
+
+export const CustomerCategoriesScreen: React.FC = () => (
+  <ScrollViewportProvider>
+    <CustomerCategoriesContent />
+  </ScrollViewportProvider>
+);
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: '#F8F9FA' },

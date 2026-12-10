@@ -466,11 +466,6 @@ export const VerticalQuickCommerce: React.FC = () => {
                         <Clock size={10} />
                         <span>{product.prepTime || product.deliveryTime || (activeSubVertical === 'food' ? '25-30 Mins' : '15-25 Mins')}</span>
                       </div>
-                      {(product as any).outsideDeliveryZone && (
-                        <div className="text-[10px] font-bold text-amber-800 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-md w-max">
-                          From {(product as any).vendor?.city || 'Another Hub'} • Out of Zone
-                        </div>
-                      )}
                     </div>
 
                     {/* Title */}
@@ -501,10 +496,6 @@ export const VerticalQuickCommerce: React.FC = () => {
                         >
                           Out of Stock
                         </button>
-                      ) : (product as any).outsideDeliveryZone ? (
-                        <span className="px-2.5 py-1 text-[10px] font-bold rounded-xl bg-amber-50 border border-amber-200 text-amber-800">
-                          Out of Zone
-                        </span>
                       ) : qty === 0 ? (
                         <div className="flex items-center gap-1.5">
                           <motion.button

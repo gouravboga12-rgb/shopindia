@@ -13,6 +13,7 @@ import {
   StyleSheet,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useFocusEffect } from '@react-navigation/native';
 import { io } from 'socket.io-client';
 import {
   Package,
@@ -80,6 +81,12 @@ export const CustomerOrdersScreen: React.FC = () => {
   useEffect(() => {
     fetchOrders();
   }, [fetchOrders, notifications.length]);
+
+  useFocusEffect(
+    useCallback(() => {
+      fetchOrders();
+    }, [fetchOrders])
+  );
 
   const loadTrackingSnapshot = useCallback(async (orderId: string) => {
     try {

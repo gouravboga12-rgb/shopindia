@@ -9,10 +9,10 @@ import {
   StyleSheet,
 } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
-import { Clock, Zap, Plus, Minus, FileText, Heart, AlertTriangle } from 'lucide-react-native';
+import { Clock, Zap, Plus, Minus, FileText, Heart, AlertTriangle, Store } from 'lucide-react-native';
 import { API_BASE, api } from '../../api/client';
 import { COLORS } from '../../constants/theme';
-import { resolveImageUrl } from '../../components/ProductDetailModal';
+import { SafeImage } from '../../components/SafeImage';
 import { AnimatedEntranceCard } from '../../components/AnimatedEntranceCard';
 import type { Product } from '../../types';
 
@@ -24,6 +24,8 @@ const QUICK_DEPARTMENTS = [
 
 interface Props {
   products: Product[];
+  locationLabel?: string;
+  onExploreShop?: () => void;
   onOpenProduct: (p: Product) => void;
   onAddToCart: (p: Product) => void;
   onUpdateQty: (id: string, qty: number) => void;
@@ -35,6 +37,8 @@ interface Props {
 
 export const VerticalQuickView: React.FC<Props> = ({
   products,
+  locationLabel,
+  onExploreShop,
   onOpenProduct,
   onAddToCart,
   onUpdateQty,
@@ -251,8 +255,18 @@ export const VerticalQuickView: React.FC<Props> = ({
       {/* Quick Items Grid */}
       {visibleProducts.length === 0 ? (
         <View style={styles.emptyBox}>
-          <Text style={styles.emptyTitle}>No {activeDeptMeta.label} items nearby</Text>
-          <Text style={styles.emptySub}>Try another department tab or change pincode above.</Text>
+          <Zap size={28} color={activeDeptMeta.accent} />
+          <Text style={styles.emptyTitle}>Express Delivery Unavailable Here</Text>
+          <Text style={styles.emptySub}>
+            Hyperlocal stores for {activeDeptMeta.label} are not active around{' '}
+            {locationLabel || 'your selected pincode'} yet. Explore Pan-India products with doorstep shipping!
+          </Text>
+          {onExploreShop && (
+            <TouchableOpacity onPress={onExploreShop} style={styles.exploreShopBtn}>
+              <Store size={14} color={COLORS.white} />
+              <Text style={styles.exploreShopTxt}>Explore Pan-India Store</Text>
+            </TouchableOpacity>
+          )}
         </View>
       ) : (
         <View style={styles.grid}>
@@ -260,14 +274,14 @@ export const VerticalQuickView: React.FC<Props> = ({
             const qty = getItemQty(p.id);
             const liked = wishlistIds.includes(p.id);
             const outOfStock = Boolean(p.isOutOfStock || (typeof p.stock === 'number' && p.stock <= 0));
-            const outOfZone = Boolean(p.outsideDeliveryZone || p.isQuickAvailable === false);
             return (
               <AnimatedEntranceCard key={p.id} index={idx} style={styles.card}>
                 <TouchableOpacity activeOpacity={0.9} onPress={() => onOpenProduct(p)}>
                   <View style={styles.cardImgWrap}>
-                    <Image
-                      source={{ uri: resolveImageUrl(p.image) }}
-                      style={[styles.cardImg, (outOfStock || outOfZone) && { opacity: 0.45 }]}
+                    <SafeImage
+                      uri={p.image}
+                      fallbackType="quick"
+                      style={[styles.cardImg, outOfStock && { opacity: 0.45 }]}
                       resizeMode="contain"
                     />
                     <TouchableOpacity onPress={() => onToggleWishlist(p.id)} style={styles.heartBtn}>
@@ -276,12 +290,6 @@ export const VerticalQuickView: React.FC<Props> = ({
                     {outOfStock ? (
                       <View style={[styles.etaBadge, { backgroundColor: '#DC2626' }]}>
                         <Text style={[styles.etaText, { color: COLORS.white }]}>OUT OF STOCK</Text>
-                      </View>
-                    ) : outOfZone ? (
-                      <View style={[styles.etaBadge, { backgroundColor: '#D97706' }]}>
-                        <Text style={[styles.etaText, { color: COLORS.white }]}>
-                          {p.vendor?.city ? `HUB: ${String(p.vendor.city).toUpperCase()}` : 'OUT OF ZONE'}
-                        </Text>
                       </View>
                     ) : (
                       <View style={styles.etaBadge}>
@@ -307,10 +315,6 @@ export const VerticalQuickView: React.FC<Props> = ({
                   {outOfStock ? (
                     <View style={styles.oosBtn}>
                       <Text style={styles.oosText}>Out of Stock</Text>
-                    </View>
-                  ) : outOfZone ? (
-                    <View style={[styles.oosBtn, { backgroundColor: '#FFFBEB', borderColor: '#FDE68A' }]}>
-                      <Text style={[styles.oosText, { color: '#B45309' }]}>Outside Delivery Radius</Text>
                     </View>
                   ) : (
                     <View style={styles.actionRow}>
@@ -507,4 +511,15 @@ const styles = StyleSheet.create({
     paddingVertical: 5,
   },
   qtyVal: { color: COLORS.white, fontSize: 12, fontWeight: '900' },
+  exploreShopBtn: {
+    marginTop: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: '#059669',
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderRadius: 12,
+  },
+  exploreShopTxt: { color: COLORS.white, fontSize: 12, fontWeight: '800' },
 });

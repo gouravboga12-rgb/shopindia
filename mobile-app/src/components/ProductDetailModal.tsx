@@ -33,12 +33,11 @@ import {
 import { API_BASE, api } from '../api/client';
 import { useCart } from '../context/CartContext';
 import { COLORS } from '../constants/theme';
+import { SafeImage, normalizeImageUri } from './SafeImage';
 import type { Product } from '../types';
 
 export function resolveImageUrl(raw?: string): string {
-  if (!raw) return 'https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=400';
-  if (raw.startsWith('http://') || raw.startsWith('https://')) return raw;
-  return `${API_BASE}${raw.startsWith('/') ? '' : '/'}${raw}`;
+  return normalizeImageUri(raw, 'shop');
 }
 
 const DEFAULT_SERVICE_SLOTS = [
@@ -326,9 +325,10 @@ export const ProductDetailModal: React.FC<Props> = ({
           <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollBody}>
             <ScrollView horizontal pagingEnabled showsHorizontalScrollIndicator={false}>
               {images.map((uri, idx) => (
-                <Image
+                <SafeImage
                   key={`${product.id}-img-${idx}`}
-                  source={{ uri: resolveImageUrl(uri) }}
+                  uri={uri}
+                  fallbackType={product.vertical === 'services' ? 'service' : product.vertical === 'quick' ? 'quick' : 'shop'}
                   style={styles.heroImage}
                   resizeMode="contain"
                 />

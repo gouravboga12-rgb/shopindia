@@ -158,8 +158,6 @@ function formatProductRecord(p, options = {}) {
       distanceKm: distanceKm != null ? distanceKm : undefined,
     },
     distanceKm: distanceKm != null ? distanceKm : undefined,
-    isQuickAvailable: vertical === 'quick' ? options.isQuickAvailable !== false : undefined,
-    outsideDeliveryZone: vertical === 'quick' ? Boolean(options.outsideDeliveryZone) : undefined,
     isServiceAvailable: vertical === 'services' ? isServiceAvailable : undefined,
     nearbyTechniciansCount: vertical === 'services' ? nearbyTechniciansCount : undefined,
     isVeg: (() => {
@@ -277,10 +275,8 @@ router.get('/', async (req, res) => {
       }
 
       let distanceKm = null;
-      let isQuickAvailable = true;
-      let outsideDeliveryZone = false;
 
-      // ─── Hyper-Local Availability Check for Quick Commerce ─────────────────
+      // ─── Hyper-Local Filtering for Quick Commerce ──────────────────────────
       if (p.fulfillmentType === 'quick_commerce') {
         // If vendor explicitly turned off quick orders, is offline, or is inactive, exclude
         if (p.vendor && (p.vendor.isActive === false || p.vendor.supportsQuick === false || p.vendor.isOnline === false)) {
@@ -292,16 +288,14 @@ router.get('/', async (req, res) => {
         if (customerLat !== null && customerLng !== null) {
           if (p.vendor?.lat != null && p.vendor?.lng != null) {
             const dist = haversineDistanceKm(customerLat, customerLng, p.vendor.lat, p.vendor.lng);
-            distanceKm = Math.round(dist * 10) / 10;
             if (dist > maxRadius) {
-              isQuickAvailable = false;
-              outsideDeliveryZone = true;
+              continue;
             }
+            distanceKm = Math.round(dist * 10) / 10;
           } else if (customerCity && p.vendor?.city) {
             const vendorCity = p.vendor.city.toLowerCase();
             if (!vendorCity.includes(customerCity) && !customerCity.includes(vendorCity)) {
-              isQuickAvailable = false;
-              outsideDeliveryZone = true;
+              continue;
             }
           }
         } else if (customerCity || customerPincode) {
@@ -315,8 +309,7 @@ router.get('/', async (req, res) => {
             matched = true;
           }
           if (!matched && (p.vendor?.city || p.vendor?.pincode)) {
-            isQuickAvailable = false;
-            outsideDeliveryZone = true;
+            continue;
           }
         }
       }
@@ -365,23 +358,11 @@ router.get('/', async (req, res) => {
           vertical,
           subVertical,
           distanceKm,
-          isQuickAvailable,
-          outsideDeliveryZone,
           isServiceAvailable,
           nearbyTechniciansCount,
         })
       );
     }
-
-    // Prioritize in-radius quick commerce items ahead of out-of-zone items
-    mapped.sort((a, b) => {
-      if (a.vertical === 'quick' && b.vertical === 'quick') {
-        const aAvail = a.isQuickAvailable !== false ? 0 : 1;
-        const bAvail = b.isQuickAvailable !== false ? 0 : 1;
-        if (aAvail !== bAvail) return aAvail - bAvail;
-      }
-      return 0;
-    });
 
     res.json(mapped);
   } catch (err) {
@@ -470,11 +451,16 @@ router.post('/demand-lead', async (req, res) => {
 });
 
 function mapVertical(fulfillmentType) {
-  switch (fulfillmentType) {
+  switch (String(fulfillmentType || '').toLowerCase()) {
+    case 'quick':
     case 'quick_commerce':
       return 'quick';
     case 'hvac':
     case 'hvac_service':
+    case 'service':
+    case 'services':
+    case 'home_service':
+    case 'vehicle_service':
       return 'services';
     default:
       return 'shop';
@@ -514,8 +500,10 @@ function mapSubVertical(fulfillmentType, category, tags, name) {
     return 'grocery';
   }
 
-  if (fulfillmentType === 'hvac' || fulfillmentType === 'hvac_service') {
+  const ft = String(fulfillmentType || '').toLowerCase();
+  if (ft === 'hvac' || ft === 'hvac_service' || ft === 'service' || ft === 'services' || ft === 'home_service' || ft === 'vehicle_service') {
     if (
+      ft === 'vehicle_service' ||
       text.includes('car') ||
       text.includes('bike') ||
       text.includes('vehicle') ||

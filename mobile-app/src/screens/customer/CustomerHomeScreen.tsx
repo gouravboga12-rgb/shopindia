@@ -37,6 +37,7 @@ import { useCart } from '../../context/CartContext';
 import { useNotifications } from '../../context/NotificationContext';
 import { COLORS } from '../../constants/theme';
 import { ProductDetailModal } from '../../components/ProductDetailModal';
+import { ScrollViewportProvider, useScrollViewport } from '../../components/AnimatedEntranceCard';
 import { VerticalShopView } from './VerticalShopView';
 import { VerticalQuickView } from './VerticalQuickView';
 import { VerticalServicesView } from './VerticalServicesView';
@@ -46,7 +47,8 @@ if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental
   UIManager.setLayoutAnimationEnabledExperimental(true);
 }
 
-export const CustomerHomeScreen: React.FC = () => {
+const CustomerHomeContent: React.FC = () => {
+  const { notifyScroll } = useScrollViewport();
   const navigation = useNavigation<any>();
   const { isAuthenticated, isGuest } = useAuth();
   const {
@@ -251,6 +253,10 @@ export const CustomerHomeScreen: React.FC = () => {
   };
 
   const handleBuyNow = (p: Product) => {
+    if (p.isOutOfStock || (typeof p.stock === 'number' && p.stock <= 0)) {
+      addToCart(p, 1);
+      return;
+    }
     if (getItemQty(p.id) === 0) addToCart(p, 1);
     setDetailProduct(null);
     navigation.navigate('Cart');
@@ -526,7 +532,10 @@ export const CustomerHomeScreen: React.FC = () => {
         showsVerticalScrollIndicator={false}
         onScroll={Animated.event(
           [{ nativeEvent: { contentOffset: { y: scrollY } } }],
-          { useNativeDriver: false }
+          {
+            useNativeDriver: false,
+            listener: () => notifyScroll(),
+          }
         )}
         scrollEventThrottle={16}
         refreshControl={
@@ -545,6 +554,8 @@ export const CustomerHomeScreen: React.FC = () => {
         ) : activeVertical === 'quick' ? (
           <VerticalQuickView
             products={searchedProducts}
+            locationLabel={selectedLocation.label}
+            onExploreShop={() => switchVertical('shop')}
             onOpenProduct={setDetailProduct}
             onAddToCart={(p) => addToCart(p, 1)}
             onUpdateQty={updateQty}
@@ -636,6 +647,12 @@ export const CustomerHomeScreen: React.FC = () => {
     </SafeAreaView>
   );
 };
+
+export const CustomerHomeScreen: React.FC = () => (
+  <ScrollViewportProvider>
+    <CustomerHomeContent />
+  </ScrollViewportProvider>
+);
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: COLORS.bg },

@@ -403,11 +403,6 @@ export const VerticalQuickCommerceMobile: React.FC = () => {
                   <Clock size={9} />
                   <span>{product.prepTime || product.deliveryTime || (activeSubVertical === 'food' ? '25-30 mins' : '15-25 mins')}</span>
                 </div>
-                {(product as any).outsideDeliveryZone && (
-                  <div className="text-[9.5px] font-bold text-amber-800 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded w-max mt-1">
-                    From {(product as any).vendor?.city || 'Another Hub'} • Out of Zone
-                  </div>
-                )}
               </div>
 
               {/* Title */}
@@ -433,15 +428,6 @@ export const VerticalQuickCommerceMobile: React.FC = () => {
                     className="w-full py-1.5 border border-red-200 bg-slate-100 text-red-600 text-[10px] font-black rounded-lg uppercase tracking-wider cursor-not-allowed"
                   >
                     Out of Stock
-                  </button>
-                ) : (product as any).outsideDeliveryZone ? (
-                  <button
-                    type="button"
-                    disabled
-                    onClick={(e) => e.stopPropagation()}
-                    className="w-full py-1.5 border border-amber-200 bg-amber-50 text-amber-800 text-[10px] font-bold rounded-lg cursor-not-allowed"
-                  >
-                    Outside Delivery Radius
                   </button>
                 ) : qty === 0 ? (
                   <div className="grid grid-cols-2 gap-1.5">
