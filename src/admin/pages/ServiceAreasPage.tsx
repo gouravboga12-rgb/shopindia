@@ -249,7 +249,6 @@ export const ServiceAreasPage: React.FC = () => {
                       <th className="p-3.5">City & State</th>
                       <th className="p-3.5">Pincode & Street</th>
                       <th className="p-3.5">Fulfillment Mode</th>
-                      <th className="p-3.5 text-center">Coverage Radius</th>
                       <th className="p-3.5 text-center">Live Status</th>
                     </tr>
                   </thead>
@@ -284,9 +283,6 @@ export const ServiceAreasPage: React.FC = () => {
                               Pan-India Standard 3PL
                             </span>
                           )}
-                        </td>
-                        <td className="p-3.5 text-center font-mono font-bold text-gray-700">
-                          {vendor.deliveryRadiusKm ? `${vendor.deliveryRadiusKm} km` : '5-10 km'}
                         </td>
                         <td className="p-3.5 text-center">
                           <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold ${vendor.approvalStatus === 'approved'

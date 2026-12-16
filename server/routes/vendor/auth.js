@@ -79,8 +79,9 @@ router.post('/register', async (req, res) => {
     const pincode = req.body.pincode || (address ? address.pincode : undefined);
     const lat = req.body.lat !== undefined && req.body.lat !== null && req.body.lat !== '' ? parseFloat(req.body.lat) : null;
     const lng = req.body.lng !== undefined && req.body.lng !== null && req.body.lng !== '' ? parseFloat(req.body.lng) : null;
-    // Default delivery radius to 10 km (do not force merchant to configure slider)
-    const deliveryRadiusKm = req.body.deliveryRadiusKm !== undefined && req.body.deliveryRadiusKm !== null ? parseFloat(req.body.deliveryRadiusKm) : 10;
+    // Default delivery radius to 6 km (max 6 km across vendor panels)
+    const rawRadius = req.body.deliveryRadiusKm !== undefined && req.body.deliveryRadiusKm !== null ? parseFloat(req.body.deliveryRadiusKm) : 6;
+    const deliveryRadiusKm = isNaN(rawRadius) || rawRadius <= 0 ? 6 : Math.min(6, Math.max(5, rawRadius));
     const supportsQuick = req.body.supportsQuick !== undefined ? Boolean(req.body.supportsQuick) : true;
 
     const vendor = await prisma.vendor.create({

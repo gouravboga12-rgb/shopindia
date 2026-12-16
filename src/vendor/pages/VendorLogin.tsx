@@ -177,7 +177,7 @@ export const VendorLogin: React.FC<{ initialRegister?: boolean }> = ({ initialRe
         const res = await api.post<any>('/api/vendor/auth/register', {
           name, email, phone, password, businessName, gstNumber, panNumber,
           street, city, state, pincode, lat, lng,
-          deliveryRadiusKm: 10, // Default 5-10 km in background
+          deliveryRadiusKm: 6, // Max 6 km radius in background
           supportsQuick, category,
           aadhaarUrl, businessProofUrl,
           profilePhotoUrl: profilePhotoUrl || undefined,

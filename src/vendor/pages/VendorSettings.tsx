@@ -103,7 +103,7 @@ export const VendorSettings: React.FC = () => {
         setForm(prev => ({
           ...prev,
           ...res.settings,
-          deliveryRadiusKm: res.settings.deliveryRadiusKm || 5,
+          deliveryRadiusKm: Math.min(6, res.settings.deliveryRadiusKm || 5),
           supportsQuick: res.settings.supportsQuick ?? true,
           isOnline: res.settings.isOnline !== false,
         }));

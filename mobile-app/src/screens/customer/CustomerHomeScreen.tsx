@@ -268,7 +268,32 @@ const CustomerHomeContent: React.FC = () => {
     extrapolate: 'clamp',
   });
 
+  const verticalAvailability = useMemo(() => {
+    if (loading) {
+      return { shop: true, quick: true, services: true };
+    }
+    const shop = products.some((p: any) => !p.vertical || p.vertical === 'shop');
+    const quick = products.some((p: any) => p.vertical === 'quick');
+    const services = products.some(
+      (p: any) => p.vertical === 'services' && p.isServiceAvailable !== false
+    );
+    return { shop, quick, services };
+  }, [products, loading]);
+
+  useEffect(() => {
+    if (loading) return;
+    if (!verticalAvailability[activeVertical]) {
+      const fallback = (['quick', 'shop', 'services'] as const).find(
+        (v) => verticalAvailability[v]
+      );
+      if (fallback && fallback !== activeVertical) {
+        setActiveVertical(fallback);
+      }
+    }
+  }, [loading, verticalAvailability, activeVertical, setActiveVertical]);
+
   const switchVertical = (v: 'shop' | 'quick' | 'services') => {
+    if (!verticalAvailability[v]) return;
     LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
     setActiveVertical(v);
     setSelectedCategory('ALL');
@@ -283,62 +308,73 @@ const CustomerHomeContent: React.FC = () => {
         <View style={styles.modeDeck}>
           {/* Card 1: ShopIndia Logo */}
           {(() => {
-            const active = activeVertical === 'shop';
+            const available = verticalAvailability.shop;
+            const active = available && activeVertical === 'shop';
             return (
               <TouchableOpacity
-                activeOpacity={0.85}
+                activeOpacity={available ? 0.85 : 1}
+                disabled={!available}
                 onPress={() => switchVertical('shop')}
                 style={[
                   styles.modePill,
                   styles.modePillCenter,
-                  active
-                    ? {
-                        backgroundColor: '#0F2C59',
-                        borderColor: '#3B82F6',
-                        borderWidth: 1.5,
-                        shadowColor: '#0F2C59',
-                        shadowOpacity: 0.25,
-                        shadowRadius: 6,
-                        elevation: 3,
-                      }
-                    : {
-                        backgroundColor: COLORS.white,
-                        borderColor: '#E2E8F0',
-                      },
+                  !available
+                    ? styles.modePillDisabled
+                    : active
+                      ? {
+                          backgroundColor: '#0F2C59',
+                          borderColor: '#3B82F6',
+                          borderWidth: 1.5,
+                          shadowColor: '#0F2C59',
+                          shadowOpacity: 0.25,
+                          shadowRadius: 6,
+                          elevation: 3,
+                        }
+                      : {
+                          backgroundColor: COLORS.white,
+                          borderColor: '#E2E8F0',
+                        },
                 ]}
               >
-                <View style={styles.shopWordmarkWrap}>
-                  <Svg width={94} height={32} viewBox="0 0 120 38">
-                    <SvgText
-                      x="60"
-                      y="21"
-                      textAnchor="middle"
-                      fontSize="18.5"
-                      fontWeight="900"
-                      letterSpacing="-0.3"
-                      fill={active ? '#FFFFFF' : '#0F2C59'}
-                    >
-                      ShopIndia
-                    </SvgText>
-                    <Path
-                      d="M34 26 C48 34, 72 34, 86 26 C72 31, 48 31, 34 26 Z"
-                      fill={active ? '#FBBF24' : '#EA580C'}
-                    />
-                    <Path
-                      d="M32 28.5 Q34 25 37.5 26"
-                      stroke={active ? '#FBBF24' : '#EA580C'}
-                      strokeWidth="1.8"
-                      strokeLinecap="round"
-                      fill="none"
-                    />
-                    <Path
-                      d="M88 28.5 Q86 25 82.5 26"
-                      stroke={active ? '#FBBF24' : '#EA580C'}
-                      strokeWidth="1.8"
-                      strokeLinecap="round"
-                      fill="none"
-                    />
-                  </Svg>
+                <View style={styles.modeColumnWrap}>
+                  <View style={[styles.shopWordmarkWrap, !available && { opacity: 0.65 }]}>
+                    <Svg width={90} height={available ? 32 : 24} viewBox="0 0 120 38">
+                      <SvgText
+                        x="60"
+                        y="21"
+                        textAnchor="middle"
+                        fontSize="18.5"
+                        fontWeight="900"
+                        letterSpacing="-0.3"
+                        fill={!available ? '#64748B' : active ? '#FFFFFF' : '#0F2C59'}
+                      >
+                        ShopIndia
+                      </SvgText>
+                      <Path
+                        d="M34 26 C48 34, 72 34, 86 26 C72 31, 48 31, 34 26 Z"
+                        fill={!available ? '#94A3B8' : active ? '#FBBF24' : '#EA580C'}
+                      />
+                      <Path
+                        d="M32 28.5 Q34 25 37.5 26"
+                        stroke={!available ? '#94A3B8' : active ? '#FBBF24' : '#EA580C'}
+                        strokeWidth="1.8"
+                        strokeLinecap="round"
+                        fill="none"
+                      />
+                      <Path
+                        d="M88 28.5 Q86 25 82.5 26"
+                        stroke={!available ? '#94A3B8' : active ? '#FBBF24' : '#EA580C'}
+                        strokeWidth="1.8"
+                        strokeLinecap="round"
+                        fill="none"
+                      />
+                    </Svg>
+                  </View>
+                  {!available && (
+                    <View style={styles.comingSoonBadge}>
+                      <Text style={styles.comingSoonText}>Coming Soon</Text>
+                    </View>
+                  )}
                 </View>
                 {active && <View style={[styles.activeDeckBar, { backgroundColor: '#60A5FA' }]} />}
               </TouchableOpacity>
@@ -347,114 +383,154 @@ const CustomerHomeContent: React.FC = () => {
 
           {/* Card 2: Quick Delivery */}
           {(() => {
-            const active = activeVertical === 'quick';
+            const available = verticalAvailability.quick;
+            const active = available && activeVertical === 'quick';
             return (
               <TouchableOpacity
-                activeOpacity={0.85}
+                activeOpacity={available ? 0.85 : 1}
+                disabled={!available}
                 onPress={() => switchVertical('quick')}
                 style={[
                   styles.modePill,
-                  active
-                    ? {
-                        backgroundColor: '#FF5500',
-                        borderColor: '#FDBA74',
-                        borderWidth: 1.5,
-                        shadowColor: '#F97316',
-                        shadowOpacity: 0.3,
-                        shadowRadius: 6,
-                        elevation: 3,
-                      }
-                    : {
-                        backgroundColor: '#FFF7ED',
-                        borderColor: '#FED7AA',
-                      },
+                  !available
+                    ? [styles.modePillDisabled, styles.modePillCenter]
+                    : active
+                      ? {
+                          backgroundColor: '#FF5500',
+                          borderColor: '#FDBA74',
+                          borderWidth: 1.5,
+                          shadowColor: '#F97316',
+                          shadowOpacity: 0.3,
+                          shadowRadius: 6,
+                          elevation: 3,
+                        }
+                      : {
+                          backgroundColor: '#FFF7ED',
+                          borderColor: '#FED7AA',
+                        },
                 ]}
               >
-                <View
-                  style={[
-                    styles.modeIconWrap,
-                    { backgroundColor: active ? COLORS.white : '#F97316' },
-                  ]}
-                >
-                  <Zap
-                    size={12}
-                    color={active ? '#EA580C' : COLORS.white}
-                    fill={active ? '#EA580C' : COLORS.white}
-                  />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Text
-                    style={[styles.modeTitle, active && { color: COLORS.white }]}
-                    numberOfLines={1}
-                  >
-                    Quick
-                  </Text>
-                  <Text
-                    style={[
-                      styles.modeSub,
-                      { color: active ? '#FEF3C7' : '#C2410C' },
-                    ]}
-                    numberOfLines={1}
-                  >
-                    15-30 MIN
-                  </Text>
-                </View>
-                {active && <View style={styles.activeDeckBar} />}
+                {!available ? (
+                  <View style={styles.modeColumnWrap}>
+                    <View style={styles.disabledTopRow}>
+                      <Zap size={13} color="#94A3B8" fill="#94A3B8" />
+                      <Text style={styles.modeTitleDisabled} numberOfLines={1}>
+                        Quick
+                      </Text>
+                    </View>
+                    <View style={styles.comingSoonBadge}>
+                      <Text style={styles.comingSoonText}>Coming Soon</Text>
+                    </View>
+                  </View>
+                ) : (
+                  <>
+                    <View
+                      style={[
+                        styles.modeIconWrap,
+                        { backgroundColor: active ? COLORS.white : '#F97316' },
+                      ]}
+                    >
+                      <Zap
+                        size={12}
+                        color={active ? '#EA580C' : COLORS.white}
+                        fill={active ? '#EA580C' : COLORS.white}
+                      />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text
+                        style={[styles.modeTitle, active && { color: COLORS.white }]}
+                        numberOfLines={1}
+                      >
+                        Quick
+                      </Text>
+                      <Text
+                        style={[
+                          styles.modeSub,
+                          { color: active ? '#FEF3C7' : '#C2410C' },
+                        ]}
+                        numberOfLines={1}
+                      >
+                        15-30 MIN
+                      </Text>
+                    </View>
+                    {active && <View style={styles.activeDeckBar} />}
+                  </>
+                )}
               </TouchableOpacity>
             );
           })()}
 
           {/* Card 3: Services Repairs */}
           {(() => {
-            const active = activeVertical === 'services';
+            const available = verticalAvailability.services;
+            const active = available && activeVertical === 'services';
             return (
               <TouchableOpacity
-                activeOpacity={0.85}
+                activeOpacity={available ? 0.85 : 1}
+                disabled={!available}
                 onPress={() => switchVertical('services')}
                 style={[
                   styles.modePill,
-                  active
-                    ? {
-                        backgroundColor: '#0D9488',
-                        borderColor: '#5EEAD4',
-                        borderWidth: 1.5,
-                        shadowColor: '#0D9488',
-                        shadowOpacity: 0.3,
-                        shadowRadius: 6,
-                        elevation: 3,
-                      }
-                    : {
-                        backgroundColor: '#F0FDFA',
-                        borderColor: '#99F6E4',
-                      },
+                  !available
+                    ? [styles.modePillDisabled, styles.modePillCenter]
+                    : active
+                      ? {
+                          backgroundColor: '#0D9488',
+                          borderColor: '#5EEAD4',
+                          borderWidth: 1.5,
+                          shadowColor: '#0D9488',
+                          shadowOpacity: 0.3,
+                          shadowRadius: 6,
+                          elevation: 3,
+                        }
+                      : {
+                          backgroundColor: '#F0FDFA',
+                          borderColor: '#99F6E4',
+                        },
                 ]}
               >
-                <View
-                  style={[
-                    styles.modeIconWrap,
-                    { backgroundColor: active ? COLORS.white : '#0D9488' },
-                  ]}
-                >
-                  <Wrench size={12} color={active ? '#0D9488' : COLORS.white} />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Text
-                    style={[styles.modeTitle, active && { color: COLORS.white }]}
-                    numberOfLines={1}
-                  >
-                    Services
-                  </Text>
-                  <Text
-                    style={[
-                      styles.modeSub,
-                      { color: active ? '#CCFBF1' : '#0F766E' },
-                    ]}
-                    numberOfLines={1}
-                  >
-                    REPAIRS
-                  </Text>
-                </View>
-                {active && <View style={styles.activeDeckBar} />}
+                {!available ? (
+                  <View style={styles.modeColumnWrap}>
+                    <View style={styles.disabledTopRow}>
+                      <Wrench size={13} color="#94A3B8" />
+                      <Text style={styles.modeTitleDisabled} numberOfLines={1}>
+                        Services
+                      </Text>
+                    </View>
+                    <View style={styles.comingSoonBadge}>
+                      <Text style={styles.comingSoonText}>Coming Soon</Text>
+                    </View>
+                  </View>
+                ) : (
+                  <>
+                    <View
+                      style={[
+                        styles.modeIconWrap,
+                        { backgroundColor: active ? COLORS.white : '#0D9488' },
+                      ]}
+                    >
+                      <Wrench size={12} color={active ? '#0D9488' : COLORS.white} />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text
+                        style={[styles.modeTitle, active && { color: COLORS.white }]}
+                        numberOfLines={1}
+                      >
+                        Services
+                      </Text>
+                      <Text
+                        style={[
+                          styles.modeSub,
+                          { color: active ? '#CCFBF1' : '#0F766E' },
+                        ]}
+                        numberOfLines={1}
+                      >
+                        REPAIRS
+                      </Text>
+                    </View>
+                    {active && <View style={styles.activeDeckBar} />}
+                  </>
+                )}
               </TouchableOpacity>
             );
           })()}
@@ -689,6 +765,36 @@ const styles = StyleSheet.create({
   },
   modePillCenter: {
     justifyContent: 'center',
+  },
+  modePillDisabled: {
+    backgroundColor: '#F8FAFC',
+    borderColor: '#E2E8F0',
+  },
+  modeColumnWrap: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 2,
+  },
+  disabledTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  modeTitleDisabled: {
+    fontSize: 11.5,
+    fontWeight: '800',
+    color: '#94A3B8',
+  },
+  comingSoonBadge: {
+    backgroundColor: '#E2E8F0',
+    paddingHorizontal: 7,
+    paddingVertical: 1.5,
+    borderRadius: 99,
+  },
+  comingSoonText: {
+    fontSize: 8.5,
+    fontWeight: '700',
+    color: '#0F172A',
   },
   shopWordmarkWrap: {
     alignItems: 'center',

@@ -153,7 +153,7 @@ function formatProductRecord(p, options = {}) {
       pincode: p.vendor?.pincode,
       lat: p.vendor?.lat,
       lng: p.vendor?.lng,
-      deliveryRadiusKm: p.vendor?.deliveryRadiusKm || 10,
+      deliveryRadiusKm: Math.min(6, p.vendor?.deliveryRadiusKm || 6),
       isOnline: p.vendor?.isOnline !== false,
       distanceKm: distanceKm != null ? distanceKm : undefined,
     },
@@ -283,7 +283,7 @@ router.get('/', async (req, res) => {
           continue;
         }
 
-        const maxRadius = Math.min(10, Math.max(5, p.vendor?.deliveryRadiusKm || 10));
+        const maxRadius = Math.min(6, Math.max(5, p.vendor?.deliveryRadiusKm || 6));
 
         if (customerLat !== null && customerLng !== null) {
           if (p.vendor?.lat != null && p.vendor?.lng != null) {

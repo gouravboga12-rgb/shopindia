@@ -175,12 +175,12 @@ router.put('/', async (req, res) => {
     if (isActive !== undefined) updateData.isActive = Boolean(isActive);
     if (isOnline !== undefined) updateData.isOnline = Boolean(isOnline);
 
-    // Hyper-local quick commerce settings: strictly locked to 5 km - 10 km
+    // Hyper-local quick commerce settings: strictly locked to 5 km - 6 km
     if (lat !== undefined) updateData.lat = lat !== null && lat !== '' ? parseFloat(lat) : null;
     if (lng !== undefined) updateData.lng = lng !== null && lng !== '' ? parseFloat(lng) : null;
     if (deliveryRadiusKm !== undefined) {
       const radius = parseFloat(deliveryRadiusKm);
-      updateData.deliveryRadiusKm = isNaN(radius) || radius <= 0 ? 5 : Math.min(10, Math.max(5, radius));
+      updateData.deliveryRadiusKm = isNaN(radius) || radius <= 0 ? 5 : Math.min(6, Math.max(5, radius));
     }
     if (supportsQuick !== undefined) updateData.supportsQuick = Boolean(supportsQuick);
 
