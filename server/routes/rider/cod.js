@@ -257,7 +257,7 @@ router.get('/history', async (req, res) => {
 
     // Map customer cash collections into statement items
     const collectionItems = codDeliveries
-      .filter((d) => d.order && (d.order.paymentMethod === 'COD' || d.order.paymentMethod === 'cash'))
+      .filter((d) => d.order && ['cod', 'cash'].includes(String(d.order.paymentMethod || '').toLowerCase()))
       .map((d) => {
         const orderNo = d.order?.orderNumber || d.orderId;
         const token = orderNo.replace(/^OD-/, '').slice(-4);

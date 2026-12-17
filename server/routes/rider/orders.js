@@ -967,7 +967,7 @@ router.post(['/:id/complete', '/orders/:id/complete'], async (req, res) => {
     // Determine whether payment was collected as physical cash
     // If rider explicitly confirmed 'razorpay', 'upi_qr', 'online', or order is already marked paid online, zero cash float is added
     let isCollectedCash = false;
-    if (delivery.order?.paymentMethod === 'cod') {
+    if (String(delivery.order?.paymentMethod || '').toLowerCase() === 'cod') {
       if (
         paymentCollectedVia === 'razorpay' ||
         paymentCollectedVia === 'upi_qr' ||

@@ -1199,7 +1199,7 @@ export const ActiveDeliveryView: React.FC = () => {
             </p>
           </div>
 
-          {!isPaymentCleared && activeDelivery.order?.paymentMethod === 'cod' && (
+          {!isPaymentCleared && String(activeDelivery.order?.paymentMethod || '').toLowerCase() === 'cod' && (
             <div className="p-3 bg-amber-50 border border-amber-300 rounded-xl text-amber-900 text-xs font-bold text-center">
               🔒 Payment Pending: Please confirm physical cash receipt or collect via UPI QR / Razorpay above to unlock OTP entry.
             </div>
