@@ -121,7 +121,6 @@ export const ProductDetailPage: React.FC = () => {
     } catch {}
   };
   const isWishlisted = product ? wishlist.includes(product.id) : false;
-  const discount = product ? Math.round(((product.originalPrice - product.price) / product.originalPrice) * 100) : 0;
   const isServices = currentVertical === 'services' || product?.vertical === 'services' || (product as any)?.type === 'hvac_service' || (product as any)?.fulfillmentType === 'hvac_service';
   const isShopProduct = Boolean(product && !isServices && product.vertical === 'shop');
 
