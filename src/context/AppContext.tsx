@@ -80,6 +80,7 @@ interface AppContextType {
   location: string;
   userCoords: { lat: number | null; lng: number | null; city?: string; pincode?: string };
   setLocation: (loc: string, coords?: { lat?: number | null; lng?: number | null; city?: string; pincode?: string }) => void;
+  verticalAvailability: { shop: boolean; quick: boolean; services: boolean };
   cart: OrderItem[];
   addToCart: (product: Product) => boolean;
   updateCartItemProduct: (product: Product) => void;
@@ -189,6 +190,46 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     window.addEventListener('shopindia:location_updated', handleLocationSync);
     return () => window.removeEventListener('shopindia:location_updated', handleLocationSync);
   }, []);
+
+  const [verticalAvailability, setVerticalAvailability] = useState<{ shop: boolean; quick: boolean; services: boolean }>({
+    shop: true,
+    quick: true,
+    services: true,
+  });
+
+  useEffect(() => {
+    let cancelled = false;
+    const rawBase = import.meta.env.VITE_API_URL || '';
+    const base = rawBase.replace(/\/api\/?$/, '').replace(/\/$/, '');
+    const params = new URLSearchParams();
+    if (userCoords?.lat != null) params.set('lat', String(userCoords.lat));
+    if (userCoords?.lng != null) params.set('lng', String(userCoords.lng));
+    if (userCoords?.city) params.set('city', userCoords.city);
+    if (userCoords?.pincode) params.set('pincode', userCoords.pincode);
+    const qs = params.toString() ? `?${params.toString()}` : '';
+
+    fetch(`${base}/api/products/vertical-availability${qs}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (cancelled || !data) return;
+        const next = {
+          shop: data.shop !== false,
+          quick: Boolean(data.quick),
+          services: Boolean(data.services),
+        };
+        setVerticalAvailability(next);
+        setCurrentVerticalState((prev) => {
+          if (next[prev]) return prev;
+          const fallback = (['shop', 'quick', 'services'] as VerticalType[]).find((v) => next[v]);
+          return fallback || prev;
+        });
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+    };
+  }, [userCoords?.lat, userCoords?.lng, userCoords?.city, userCoords?.pincode]);
 
   // Cart (persisted only for authenticated customers)
   const [cart, setCart] = useState<OrderItem[]>(() => {
@@ -692,6 +733,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         location,
         userCoords,
         setLocation,
+        verticalAvailability,
         cart,
         addToCart,
         updateCartItemProduct,

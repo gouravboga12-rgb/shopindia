@@ -215,6 +215,134 @@ function formatProductRecord(p, options = {}) {
   };
 }
 
+/** GET /api/products/vertical-availability — lightweight location check for Shop, Quick, and Services */
+router.get('/vertical-availability', async (req, res) => {
+  try {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    const { lat, lng, city, pincode } = req.query;
+
+    const customerLat = lat !== undefined && lat !== '' && !isNaN(parseFloat(lat)) ? parseFloat(lat) : null;
+    const customerLng = lng !== undefined && lng !== '' && !isNaN(parseFloat(lng)) ? parseFloat(lng) : null;
+    const customerCity = city ? String(city).trim().toLowerCase() : null;
+    const customerPincode = pincode ? String(pincode).trim() : null;
+    const hasLocation = (customerLat !== null && customerLng !== null) || Boolean(customerCity) || Boolean(customerPincode);
+
+    const [products, technicians] = await Promise.all([
+      prisma.product.findMany({
+        where: { status: 'active' },
+        select: {
+          name: true,
+          tags: true,
+          fulfillmentType: true,
+          category: { select: { name: true } },
+          vendor: {
+            select: {
+              isActive: true,
+              isOnline: true,
+              supportsQuick: true,
+              lat: true,
+              lng: true,
+              city: true,
+              pincode: true,
+              deliveryRadiusKm: true,
+            },
+          },
+        },
+      }),
+      prisma.riderProfile.findMany({
+        where: {
+          isActive: true,
+          isApproved: true,
+          isOnline: true,
+          partnerType: { in: ['service', 'both'] },
+        },
+        select: {
+          currentLat: true,
+          currentLng: true,
+          address: true,
+          serviceRadiusKm: true,
+          skills: true,
+        },
+      }),
+    ]);
+
+    let shop = false;
+    let quick = false;
+    let services = false;
+
+    for (const p of products) {
+      const vertical = mapVertical(p.fulfillmentType);
+
+      if (vertical === 'shop') {
+        if (!shop && (!p.vendor || p.vendor.isActive !== false)) {
+          shop = true;
+        }
+        continue;
+      }
+
+      if (vertical === 'quick') {
+        if (quick) continue;
+        if (p.vendor && (p.vendor.isActive === false || p.vendor.supportsQuick === false || p.vendor.isOnline === false)) {
+          continue;
+        }
+        const maxRadius = Math.min(6, Math.max(5, p.vendor?.deliveryRadiusKm || 6));
+        if (customerLat !== null && customerLng !== null) {
+          if (p.vendor?.lat != null && p.vendor?.lng != null) {
+            if (haversineDistanceKm(customerLat, customerLng, p.vendor.lat, p.vendor.lng) <= maxRadius) {
+              quick = true;
+            }
+          } else if (customerCity && p.vendor?.city) {
+            const vCity = p.vendor.city.toLowerCase();
+            if (vCity.includes(customerCity) || customerCity.includes(vCity)) quick = true;
+          }
+        } else if (customerCity || customerPincode) {
+          const vCity = p.vendor?.city?.toLowerCase() || '';
+          const cityMatch = Boolean(customerCity && vCity && (vCity.includes(customerCity) || customerCity.includes(vCity)));
+          const pinMatch = Boolean(customerPincode && p.vendor?.pincode && p.vendor.pincode === customerPincode);
+          if (cityMatch || pinMatch || (!p.vendor?.city && !p.vendor?.pincode)) {
+            quick = true;
+          }
+        } else {
+          quick = true;
+        }
+        continue;
+      }
+
+      if (vertical === 'services') {
+        if (services) continue;
+        if (!hasLocation) {
+          services = true;
+          continue;
+        }
+        const requiredSkill = getServiceSkillTag(p.category?.name, p.tags, p.name);
+        const hasTech = technicians.some((tech) => {
+          const hasSkill =
+            !tech.skills ||
+            tech.skills.length === 0 ||
+            tech.skills.some((s) => {
+              const sl = s.toLowerCase();
+              return sl.includes(requiredSkill) || requiredSkill.includes(sl) || sl === 'all';
+            });
+          if (!hasSkill) return false;
+          if (customerLat !== null && customerLng !== null && tech.currentLat != null && tech.currentLng != null) {
+            return haversineDistanceKm(customerLat, customerLng, tech.currentLat, tech.currentLng) <= (tech.serviceRadiusKm || 25);
+          }
+          if (customerCity && tech.address) {
+            return tech.address.toLowerCase().includes(customerCity);
+          }
+          return false;
+        });
+        if (hasTech) services = true;
+      }
+    }
+
+    res.json({ shop, quick, services });
+  } catch (err) {
+    console.error('[Products] vertical-availability error:', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
 /** GET /api/products — public storefront catalog */
 router.get('/', async (req, res) => {
   try {

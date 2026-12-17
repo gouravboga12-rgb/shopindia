@@ -13,6 +13,7 @@ export const DesktopHeader: React.FC = () => {
   const {
     currentVertical,
     setCurrentVertical,
+    verticalAvailability,
     cart,
     navigateTo,
     location,
@@ -135,87 +136,136 @@ export const DesktopHeader: React.FC = () => {
           <div className="flex items-center gap-1.5 p-1 rounded-2xl bg-white border border-slate-200/90 shadow-xs">
             {/* 1. ShopIndia Tab (Uses exact /logo.png) */}
             {(() => {
-              const isActive = currentVertical === 'shop';
+              const available = verticalAvailability.shop;
+              const isActive = available && currentVertical === 'shop';
               return (
                 <button
                   key="shop"
-                  onClick={() => setCurrentVertical('shop')}
-                  className={`group relative flex items-center justify-center px-3 md:px-4 py-1.5 rounded-[12px] h-[38px] md:h-[42px] w-32 sm:w-36 md:w-40 lg:w-44 transition-all duration-300 cursor-pointer select-none focus:outline-none overflow-hidden ${
-                    isActive
-                      ? 'bg-[#1C1C1E] shadow-md shadow-slate-900/30 ring-2 ring-blue-500/50 scale-[1.02]'
-                      : 'bg-white hover:bg-slate-50 border border-slate-200/90 hover:border-slate-300 shadow-xs hover:scale-[1.01]'
+                  disabled={!available}
+                  onClick={() => available && setCurrentVertical('shop')}
+                  className={`group relative flex flex-col items-center justify-center px-3 md:px-4 py-1 rounded-[12px] h-[38px] md:h-[42px] w-32 sm:w-36 md:w-40 lg:w-44 transition-all duration-300 select-none focus:outline-none overflow-hidden ${
+                    !available
+                      ? 'bg-slate-50 border border-slate-200/80 opacity-80 cursor-not-allowed'
+                      : isActive
+                        ? 'bg-[#1C1C1E] shadow-md shadow-slate-900/30 ring-2 ring-blue-500/50 scale-[1.02] cursor-pointer'
+                        : 'bg-white hover:bg-slate-50 border border-slate-200/90 hover:border-slate-300 shadow-xs hover:scale-[1.01] cursor-pointer'
                   }`}
-                  title="ShopIndia — E-Commerce"
+                  title={available ? 'ShopIndia — E-Commerce' : 'ShopIndia — Coming Soon in your area'}
                 >
                   <img 
                     src="/logo.png" 
                     alt="ShopIndia" 
-                    className={`h-[20px] md:h-[22px] w-auto max-w-[70%] object-contain select-none pointer-events-none transition-all ${
-                      isActive ? 'mix-blend-screen' : 'invert mix-blend-multiply opacity-90'
+                    className={`w-auto max-w-[70%] object-contain select-none pointer-events-none transition-all ${
+                      !available
+                        ? 'h-[15px] invert mix-blend-multiply opacity-55 grayscale'
+                        : isActive
+                          ? 'h-[20px] md:h-[22px] mix-blend-screen'
+                          : 'h-[20px] md:h-[22px] invert mix-blend-multiply opacity-90'
                     }`}
                   />
+                  {!available && (
+                    <span className="mt-0.5 px-2 py-[1px] rounded-full bg-slate-200/90 text-slate-600 text-[9px] font-bold leading-tight">
+                      Coming Soon
+                    </span>
+                  )}
                 </button>
               );
             })()}
 
             {/* 2. Quick Commerce Tab (Exact format with Zap + Quick + Instant delivery) */}
             {(() => {
-              const isActive = currentVertical === 'quick';
+              const available = verticalAvailability.quick;
+              const isActive = available && currentVertical === 'quick';
               return (
                 <button
                   key="quick"
-                  onClick={() => setCurrentVertical('quick')}
-                  className={`group relative flex items-center justify-center gap-1.5 md:gap-2 px-2.5 md:px-3.5 py-1.5 rounded-[12px] h-[38px] md:h-[42px] w-32 sm:w-36 md:w-40 lg:w-44 transition-all duration-300 cursor-pointer select-none focus:outline-none ${
-                    isActive
-                      ? 'bg-gradient-to-r from-[#FF0055] via-[#FF5500] to-[#FFAA00] text-white shadow-lg shadow-orange-500/30 ring-2 ring-amber-300 scale-[1.02]'
-                      : 'bg-gradient-to-r from-orange-50 to-amber-50 hover:from-orange-100 hover:to-amber-100 text-orange-950 border border-orange-200/90 hover:border-orange-300 shadow-xs hover:scale-[1.01]'
+                  disabled={!available}
+                  onClick={() => available && setCurrentVertical('quick')}
+                  className={`group relative flex ${!available ? 'flex-col items-center justify-center gap-0.5' : 'items-center justify-center gap-1.5 md:gap-2'} px-2.5 md:px-3.5 py-1 rounded-[12px] h-[38px] md:h-[42px] w-32 sm:w-36 md:w-40 lg:w-44 transition-all duration-300 select-none focus:outline-none ${
+                    !available
+                      ? 'bg-slate-50 border border-slate-200/80 opacity-80 cursor-not-allowed'
+                      : isActive
+                        ? 'bg-gradient-to-r from-[#FF0055] via-[#FF5500] to-[#FFAA00] text-white shadow-lg shadow-orange-500/30 ring-2 ring-amber-300 scale-[1.02] cursor-pointer'
+                        : 'bg-gradient-to-r from-orange-50 to-amber-50 hover:from-orange-100 hover:to-amber-100 text-orange-950 border border-orange-200/90 hover:border-orange-300 shadow-xs hover:scale-[1.01] cursor-pointer'
                   }`}
-                  title="Quick — Instant delivery"
+                  title={available ? 'Quick — Instant delivery' : 'Quick — Coming Soon in your area'}
                 >
-                  <div className={`w-5 h-5 md:w-6 md:h-6 rounded-full flex items-center justify-center shrink-0 transition-all ${
-                    isActive ? 'bg-white text-orange-600 shadow-xs animate-pulse' : 'bg-orange-500 text-white shadow-xs'
-                  }`}>
-                    <Zap size={11} className="fill-current" />
-                  </div>
-                  <div className="flex flex-col text-left leading-none">
-                    <span className={`text-[11px] md:text-xs font-black tracking-wide ${isActive ? 'text-white' : 'text-slate-900'}`}>
-                      Quick
-                    </span>
-                    <span className={`text-[9px] md:text-[10px] mt-0.5 whitespace-nowrap font-medium ${isActive ? 'text-amber-100' : 'text-orange-700'}`}>
-                      Instant delivery
-                    </span>
-                  </div>
+                  {!available ? (
+                    <>
+                      <div className="flex items-center gap-1 text-slate-400">
+                        <Zap size={12} className="fill-current" />
+                        <span className="text-[11px] font-bold">Quick</span>
+                      </div>
+                      <span className="px-2 py-[1px] rounded-full bg-slate-200/90 text-slate-600 text-[9px] font-bold leading-tight">
+                        Coming Soon
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <div className={`w-5 h-5 md:w-6 md:h-6 rounded-full flex items-center justify-center shrink-0 transition-all ${
+                        isActive ? 'bg-white text-orange-600 shadow-xs animate-pulse' : 'bg-orange-500 text-white shadow-xs'
+                      }`}>
+                        <Zap size={11} className="fill-current" />
+                      </div>
+                      <div className="flex flex-col text-left leading-none">
+                        <span className={`text-[11px] md:text-xs font-black tracking-wide ${isActive ? 'text-white' : 'text-slate-900'}`}>
+                          Quick
+                        </span>
+                        <span className={`text-[9px] md:text-[10px] mt-0.5 whitespace-nowrap font-medium ${isActive ? 'text-amber-100' : 'text-orange-700'}`}>
+                          Instant delivery
+                        </span>
+                      </div>
+                    </>
+                  )}
                 </button>
               );
             })()}
 
             {/* 3. Services Tab (Services logo & badge) */}
             {(() => {
-              const isActive = currentVertical === 'services';
+              const available = verticalAvailability.services;
+              const isActive = available && currentVertical === 'services';
               return (
                 <button
                   key="services"
-                  onClick={() => setCurrentVertical('services')}
-                  className={`group relative flex items-center justify-center gap-1.5 md:gap-2 px-2.5 md:px-3.5 py-1.5 rounded-[12px] h-[38px] md:h-[42px] w-32 sm:w-36 md:w-40 lg:w-44 transition-all duration-300 cursor-pointer select-none focus:outline-none ${
-                    isActive
-                      ? 'bg-gradient-to-r from-emerald-600 via-teal-600 to-cyan-700 text-white shadow-lg shadow-teal-500/30 ring-2 ring-teal-300 scale-[1.02]'
-                      : 'bg-gradient-to-r from-teal-50 to-emerald-50 hover:from-teal-100 hover:to-emerald-100 text-teal-950 border border-teal-200/90 hover:border-teal-300 shadow-xs hover:scale-[1.01]'
+                  disabled={!available}
+                  onClick={() => available && setCurrentVertical('services')}
+                  className={`group relative flex ${!available ? 'flex-col items-center justify-center gap-0.5' : 'items-center justify-center gap-1.5 md:gap-2'} px-2.5 md:px-3.5 py-1 rounded-[12px] h-[38px] md:h-[42px] w-32 sm:w-36 md:w-40 lg:w-44 transition-all duration-300 select-none focus:outline-none ${
+                    !available
+                      ? 'bg-slate-50 border border-slate-200/80 opacity-80 cursor-not-allowed'
+                      : isActive
+                        ? 'bg-gradient-to-r from-emerald-600 via-teal-600 to-cyan-700 text-white shadow-lg shadow-teal-500/30 ring-2 ring-teal-300 scale-[1.02] cursor-pointer'
+                        : 'bg-gradient-to-r from-teal-50 to-emerald-50 hover:from-teal-100 hover:to-emerald-100 text-teal-950 border border-teal-200/90 hover:border-teal-300 shadow-xs hover:scale-[1.01] cursor-pointer'
                   }`}
-                  title="Services — Doorstep Repairs & Maintenance"
+                  title={available ? 'Services — Doorstep Repairs & Maintenance' : 'Services — Coming Soon in your area'}
                 >
-                  <div className={`w-5 h-5 md:w-6 md:h-6 rounded-full flex items-center justify-center shrink-0 transition-all ${
-                    isActive ? 'bg-white text-teal-600 shadow-xs animate-pulse' : 'bg-teal-600 text-white shadow-xs'
-                  }`}>
-                    <Wrench size={11} className="fill-current" />
-                  </div>
-                  <div className="flex flex-col text-left leading-none">
-                    <span className={`text-[11px] md:text-xs font-black tracking-wide ${isActive ? 'text-white' : 'text-slate-900'}`}>
-                      Services
-                    </span>
-                    <span className={`text-[9px] md:text-[10px] mt-0.5 whitespace-nowrap font-medium ${isActive ? 'text-teal-100' : 'text-teal-700'}`}>
-                      Home & Repairs
-                    </span>
-                  </div>
+                  {!available ? (
+                    <>
+                      <div className="flex items-center gap-1 text-slate-400">
+                        <Wrench size={12} />
+                        <span className="text-[11px] font-bold">Services</span>
+                      </div>
+                      <span className="px-2 py-[1px] rounded-full bg-slate-200/90 text-slate-600 text-[9px] font-bold leading-tight">
+                        Coming Soon
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <div className={`w-5 h-5 md:w-6 md:h-6 rounded-full flex items-center justify-center shrink-0 transition-all ${
+                        isActive ? 'bg-white text-teal-600 shadow-xs animate-pulse' : 'bg-teal-600 text-white shadow-xs'
+                      }`}>
+                        <Wrench size={11} className="fill-current" />
+                      </div>
+                      <div className="flex flex-col text-left leading-none">
+                        <span className={`text-[11px] md:text-xs font-black tracking-wide ${isActive ? 'text-white' : 'text-slate-900'}`}>
+                          Services
+                        </span>
+                        <span className={`text-[9px] md:text-[10px] mt-0.5 whitespace-nowrap font-medium ${isActive ? 'text-teal-100' : 'text-teal-700'}`}>
+                          Home & Repairs
+                        </span>
+                      </div>
+                    </>
+                  )}
                 </button>
               );
             })()}
