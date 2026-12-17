@@ -2,6 +2,7 @@ const express = require('express');
 const multer = require('multer');
 const { uploadToS3 } = require('../../lib/s3');
 const prisma = require('../../lib/prisma');
+const { invalidateSetting } = require('../../lib/appSettingCache');
 const { verifyToken } = require('../../middleware/auth');
 const { requireRole } = require('../../middleware/rbac');
 
@@ -97,6 +98,7 @@ router.post('/departments', async (req, res) => {
       update: { value: JSON.stringify(departments) },
       create: { key: 'quick_departments', value: JSON.stringify(departments) }
     });
+    invalidateSetting('quick_departments');
 
     res.json({ success: true, department: newDept, departments });
   } catch (e) {
@@ -122,6 +124,7 @@ router.delete('/departments/:id', async (req, res) => {
       where: { key: 'quick_departments' },
       data: { value: JSON.stringify(departments) }
     });
+    invalidateSetting('quick_departments');
 
     res.json({ success: true, departments });
   } catch (e) {

@@ -1,20 +1,15 @@
 const express = require('express');
-const { PrismaClient } = require('@prisma/client');
+const prisma = require('../lib/prisma');
+const { getCachedJsonSetting } = require('../lib/appSettingCache');
 
 const router = express.Router();
-const prisma = new PrismaClient();
 
 // Get active spotlight promo for frontend
 router.get('/spotlight', async (req, res) => {
   try {
-    const setting = await prisma.appSetting.findUnique({
-      where: { key: 'spotlight_brand_promo' }
-    });
-    if (setting && setting.value) {
-      try {
-        const parsed = JSON.parse(setting.value);
-        return res.json({ spotlight: parsed });
-      } catch (e) {}
+    const parsed = await getCachedJsonSetting('spotlight_brand_promo');
+    if (parsed) {
+      return res.json({ spotlight: parsed });
     }
     // Default fallback
     res.json({
@@ -39,15 +34,8 @@ router.get('/spotlight', async (req, res) => {
 // Get active deals of the day for frontend
 router.get('/deals-of-the-day', async (req, res) => {
   try {
-    const setting = await prisma.appSetting.findUnique({
-      where: { key: 'deals_of_the_day' }
-    });
-    let deals = null;
-    if (setting && setting.value) {
-      try {
-        deals = JSON.parse(setting.value);
-      } catch (e) {}
-    }
+    const cachedDeals = await getCachedJsonSetting('deals_of_the_day');
+    let deals = cachedDeals ? { ...cachedDeals } : null;
     if (!deals) {
       const defaultShopProducts = await prisma.product.findMany({
         where: {

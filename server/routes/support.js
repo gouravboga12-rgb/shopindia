@@ -165,17 +165,14 @@ const DEFAULT_SUPPORT_FAQS = [
   }
 ];
 
+const { getCachedJsonSetting } = require('../lib/appSettingCache');
+
 // Helper to get active FAQs from DB (or fallback)
 async function getStoredSupportFaqs() {
   try {
-    const row = await prisma.appSetting.findUnique({
-      where: { key: 'support_chat_faqs' }
-    });
-    if (row?.value) {
-      const parsed = JSON.parse(row.value);
-      if (Array.isArray(parsed) && parsed.length > 0) {
-        return parsed;
-      }
+    const parsed = await getCachedJsonSetting('support_chat_faqs');
+    if (Array.isArray(parsed) && parsed.length > 0) {
+      return parsed;
     }
   } catch (err) {
     console.warn('[SUPPORT] Could not read support_chat_faqs from appSetting:', err.message);

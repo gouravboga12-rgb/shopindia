@@ -4,6 +4,7 @@ const multer = require('multer');
 const { uploadToS3 } = require('../../lib/s3');
 const { verifyToken } = require('../../middleware/auth');
 const { requireRole } = require('../../middleware/rbac');
+const { invalidateSetting } = require('../../lib/appSettingCache');
 
 const router = express.Router();
 const prisma = new PrismaClient();
@@ -143,6 +144,7 @@ router.post('/spotlight', async (req, res) => {
       update: { value, updatedAt: new Date(), updatedBy: req.user?.id || req.user?.userId },
       create: { key: 'spotlight_brand_promo', value, description: 'Storefront right sidebar spotlight brand promotion', updatedBy: req.user?.id || req.user?.userId }
     });
+    invalidateSetting('spotlight_brand_promo');
     res.json({ success: true, spotlight: data });
   } catch (error) {
     res.status(500).json({ error: error.message });
@@ -229,6 +231,7 @@ router.post('/deals', async (req, res) => {
         updatedBy: req.user?.id || req.user?.userId
       }
     });
+    invalidateSetting('deals_of_the_day');
     res.json({ success: true, deals: data });
   } catch (error) {
     res.status(500).json({ error: error.message });

@@ -1,5 +1,6 @@
 const express = require('express');
 const prisma = require('../lib/prisma');
+const { getCachedJsonSetting } = require('../lib/appSettingCache');
 
 const router = express.Router();
 
@@ -12,16 +13,8 @@ const DEFAULT_QUICK_DEPARTMENTS = [
 /** GET /api/categories/departments — public dynamic quick commerce major departments */
 router.get('/departments', async (req, res) => {
   try {
-    const setting = await prisma.appSetting.findUnique({ where: { key: 'quick_departments' } });
-    let departments = DEFAULT_QUICK_DEPARTMENTS;
-    if (setting && setting.value) {
-      try {
-        const parsed = JSON.parse(setting.value);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          departments = parsed;
-        }
-      } catch (_) {}
-    }
+    const parsed = await getCachedJsonSetting('quick_departments');
+    const departments = Array.isArray(parsed) && parsed.length > 0 ? parsed : DEFAULT_QUICK_DEPARTMENTS;
     res.json({ success: true, departments });
   } catch (err) {
     res.status(500).json({ error: err.message });

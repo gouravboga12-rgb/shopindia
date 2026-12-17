@@ -337,6 +337,8 @@ model Product {
   updatedAt DateTime @updatedAt
 
   @@index([vendorId, status])
+  @@index([fulfillmentType, status, isOutOfStock])
+  @@index([categoryId, status])
   @@map("products")
 }
 
@@ -353,6 +355,7 @@ model ProductVariant {
   sku         String?
   isDefault   Boolean @default(false)
 
+  @@index([productId, isDefault])
   @@map("product_variants")
 }
 
@@ -684,6 +687,7 @@ model RiderProfile {
   createdAt       DateTime       @default(now())
   updatedAt       DateTime       @updatedAt
 
+  @@index([isApproved, isActive, isOnline, partnerType])
   @@map("rider_profiles")
 }
 
