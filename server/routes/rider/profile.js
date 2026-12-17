@@ -67,6 +67,22 @@ router.post('/upload-doc', upload.fields([{ name: 'document', maxCount: 1 }, { n
     }
 
     const docType = req.body.docType || 'general';
+    const norm = String(docType).toLowerCase();
+    const isPhoto = norm === 'avatar' || norm === 'photo' || norm === 'profile_photo';
+
+    // Lock KYC document uploads after initial registration (only allow profile photo updates)
+    if (!isPhoto) {
+      const currentProfile = await prisma.riderProfile.findUnique({
+        where: { userId: req.user.userId },
+        select: { aadhaarUrl: true, rcUrl: true, isApproved: true },
+      });
+      if (currentProfile && (currentProfile.isApproved || currentProfile.aadhaarUrl || currentProfile.rcUrl)) {
+        return res.status(403).json({
+          error: 'KYC documents are locked after registration. Please contact Admin to update identity or vehicle documents.',
+        });
+      }
+    }
+
     const safeName = parsedFile.originalname.replace(/[^a-zA-Z0-9.-]/g, '_');
     const key = `rider-docs/${req.user.userId}/${docType}-${Date.now()}-${safeName}`;
 
@@ -79,8 +95,6 @@ router.post('/upload-doc', upload.fields([{ name: 'document', maxCount: 1 }, { n
 
     // Instantly persist document URL to database so uploads are never lost
     const updateData = {};
-    const norm = String(docType).toLowerCase();
-    const isPhoto = norm === 'avatar' || norm === 'photo' || norm === 'profile_photo';
     if (norm === 'rc') updateData.rcUrl = result.url;
     else if (norm === 'license' || norm === 'dl') updateData.licenseUrl = result.url;
     else if (norm === 'aadhaar' || norm === 'aadhar') updateData.aadhaarUrl = result.url;
@@ -171,18 +185,45 @@ router.patch('/', async (req, res) => {
       });
     }
 
+    // Lock KYC fields after registration: fetch existing profile first
+    const existingProfile = await prisma.riderProfile.findUnique({
+      where: { userId: req.user.userId },
+    });
+    const isKycLocked = Boolean(
+      existingProfile && (existingProfile.isApproved || existingProfile.aadhaarUrl || existingProfile.rcUrl)
+    );
+
+    const kycChanged =
+      isKycLocked &&
+      ((vehicleNumber !== undefined && vehicleNumber.trim().toUpperCase() !== (existingProfile.vehicleNumber || '')) ||
+        (licenseNumber !== undefined && licenseNumber.trim().toUpperCase() !== (existingProfile.licenseNumber || '')) ||
+        (licenseUrl !== undefined && licenseUrl !== existingProfile.licenseUrl) ||
+        (aadhaarNumber !== undefined && aadhaarNumber.trim() !== (existingProfile.aadhaarNumber || '')) ||
+        (aadhaarUrl !== undefined && aadhaarUrl !== existingProfile.aadhaarUrl) ||
+        (panNumber !== undefined && panNumber.trim().toUpperCase() !== (existingProfile.panNumber || '')) ||
+        (panUrl !== undefined && panUrl !== existingProfile.panUrl) ||
+        (rcUrl !== undefined && rcUrl !== existingProfile.rcUrl));
+
+    if (kycChanged) {
+      return res.status(403).json({
+        error: 'KYC identity & vehicle documents are locked after registration. Contact Admin to request a change.',
+      });
+    }
+
     // 2. Update RiderProfile model
     const data = {};
     if (serviceRadiusKm !== undefined) data.serviceRadiusKm = parseInt(serviceRadiusKm, 10);
-    if (vehicleType !== undefined) data.vehicleType = vehicleType;
-    if (vehicleNumber !== undefined) data.vehicleNumber = vehicleNumber.trim().toUpperCase();
-    if (licenseNumber !== undefined) data.licenseNumber = licenseNumber.trim().toUpperCase();
-    if (licenseUrl !== undefined) data.licenseUrl = licenseUrl;
-    if (aadhaarNumber !== undefined) data.aadhaarNumber = aadhaarNumber.trim();
-    if (aadhaarUrl !== undefined) data.aadhaarUrl = aadhaarUrl;
-    if (panNumber !== undefined) data.panNumber = panNumber.trim().toUpperCase();
-    if (panUrl !== undefined) data.panUrl = panUrl;
-    if (rcUrl !== undefined) data.rcUrl = rcUrl;
+    if (!isKycLocked) {
+      if (vehicleType !== undefined) data.vehicleType = vehicleType;
+      if (vehicleNumber !== undefined) data.vehicleNumber = vehicleNumber.trim().toUpperCase();
+      if (licenseNumber !== undefined) data.licenseNumber = licenseNumber.trim().toUpperCase();
+      if (licenseUrl !== undefined) data.licenseUrl = licenseUrl;
+      if (aadhaarNumber !== undefined) data.aadhaarNumber = aadhaarNumber.trim();
+      if (aadhaarUrl !== undefined) data.aadhaarUrl = aadhaarUrl;
+      if (panNumber !== undefined) data.panNumber = panNumber.trim().toUpperCase();
+      if (panUrl !== undefined) data.panUrl = panUrl;
+      if (rcUrl !== undefined) data.rcUrl = rcUrl;
+    }
     if (resolvedPhoto !== undefined) data.photoUrl = resolvedPhoto;
     if (address !== undefined) data.address = address;
     if (currentLat !== undefined) data.currentLat = parseFloat(currentLat);

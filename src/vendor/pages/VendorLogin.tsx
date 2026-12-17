@@ -46,6 +46,14 @@ export const VendorLogin: React.FC<{ initialRegister?: boolean }> = ({ initialRe
   const [profilePhotoUploading, setProfilePhotoUploading] = useState(false);
   const [profilePhotoFileName, setProfilePhotoFileName] = useState('');
 
+  // Email OTP Verification states
+  const [emailOtp, setEmailOtp] = useState('');
+  const [otpSent, setOtpSent] = useState(false);
+  const [otpSending, setOtpSending] = useState(false);
+  const [otpVerifying, setOtpVerifying] = useState(false);
+  const [otpVerified, setOtpVerified] = useState(false);
+  const [verificationToken, setVerificationToken] = useState('');
+
   const handleUploadDoc = async (file: File, docType: 'aadhaar' | 'business_proof' | 'profile_photo') => {
     if (docType === 'profile_photo' && !file.type.startsWith('image/')) {
       setError('Please select a valid image file (JPG, PNG, WebP) for your profile photo.');
@@ -141,10 +149,54 @@ export const VendorLogin: React.FC<{ initialRegister?: boolean }> = ({ initialRe
     return true;
   };
 
+  const handleSendVendorOtp = async () => {
+    setError('');
+    setSuccess('');
+    if (!email.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      setError('Please enter a valid Email Address first.');
+      return;
+    }
+    setOtpSending(true);
+    try {
+      const res = await api.post<any>('/api/vendor/auth/send-otp', { email: email.trim(), name: name.trim() });
+      setOtpSent(true);
+      setOtpVerified(false);
+      setVerificationToken('');
+      setSuccess(res.devOtp ? `OTP sent to ${email.trim()} (Dev OTP: ${res.devOtp})` : `6-digit verification OTP sent to ${email.trim()}.`);
+    } catch (err: any) {
+      setError(err.message || 'Failed to send verification OTP.');
+    } finally {
+      setOtpSending(false);
+    }
+  };
+
+  const handleVerifyVendorOtp = async () => {
+    setError('');
+    if (emailOtp.trim().length !== 6) {
+      setError('Please enter the 6-digit OTP.');
+      return;
+    }
+    setOtpVerifying(true);
+    try {
+      const res = await api.post<any>('/api/vendor/auth/verify-otp', { email: email.trim(), otp: emailOtp.trim() });
+      setOtpVerified(true);
+      setVerificationToken(res.verificationToken || '');
+      setSuccess('Email verified! You can now continue.');
+    } catch (err: any) {
+      setError(err.message || 'Invalid OTP code.');
+    } finally {
+      setOtpVerifying(false);
+    }
+  };
+
   const handleNextStep = () => {
     setError('');
     setSuccess('');
     if (!validateStepOne()) return;
+    if (!otpVerified) {
+      setError('Please verify your Email Address with the 6-digit OTP before continuing.');
+      return;
+    }
     setRegisterStep(2);
   };
 
@@ -181,6 +233,8 @@ export const VendorLogin: React.FC<{ initialRegister?: boolean }> = ({ initialRe
           supportsQuick, category,
           aadhaarUrl, businessProofUrl,
           profilePhotoUrl: profilePhotoUrl || undefined,
+          otp: emailOtp.trim() || undefined,
+          verificationToken: verificationToken || undefined,
         });
         setSuccess(res.message || 'Registration submitted! Please wait for admin approval.');
         setRegisterStep(1);
@@ -312,9 +366,57 @@ export const VendorLogin: React.FC<{ initialRegister?: boolean }> = ({ initialRe
                   </div>
                 </div>
 
-                <div>
+                <div className="space-y-2">
                   <label className="block text-xs font-medium text-gray-700 mb-1">Email Address *</label>
-                  <input type="email" required autoComplete="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="store@example.com" className="w-full px-4 py-2.5 border rounded-xl text-base sm:text-sm" />
+                  <div className="flex gap-2">
+                    <input
+                      type="email"
+                      required
+                      autoComplete="email"
+                      value={email}
+                      onChange={e => {
+                        setEmail(e.target.value);
+                        setOtpSent(false);
+                        setOtpVerified(false);
+                        setVerificationToken('');
+                      }}
+                      placeholder="store@example.com"
+                      className="flex-1 px-4 py-2.5 border rounded-xl text-base sm:text-sm"
+                    />
+                    <button
+                      type="button"
+                      disabled={otpSending || otpVerified}
+                      onClick={handleSendVendorOtp}
+                      className={`px-3 py-2 rounded-xl text-xs font-bold whitespace-nowrap cursor-pointer ${
+                        otpVerified
+                          ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+                          : 'bg-gray-900 hover:bg-gray-800 text-white'
+                      }`}
+                    >
+                      {otpVerified ? '✓ Verified' : otpSending ? 'Sending...' : otpSent ? 'Resend OTP' : 'Send OTP'}
+                    </button>
+                  </div>
+                  {otpSent && !otpVerified && (
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        maxLength={6}
+                        value={emailOtp}
+                        onChange={e => setEmailOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                        placeholder="Enter 6-digit email OTP"
+                        className="flex-1 px-3 py-2 border border-emerald-300 rounded-xl text-sm font-mono font-bold tracking-widest"
+                      />
+                      <button
+                        type="button"
+                        disabled={otpVerifying}
+                        onClick={handleVerifyVendorOtp}
+                        className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer"
+                      >
+                        {otpVerifying ? 'Checking...' : 'Verify OTP'}
+                      </button>
+                    </div>
+                  )}
                 </div>
 
                 <div>

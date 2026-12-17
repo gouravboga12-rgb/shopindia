@@ -352,12 +352,19 @@ export const RiderProfileScreen: React.FC = () => {
 
   const skillOptions = dynamicSkills.length > 0 ? dynamicSkills : FALLBACK_SKILLS;
 
+  const isKycLocked = Boolean(profile?.isApproved || profile?.aadhaarUrl || profile?.rcUrl);
+
   const renderSectionHeader = (title: string, section: EditableSection) => {
     const isEditing = editingSection === section;
+    const locked = isKycLocked && (section === 'vehicle' || section === 'kyc');
     return (
       <View style={styles.sectionHeadRow}>
         <Text style={[styles.cardTitle, { flex: 1, marginBottom: 0 }]}>{title}</Text>
-        {isEditing ? (
+        {locked ? (
+          <View style={[styles.cancelEditBtn, { backgroundColor: '#FEF3C7', borderColor: '#FDE68A' }]}>
+            <Text style={[styles.cancelEditTxt, { color: '#92400E', fontWeight: '800' }]}>🔒 KYC Locked</Text>
+          </View>
+        ) : isEditing ? (
           <TouchableOpacity
             onPress={() => {
               syncFormFromProfile();

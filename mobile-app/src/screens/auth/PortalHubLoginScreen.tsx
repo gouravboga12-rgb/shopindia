@@ -108,6 +108,12 @@ export const PortalHubLoginScreen: React.FC = () => {
   const [rcUrl, setRcUrl] = useState('');
   const [licenseUrl, setLicenseUrl] = useState('');
   const [uploadingDoc, setUploadingDoc] = useState<'aadhaar' | 'rc' | 'dl' | 'photo' | null>(null);
+  const [riderOtp, setRiderOtp] = useState('');
+  const [riderOtpSent, setRiderOtpSent] = useState(false);
+  const [riderOtpSending, setRiderOtpSending] = useState(false);
+  const [riderOtpVerifying, setRiderOtpVerifying] = useState(false);
+  const [riderOtpVerified, setRiderOtpVerified] = useState(false);
+  const [riderVerificationToken, setRiderVerificationToken] = useState('');
 
   const [submitting, setSubmitting] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
@@ -260,20 +266,27 @@ export const PortalHubLoginScreen: React.FC = () => {
     }
   };
 
-  const handlePickRiderDoc = async (docType: 'aadhaar' | 'rc' | 'dl' | 'photo') => {
+  const launchRiderDocPicker = async (docType: 'aadhaar' | 'rc' | 'dl' | 'photo', source: 'camera' | 'gallery') => {
     setError(null);
-    const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    const perm =
+      source === 'camera'
+        ? await ImagePicker.requestCameraPermissionsAsync()
+        : await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (!perm.granted) {
-      setError('Gallery permission is required to upload photos and KYC documents.');
+      setError(`${source === 'camera' ? 'Camera' : 'Gallery'} permission is required to upload KYC documents.`);
       return;
     }
 
-    const result = await ImagePicker.launchImageLibraryAsync({
+    const pickerOpts: ImagePicker.ImagePickerOptions = {
       mediaTypes: ['images'],
       allowsEditing: false,
-      quality: 0.45,
+      quality: 0.35,
       base64: true,
-    });
+    };
+    const result =
+      source === 'camera'
+        ? await ImagePicker.launchCameraAsync(pickerOpts)
+        : await ImagePicker.launchImageLibraryAsync(pickerOpts);
     if (result.canceled || !result.assets?.[0]) return;
 
     const asset = result.assets[0];
@@ -301,10 +314,22 @@ export const PortalHubLoginScreen: React.FC = () => {
     }
   };
 
+  const handlePickRiderDoc = (docType: 'aadhaar' | 'rc' | 'dl' | 'photo') => {
+    Alert.alert('Upload Document', 'Choose how you want to upload:', [
+      { text: 'Take Photo (Camera)', onPress: () => void launchRiderDocPicker(docType, 'camera') },
+      { text: 'Choose from Gallery', onPress: () => void launchRiderDocPicker(docType, 'gallery') },
+      { text: 'Cancel', style: 'cancel' },
+    ]);
+  };
+
   const handleNextRiderStep = () => {
     setError(null);
     if (!name.trim() || !phone.trim() || !email.trim() || !password) {
       setError('Enter Full Name, Phone Number, Email, and Password to continue.');
+      return;
+    }
+    if (!riderOtpVerified) {
+      setError('Please verify your email address with the 6-digit OTP before continuing.');
       return;
     }
     if (phone.replace(/\D/g, '').length < 10) {
@@ -395,6 +420,8 @@ export const PortalHubLoginScreen: React.FC = () => {
           serviceRadiusKm,
           currentLat: detectedCoords?.lat,
           currentLng: detectedCoords?.lng,
+          otp: riderOtp.trim() || undefined,
+          verificationToken: riderVerificationToken || undefined,
         });
       } else {
         await login(selectedPortal, email.trim(), password);
@@ -958,14 +985,115 @@ export const PortalHubLoginScreen: React.FC = () => {
                   {!(selectedPortal === 'rider' && isRiderSignup && riderSignupStep === 2) && (
                     <>
                       <Text style={styles.label}>Email Address</Text>
-                      <TextInput
-                        value={email}
-                        onChangeText={setEmail}
-                        placeholder="name@example.com"
-                        keyboardType="email-address"
-                        autoCapitalize="none"
-                        style={styles.input}
-                      />
+                      <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
+                        <TextInput
+                          value={email}
+                          onChangeText={(txt) => {
+                            setEmail(txt);
+                            if (selectedPortal === 'rider' && isRiderSignup) {
+                              setRiderOtpSent(false);
+                              setRiderOtpVerified(false);
+                              setRiderVerificationToken('');
+                            }
+                          }}
+                          placeholder="name@example.com"
+                          autoCapitalize="none"
+                          keyboardType="email-address"
+                          style={[styles.input, { flex: 1, marginTop: 0 }]}
+                        />
+                        {selectedPortal === 'rider' && isRiderSignup && (
+                          <TouchableOpacity
+                            disabled={riderOtpSending || riderOtpVerified}
+                            onPress={async () => {
+                              setError(null);
+                              setSuccessNotice(null);
+                              if (!email.trim() || !/@/.test(email.trim())) {
+                                setError('Enter a valid email address first.');
+                                return;
+                              }
+                              setRiderOtpSending(true);
+                              try {
+                                const res = await api.post<any>('/api/rider/auth/send-otp', {
+                                  email: email.trim(),
+                                  name: name.trim(),
+                                });
+                                setRiderOtpSent(true);
+                                setSuccessNotice(
+                                  res.devOtp
+                                    ? `OTP sent (Dev OTP: ${res.devOtp})`
+                                    : `6-digit OTP sent to ${email.trim()}`
+                                );
+                              } catch (err: any) {
+                                setError(err?.message || 'Failed to send OTP.');
+                              } finally {
+                                setRiderOtpSending(false);
+                              }
+                            }}
+                            style={{
+                              paddingHorizontal: 12,
+                              paddingVertical: 11,
+                              borderRadius: 12,
+                              backgroundColor: riderOtpVerified ? '#D1FAE5' : '#0F172A',
+                            }}
+                          >
+                            <Text
+                              style={{
+                                fontSize: 11.5,
+                                fontWeight: '800',
+                                color: riderOtpVerified ? '#065F46' : '#FFFFFF',
+                              }}
+                            >
+                              {riderOtpVerified ? '✓ Verified' : riderOtpSending ? 'Sending...' : riderOtpSent ? 'Resend' : 'Send OTP'}
+                            </Text>
+                          </TouchableOpacity>
+                        )}
+                      </View>
+                      {selectedPortal === 'rider' && isRiderSignup && riderOtpSent && !riderOtpVerified && (
+                        <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center', marginTop: 8 }}>
+                          <TextInput
+                            value={riderOtp}
+                            onChangeText={(t) => setRiderOtp(t.replace(/\D/g, '').slice(0, 6))}
+                            placeholder="6-digit Email OTP"
+                            keyboardType="number-pad"
+                            maxLength={6}
+                            style={[styles.input, { flex: 1, marginTop: 0, letterSpacing: 4, fontWeight: '800' }]}
+                          />
+                          <TouchableOpacity
+                            disabled={riderOtpVerifying}
+                            onPress={async () => {
+                              setError(null);
+                              if (riderOtp.trim().length !== 6) {
+                                setError('Enter the 6-digit OTP.');
+                                return;
+                              }
+                              setRiderOtpVerifying(true);
+                              try {
+                                const res = await api.post<any>('/api/rider/auth/verify-otp', {
+                                  email: email.trim(),
+                                  otp: riderOtp.trim(),
+                                });
+                                setRiderOtpVerified(true);
+                                setRiderVerificationToken(res.verificationToken || '');
+                                setSuccessNotice('Email verified! Tap Next to upload KYC documents.');
+                              } catch (err: any) {
+                                setError(err?.message || 'Invalid OTP.');
+                              } finally {
+                                setRiderOtpVerifying(false);
+                              }
+                            }}
+                            style={{
+                              paddingHorizontal: 14,
+                              paddingVertical: 11,
+                              borderRadius: 12,
+                              backgroundColor: COLORS.quickOrange,
+                            }}
+                          >
+                            <Text style={{ fontSize: 12, fontWeight: '800', color: '#FFFFFF' }}>
+                              {riderOtpVerifying ? 'Checking...' : 'Verify'}
+                            </Text>
+                          </TouchableOpacity>
+                        </View>
+                      )}
 
                       <Text style={styles.label}>Password</Text>
                       <View style={styles.passwordWrap}>

@@ -8,6 +8,11 @@ const loginRateLimiter = require('../../middleware/loginRateLimiter');
 const { verifyToken } = require('../../middleware/auth');
 const { uploadToS3 } = require('../../lib/s3');
 const { parseUploadPayload } = require('../../lib/uploadDocHelper');
+const {
+  sendRegistrationOtp,
+  verifyRegistrationOtp,
+  assertVerifiedRegistrationEmail,
+} = require('../../lib/registrationOtp');
 
 const router = express.Router();
 const JWT_SECRET = process.env.JWT_SECRET || 'shopindia_dev_secret';
@@ -58,6 +63,40 @@ router.post('/upload-doc', upload.fields([{ name: 'file', maxCount: 1 }, { name:
   }
 });
 
+/** POST /api/rider/auth/send-otp — send email OTP before rider registration */
+router.post('/send-otp', async (req, res) => {
+  try {
+    const { email, name } = req.body || {};
+    const cleanEmail = String(email || '').toLowerCase().trim();
+    const existing = await prisma.user.findUnique({
+      where: { email: cleanEmail },
+      include: { riderProfile: true },
+    });
+    const isRejectedRider =
+      existing?.riderProfile &&
+      !existing.riderProfile.isApproved &&
+      (!existing.riderProfile.isActive || ['rejected', 'suspended', 'blocked'].includes(existing.status));
+    if (existing && existing.riderProfile && !isRejectedRider) {
+      return res.status(409).json({ error: 'A delivery partner account with this email already exists. Please sign in.' });
+    }
+    const result = await sendRegistrationOtp({ email: cleanEmail, name, role: 'rider' });
+    res.json(result);
+  } catch (err) {
+    res.status(err.status || 500).json({ error: err.message });
+  }
+});
+
+/** POST /api/rider/auth/verify-otp — verify rider registration email OTP */
+router.post('/verify-otp', async (req, res) => {
+  try {
+    const { email, otp } = req.body || {};
+    const result = verifyRegistrationOtp({ email, otp, role: 'rider' });
+    res.json(result);
+  } catch (err) {
+    res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
 /**
  * POST /api/rider/auth/register
  * Register a new delivery partner with personal details, KYC docs, and service radius.
@@ -87,6 +126,8 @@ router.post('/register', async (req, res) => {
       partnerType = 'delivery',
       skills = [],
       experienceYears = 1,
+      otp,
+      verificationToken,
     } = req.body;
 
     if (!name || !email || !password || !phone) {
@@ -101,13 +142,21 @@ router.post('/register', async (req, res) => {
       return res.status(400).json({ error: 'Aadhaar Card document is mandatory.' });
     }
 
+    // Verify email ownership via OTP
+    await assertVerifiedRegistrationEmail({ email, role: 'rider', otp, verificationToken });
+
     const normalizedEmail = email.toLowerCase().trim();
     const existing = await prisma.user.findUnique({
       where: { email: normalizedEmail },
       include: { riderProfile: true },
     });
 
-    if (existing && existing.riderProfile) {
+    const isRejectedRider =
+      existing?.riderProfile &&
+      !existing.riderProfile.isApproved &&
+      (!existing.riderProfile.isActive || ['rejected', 'suspended', 'blocked'].includes(existing.status));
+
+    if (existing && existing.riderProfile && !isRejectedRider) {
       return res.status(409).json({ error: 'A delivery partner account with this email already exists. Please sign in.' });
     }
 
@@ -116,7 +165,48 @@ router.post('/register', async (req, res) => {
     const parsedExp = parseInt(experienceYears, 10) || 1;
 
     let user;
-    if (existing) {
+    if (existing && existing.riderProfile && isRejectedRider) {
+      user = await prisma.user.update({
+        where: { id: existing.id },
+        data: {
+          name: name || existing.name,
+          phone: phone || existing.phone,
+          password: hashedPassword,
+          role: 'rider',
+          status: 'active',
+          avatar: photoUrl || existing.avatar,
+          branchId: branchId || existing.branchId || undefined,
+          riderProfile: {
+            update: {
+              partnerType: partnerType || 'delivery',
+              skills: parsedSkills,
+              experienceYears: parsedExp,
+              vehicleType: vehicleType || 'bike',
+              vehicleNumber,
+              licenseNumber,
+              licenseUrl,
+              aadhaarNumber,
+              aadhaarUrl,
+              panNumber,
+              panUrl,
+              rcUrl,
+              photoUrl,
+              address,
+              currentLat: currentLat ? parseFloat(currentLat) : null,
+              currentLng: currentLng ? parseFloat(currentLng) : null,
+              serviceRadiusKm: parseInt(serviceRadiusKm, 10) || 25,
+              isOnline: true,
+              isApproved: false,
+              isActive: true,
+              branchId: branchId || undefined,
+            },
+          },
+        },
+        include: {
+          riderProfile: true,
+        },
+      });
+    } else if (existing) {
       // User exists from customer/main shop; upgrade to rider role and attach rider profile
       user = await prisma.user.update({
         where: { id: existing.id },

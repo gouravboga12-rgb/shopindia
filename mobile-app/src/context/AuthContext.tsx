@@ -50,6 +50,8 @@ interface AuthContextValue {
     serviceRadiusKm?: number;
     currentLat?: number;
     currentLng?: number;
+    otp?: string;
+    verificationToken?: string;
   }) => Promise<void>;
   loginWithGoogle: (credential: string) => Promise<GoogleLoginResult>;
   signupWithGoogle: (payload: { credential: string; phone: string; name?: string }) => Promise<void>;
@@ -224,6 +226,35 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       file: { uri: string; name: string; type: string; base64?: string },
       docType: 'rc' | 'aadhaar' | 'dl' | 'pan' | 'photo'
     ): Promise<string> => {
+      // 1. Prefer multipart FormData binary upload (reliable for large mobile photos)
+      if (file.uri) {
+        try {
+          const form = new FormData();
+          form.append('docType', docType);
+          form.append('file', {
+            uri: file.uri,
+            name: file.name || `${docType}_${Date.now()}.jpg`,
+            type: file.type || 'image/jpeg',
+          } as any);
+
+          const res = await fetch(`${API_BASE}/api/rider/auth/upload-doc`, {
+            method: 'POST',
+            headers: { Accept: 'application/json' },
+            body: form,
+          });
+          const data = await res.json().catch(() => ({}));
+          if (res.ok && data?.url) {
+            return data.url;
+          }
+          if (!file.base64) {
+            throw new Error(data?.error || 'Document upload failed');
+          }
+        } catch (err: any) {
+          if (!file.base64) throw err;
+        }
+      }
+
+      // 2. Fallback: compressed JSON base64 upload
       if (file.base64) {
         const jsonRes = await api.post<any>('/api/rider/auth/upload-doc', {
           docType,
@@ -237,24 +268,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         return jsonRes.url;
       }
 
-      const form = new FormData();
-      form.append('docType', docType);
-      form.append('file', {
-        uri: file.uri,
-        name: file.name,
-        type: file.type,
-      } as any);
-
-      const res = await fetch(`${API_BASE}/api/rider/auth/upload-doc`, {
-        method: 'POST',
-        headers: { Accept: 'application/json' },
-        body: form,
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data?.url) {
-        throw new Error(data?.error || 'Document upload failed');
-      }
-      return data.url;
+      throw new Error('No file data available to upload.');
     },
     []
   );

@@ -5,6 +5,11 @@ const multer  = require('multer');
 const prisma  = require('../../lib/prisma');
 const { uploadToS3 } = require('../../lib/s3');
 const loginRateLimiter = require('../../middleware/loginRateLimiter');
+const {
+  sendRegistrationOtp,
+  verifyRegistrationOtp,
+  assertVerifiedRegistrationEmail,
+} = require('../../lib/registrationOtp');
 
 const router = express.Router();
 const JWT_SECRET = process.env.JWT_SECRET || 'shopindia_dev_secret';
@@ -37,6 +42,37 @@ router.post('/upload-doc', upload.single('file'), async (req, res) => {
   }
 });
 
+/** POST /api/vendor/auth/send-otp — send email OTP before vendor registration */
+router.post('/send-otp', async (req, res) => {
+  try {
+    const { email, name } = req.body || {};
+    const cleanEmail = String(email || '').toLowerCase().trim();
+    const existing = await prisma.user.findUnique({
+      where: { email: cleanEmail },
+      include: { vendor: true },
+    });
+    const isRejected = existing?.vendor?.approvalStatus === 'rejected' || existing?.status === 'rejected';
+    if (existing && !isRejected) {
+      return res.status(409).json({ error: 'Email already registered. Please sign in instead.' });
+    }
+    const result = await sendRegistrationOtp({ email: cleanEmail, name, role: 'vendor' });
+    res.json(result);
+  } catch (err) {
+    res.status(err.status || 500).json({ error: err.message });
+  }
+});
+
+/** POST /api/vendor/auth/verify-otp — verify vendor registration email OTP */
+router.post('/verify-otp', async (req, res) => {
+  try {
+    const { email, otp } = req.body || {};
+    const result = verifyRegistrationOtp({ email, otp, role: 'vendor' });
+    res.json(result);
+  } catch (err) {
+    res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
 /** POST /api/vendor/auth/register — FR-02.1: Vendor registration */
 router.post('/register', async (req, res) => {
   try {
@@ -45,6 +81,7 @@ router.post('/register', async (req, res) => {
       businessName, contactName, gstNumber, panNumber,
       address, description, category,
       aadhaarUrl, businessProofUrl, profilePhotoUrl, logo,
+      otp, verificationToken,
     } = req.body;
 
     const vendorLogo = (profilePhotoUrl || logo || '').trim() || null;
@@ -57,21 +94,46 @@ router.post('/register', async (req, res) => {
       return res.status(400).json({ error: 'Aadhaar Card document upload is mandatory for verification.' });
     }
 
-    const existing = await prisma.user.findUnique({ where: { email: email.toLowerCase() } });
-    if (existing) return res.status(409).json({ error: 'Email already registered.' });
+    // Verify email ownership via OTP
+    await assertVerifiedRegistrationEmail({ email, role: 'vendor', otp, verificationToken });
+
+    const cleanEmail = email.toLowerCase().trim();
+    const existing = await prisma.user.findUnique({
+      where: { email: cleanEmail },
+      include: { vendor: true },
+    });
+    const isRejectedVendor = existing?.vendor?.approvalStatus === 'rejected' || existing?.status === 'rejected';
+    if (existing && !isRejectedVendor) {
+      return res.status(409).json({ error: 'Email already registered.' });
+    }
 
     const hashedPassword = await bcrypt.hash(password, 10);
 
-    const user = await prisma.user.create({
-      data: {
-        name,
-        email: email.toLowerCase(),
-        phone,
-        password: hashedPassword,
-        role: 'vendor',
-        avatar: vendorLogo,
-      },
-    });
+    let user;
+    if (existing && isRejectedVendor) {
+      user = await prisma.user.update({
+        where: { id: existing.id },
+        data: {
+          name: name || existing.name,
+          phone: phone || existing.phone,
+          password: hashedPassword,
+          role: 'vendor',
+          status: 'active',
+          avatar: vendorLogo || existing.avatar,
+        },
+      });
+    } else {
+      user = await prisma.user.create({
+        data: {
+          name,
+          email: cleanEmail,
+          phone,
+          password: hashedPassword,
+          role: 'vendor',
+          avatar: vendorLogo,
+        },
+      });
+    }
 
     const street = req.body.street || (address ? address.street : undefined);
     const city = req.body.city || (address ? address.city : undefined);
@@ -84,28 +146,31 @@ router.post('/register', async (req, res) => {
     const deliveryRadiusKm = isNaN(rawRadius) || rawRadius <= 0 ? 6 : Math.min(6, Math.max(5, rawRadius));
     const supportsQuick = req.body.supportsQuick !== undefined ? Boolean(req.body.supportsQuick) : true;
 
-    const vendor = await prisma.vendor.create({
-      data: {
-        userId: user.id,
-        businessName,
-        contactName: contactName || name,
-        email: email.toLowerCase(),
-        phone: phone || '',
-        gstNumber,
-        panNumber,
-        street,
-        city,
-        state,
-        pincode,
-        lat,
-        lng,
-        deliveryRadiusKm,
-        supportsQuick,
-        description,
-        category,
-        logo: vendorLogo,
-      },
-    });
+    const vendorData = {
+      businessName,
+      contactName: contactName || name,
+      email: cleanEmail,
+      phone: phone || '',
+      gstNumber,
+      panNumber,
+      street,
+      city,
+      state,
+      pincode,
+      lat,
+      lng,
+      deliveryRadiusKm,
+      supportsQuick,
+      description,
+      category,
+      logo: vendorLogo,
+      approvalStatus: 'pending',
+      isActive: true,
+    };
+
+    const vendor = existing?.vendor
+      ? await prisma.vendor.update({ where: { id: existing.vendor.id }, data: vendorData })
+      : await prisma.vendor.create({ data: { userId: user.id, ...vendorData } });
 
     // Save uploaded KYC documents
     if (aadhaarUrl) {

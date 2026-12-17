@@ -37,6 +37,12 @@ export const RiderLogin: React.FC<RiderLoginProps> = ({
   const { login } = useAuth();
   const [isRegister, setIsRegister] = useState(initialRegister);
   const [registerStep, setRegisterStep] = useState<1 | 2>(1);
+  const [emailOtp, setEmailOtp] = useState('');
+  const [otpSent, setOtpSent] = useState(false);
+  const [otpSending, setOtpSending] = useState(false);
+  const [otpVerifying, setOtpVerifying] = useState(false);
+  const [otpVerified, setOtpVerified] = useState(false);
+  const [verificationToken, setVerificationToken] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [isDetectingLocation, setIsDetectingLocation] = useState(false);
@@ -176,6 +182,9 @@ export const RiderLogin: React.FC<RiderLoginProps> = ({
     if (!formData.email.trim() || !/@/.test(formData.email)) {
       return 'Please enter a valid email address.';
     }
+    if (!otpVerified) {
+      return 'Please verify your email address via 6-digit OTP before continuing.';
+    }
     if (!formData.password || formData.password.length < 6) {
       return 'Please create a password of at least 6 characters.';
     }
@@ -226,7 +235,11 @@ export const RiderLogin: React.FC<RiderLoginProps> = ({
         const res = await fetch('/api/rider/auth/register', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(formData),
+          body: JSON.stringify({
+            ...formData,
+            otp: emailOtp.trim() || undefined,
+            verificationToken: verificationToken || undefined,
+          }),
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || 'Registration failed');
@@ -548,18 +561,108 @@ export const RiderLogin: React.FC<RiderLoginProps> = ({
 
           {/* Email */}
           {(!isRegister || registerStep === 1) && (
-            <div>
+            <div className="space-y-2">
               <label className="block text-xs font-semibold text-slate-700 mb-1">Email Address</label>
-              <input
-                type="email"
-                name="email"
-                required
-                autoComplete="email"
-                placeholder="rider@shopindia.com"
-                value={formData.email}
-                onChange={handleChange}
-                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:border-orange-500 focus:bg-white transition-colors"
-              />
+              <div className="flex gap-2">
+                <input
+                  type="email"
+                  name="email"
+                  required
+                  autoComplete="email"
+                  placeholder="rider@shopindia.com"
+                  value={formData.email}
+                  onChange={(e) => {
+                    handleChange(e);
+                    if (isRegister) {
+                      setOtpSent(false);
+                      setOtpVerified(false);
+                      setVerificationToken('');
+                    }
+                  }}
+                  className="flex-1 bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:border-orange-500 focus:bg-white transition-colors"
+                />
+                {isRegister && (
+                  <button
+                    type="button"
+                    disabled={otpSending || otpVerified}
+                    onClick={async () => {
+                      setError(null);
+                      setSuccessMsg(null);
+                      if (!formData.email.trim() || !/@/.test(formData.email)) {
+                        setError('Enter a valid email address first.');
+                        return;
+                      }
+                      setOtpSending(true);
+                      try {
+                        const r = await fetch('/api/rider/auth/send-otp', {
+                          method: 'POST',
+                          headers: { 'Content-Type': 'application/json' },
+                          body: JSON.stringify({ email: formData.email.trim(), name: formData.name.trim() }),
+                        });
+                        const d = await r.json();
+                        if (!r.ok) throw new Error(d.error || 'Failed to send OTP');
+                        setOtpSent(true);
+                        setSuccessMsg(d.devOtp ? `OTP sent (Dev OTP: ${d.devOtp})` : `6-digit OTP sent to ${formData.email.trim()}`);
+                      } catch (err: any) {
+                        setError(err.message || 'Failed to send OTP');
+                      } finally {
+                        setOtpSending(false);
+                      }
+                    }}
+                    className={`px-3 py-2 rounded-xl text-xs font-bold whitespace-nowrap cursor-pointer ${
+                      otpVerified
+                        ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+                        : 'bg-slate-900 hover:bg-slate-800 text-white'
+                    }`}
+                  >
+                    {otpVerified ? '✓ Verified' : otpSending ? 'Sending...' : otpSent ? 'Resend OTP' : 'Send OTP'}
+                  </button>
+                )}
+              </div>
+              {isRegister && otpSent && !otpVerified && (
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={6}
+                    value={emailOtp}
+                    onChange={(e) => setEmailOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                    placeholder="Enter 6-digit email OTP"
+                    className="flex-1 bg-white border border-orange-300 rounded-xl px-3.5 py-2 text-sm font-mono font-bold tracking-widest"
+                  />
+                  <button
+                    type="button"
+                    disabled={otpVerifying}
+                    onClick={async () => {
+                      setError(null);
+                      if (emailOtp.trim().length !== 6) {
+                        setError('Enter the 6-digit OTP code.');
+                        return;
+                      }
+                      setOtpVerifying(true);
+                      try {
+                        const r = await fetch('/api/rider/auth/verify-otp', {
+                          method: 'POST',
+                          headers: { 'Content-Type': 'application/json' },
+                          body: JSON.stringify({ email: formData.email.trim(), otp: emailOtp.trim() }),
+                        });
+                        const d = await r.json();
+                        if (!r.ok) throw new Error(d.error || 'Invalid OTP');
+                        setOtpVerified(true);
+                        setVerificationToken(d.verificationToken || '');
+                        setSuccessMsg('Email verified! Complete Step 1 to proceed.');
+                      } catch (err: any) {
+                        setError(err.message || 'Invalid OTP');
+                      } finally {
+                        setOtpVerifying(false);
+                      }
+                    }}
+                    className="px-4 py-2 rounded-xl bg-orange-600 hover:bg-orange-700 text-white text-xs font-bold cursor-pointer"
+                  >
+                    {otpVerifying ? 'Checking...' : 'Verify OTP'}
+                  </button>
+                </div>
+              )}
             </div>
           )}
 

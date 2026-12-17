@@ -599,6 +599,7 @@ export const RiderProfile: React.FC = () => {
                     </button>
                   )}
 
+                  {!(profile?.isApproved || profile?.aadhaarUrl || profile?.rcUrl) ? (
                   <label className="flex items-center gap-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs px-3.5 py-2 rounded-xl transition-all cursor-pointer">
                     <Upload className="w-3.5 h-3.5 text-slate-600" />
                     <span>{uploadingDoc === 'rc' ? 'Uploading to S3...' : rcUrl ? 'Replace RC' : 'Upload RC'}</span>
@@ -610,6 +611,11 @@ export const RiderProfile: React.FC = () => {
                       className="hidden"
                     />
                   </label>
+                  ) : (
+                    <span className="text-[11px] font-bold px-2.5 py-1 rounded-xl bg-amber-50 text-amber-800 border border-amber-200">
+                      🔒 KYC Locked (Contact Admin)
+                    </span>
+                  )}
                 </div>
               </div>
             </div>
