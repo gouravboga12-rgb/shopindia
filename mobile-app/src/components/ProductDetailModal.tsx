@@ -435,14 +435,25 @@ export const ProductDetailModal: React.FC<Props> = ({
                 <View style={styles.variantChipsRow}>
                   {rawVariants.map((v) => {
                     const isSel = v.id === activeVariant?.id;
+                    const vOut = (v.stock ?? 0) <= 0;
                     return (
                       <TouchableOpacity
                         key={v.id}
                         onPress={() => setSelectedVariantId(v.id)}
-                        style={[styles.variantChip, isSel && styles.variantChipActive]}
+                        style={[
+                          styles.variantChip,
+                          isSel && styles.variantChipActive,
+                          vOut && !isSel && { backgroundColor: '#F1F5F9', borderColor: '#E2E8F0' },
+                        ]}
                       >
-                        <Text style={[styles.variantChipTxt, isSel && styles.variantChipTxtActive]}>
-                          {v.name} • ₹{Number(v.price).toLocaleString('en-IN')}
+                        <Text
+                          style={[
+                            styles.variantChipTxt,
+                            isSel && styles.variantChipTxtActive,
+                            vOut && !isSel && { color: '#94A3B8', textDecorationLine: 'line-through' },
+                          ]}
+                        >
+                          {v.name} • ₹{Number(v.price).toLocaleString('en-IN')}{vOut ? ' (Out)' : ''}
                         </Text>
                       </TouchableOpacity>
                     );

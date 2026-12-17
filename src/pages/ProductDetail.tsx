@@ -662,6 +662,7 @@ export const ProductDetailPage: React.FC = () => {
                 <div className="flex flex-wrap gap-2">
                   {rawVariants.map((v) => {
                     const isSel = v.id === activeVariant?.id;
+                    const vOut = (v.stock ?? 0) <= 0;
                     return (
                       <button
                         key={v.id}
@@ -669,11 +670,15 @@ export const ProductDetailPage: React.FC = () => {
                         onClick={() => setSelectedVariantId(v.id)}
                         className={`px-3 py-1.5 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
                           isSel
-                            ? 'bg-brand-blue text-white border-brand-blue shadow-xs'
-                            : 'bg-white text-slate-800 border-slate-200 hover:border-brand-blue'
+                            ? vOut
+                              ? 'bg-red-600 text-white border-red-600 shadow-xs'
+                              : 'bg-brand-blue text-white border-brand-blue shadow-xs'
+                            : vOut
+                              ? 'bg-slate-100 text-slate-400 border-slate-200 line-through'
+                              : 'bg-white text-slate-800 border-slate-200 hover:border-brand-blue'
                         }`}
                       >
-                        {v.name} • ₹{Number(v.price).toLocaleString('en-IN')}
+                        {v.name} • ₹{Number(v.price).toLocaleString('en-IN')}{vOut ? ' (Out of Stock)' : ''}
                       </button>
                     );
                   })}

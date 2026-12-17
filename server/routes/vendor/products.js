@@ -399,19 +399,40 @@ router.put('/:id', async (req, res) => {
   } catch (err) { res.status(400).json({ error: err.message }); }
 });
 
-/** PATCH /api/vendor/products/:id/stock — toggle out-of-stock */
+/** PATCH /api/vendor/products/:id/stock — toggle out-of-stock or update per-variant stock */
 router.patch('/:id/stock', async (req, res) => {
   try {
-    const { stock, isOutOfStock } = req.body;
+    const { stock, isOutOfStock, variantId } = req.body;
     const existing = await prisma.product.findFirst({
       where: { id: req.params.id, vendorId: req.user.vendorId },
+      include: { variants: true },
     });
     if (!existing) return res.status(404).json({ error: 'Product not found.' });
 
+    if (variantId) {
+      const targetVar = existing.variants.find((v) => v.id === variantId);
+      if (!targetVar) return res.status(404).json({ error: 'Variant not found.' });
+      const safeVarStock = Math.max(0, parseInt(stock, 10) || 0);
+      await prisma.productVariant.update({
+        where: { id: variantId },
+        data: { stock: safeVarStock },
+      });
+      const updatedVars = await prisma.productVariant.findMany({
+        where: { productId: req.params.id },
+      });
+      const totalStock = updatedVars.reduce((sum, v) => sum + (v.stock || 0), 0);
+      const product = await prisma.product.update({
+        where: { id: req.params.id },
+        data: { stock: totalStock, isOutOfStock: totalStock <= 0 },
+        include: { variants: true, images: true },
+      });
+      return res.json(product);
+    }
+
     const data = {};
     if (stock !== undefined) {
-      data.stock = stock;
-      data.isOutOfStock = stock <= 0;
+      data.stock = Math.max(0, parseInt(stock, 10) || 0);
+      data.isOutOfStock = data.stock <= 0;
     } else if (isOutOfStock !== undefined) {
       data.isOutOfStock = isOutOfStock;
       if (!isOutOfStock && existing.stock <= 0) {

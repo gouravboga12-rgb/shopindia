@@ -306,12 +306,26 @@ export const VendorProducts: React.FC = () => {
     }
   };
 
-  const updateStockCount = async (id: string, nextStock: number) => {
+  const updateStockCount = async (id: string, nextStock: number, variantId?: string) => {
     const safeStock = Math.max(0, nextStock);
-    setStockSavingId(id);
+    setStockSavingId(variantId ? `${id}:${variantId}` : id);
     try {
-      await api.patch(`/api/vendor/products/${id}/stock`, { stock: safeStock });
-      setProducts(prev => prev.map(p => (p.id || p._id) === id ? { ...p, stock: safeStock, isOutOfStock: safeStock <= 0 } : p));
+      const updated: any = await api.patch(`/api/vendor/products/${id}/stock`, {
+        stock: safeStock,
+        ...(variantId ? { variantId } : {}),
+      });
+      setProducts(prev =>
+        prev.map(p =>
+          (p.id || p._id) === id
+            ? {
+                ...p,
+                stock: updated?.stock ?? safeStock,
+                isOutOfStock: updated?.isOutOfStock ?? safeStock <= 0,
+                variants: Array.isArray(updated?.variants) ? updated.variants : p.variants,
+              }
+            : p
+        )
+      );
     } catch (err: any) {
       alert(err.message || 'Failed to update stock count');
     } finally {
@@ -722,11 +736,55 @@ export const VendorProducts: React.FC = () => {
                     <div className="font-numbers">
                       <div className="font-bold text-gray-900">₹{p.basePrice} <span className="text-[10px] text-gray-400 font-normal">store</span></div>
                       <div className="text-xs text-emerald-700 font-semibold">₹{p.vendorPrice || p.basePrice} <span className="text-[10px] text-gray-400 font-normal">payout</span></div>
+                      {Array.isArray(p.variants) && p.variants.length > 0 && (
+                        <span className="inline-block mt-0.5 text-[10px] font-bold bg-indigo-50 text-indigo-700 px-1.5 py-0.5 rounded">
+                          {p.variants.length} pack variants
+                        </span>
+                      )}
                     </div>
                   </td>
 
                   <td className="px-5 py-4 font-numbers">
-                    <div className="flex flex-col gap-1">
+                    <div className="flex flex-col gap-1.5">
+                      {Array.isArray(p.variants) && p.variants.length > 0 ? (
+                        <div className="space-y-1">
+                          {p.variants.map((v: any) => {
+                            const vKey = `${p.id || p._id}:${v.id}`;
+                            const vStock = Number(v.stock ?? 0);
+                            return (
+                              <div key={v.id} className="flex items-center justify-between gap-2 bg-gray-50 border border-gray-200 rounded-lg px-2 py-1">
+                                <span className="text-[11px] font-bold text-gray-700 truncate max-w-[90px]" title={v.name}>
+                                  {v.name}
+                                </span>
+                                <div className="inline-flex items-center gap-1">
+                                  <button
+                                    type="button"
+                                    disabled={stockSavingId === vKey || vStock <= 0}
+                                    onClick={() => updateStockCount(p.id || p._id, vStock - 1, v.id)}
+                                    className="w-5 h-5 rounded bg-white border border-gray-200 hover:bg-gray-100 text-gray-700 font-bold text-[11px] flex items-center justify-center cursor-pointer disabled:opacity-40"
+                                    title={`Decrease ${v.name} stock`}
+                                  >
+                                    -
+                                  </button>
+                                  <span className={`min-w-[30px] text-center text-[11px] font-bold ${vStock <= 0 ? 'text-red-600' : vStock <= 5 ? 'text-amber-700' : 'text-gray-800'}`}>
+                                    {vStock}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    disabled={stockSavingId === vKey}
+                                    onClick={() => updateStockCount(p.id || p._id, vStock + 1, v.id)}
+                                    className="w-5 h-5 rounded bg-white border border-gray-200 hover:bg-gray-100 text-gray-700 font-bold text-[11px] flex items-center justify-center cursor-pointer disabled:opacity-40"
+                                    title={`Increase ${v.name} stock`}
+                                  >
+                                    +
+                                  </button>
+                                </div>
+                              </div>
+                            );
+                          })}
+                          <div className="text-[10px] text-gray-400 font-semibold">Total: {p.stock} units</div>
+                        </div>
+                      ) : (
                       <div className="inline-flex items-center gap-1.5 bg-gray-50 border border-gray-200 rounded-xl px-1.5 py-1 w-fit">
                         <button
                           type="button"
@@ -750,6 +808,7 @@ export const VendorProducts: React.FC = () => {
                           +
                         </button>
                       </div>
+                      )}
                       {!isOut && p.stock <= 5 && (
                         <span className="text-[10px] font-bold text-amber-600">Low stock ({p.stock} left)</span>
                       )}
