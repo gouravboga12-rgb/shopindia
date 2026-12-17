@@ -79,9 +79,10 @@ export const ProductDetailModal: React.FC<Props> = ({
   onUpdateQty,
   onBuyNow,
 }) => {
-  const { selectedLocation } = useCart();
+  const { selectedLocation, getItemQty } = useCart();
   const { operatingStatus, refreshOperatingStatus } = useOperatingStatus();
   const [operatingModalOpen, setOperatingModalOpen] = useState(false);
+  const [selectedVariantId, setSelectedVariantId] = useState<string | null>(null);
   const [bookingMode, setBookingMode] = useState<'instant' | 'scheduled'>('instant');
   const [selectedDay, setSelectedDay] = useState<string>('Today');
   const [selectedSlot, setSelectedSlot] = useState<string>(DEFAULT_SERVICE_SLOTS[0]);
@@ -199,10 +200,27 @@ export const ProductDetailModal: React.FC<Props> = ({
 
   if (!product) return null;
 
+  const rawVariants = Array.isArray(product.variants) ? product.variants : [];
+  const activeVariant = rawVariants.find((v) => v.id === selectedVariantId) || rawVariants.find((v) => v.isDefault) || rawVariants[0] || null;
+  const effectiveProduct: Product = activeVariant
+    ? {
+        ...product,
+        variantId: activeVariant.id,
+        variantName: activeVariant.name,
+        price: activeVariant.price,
+        originalPrice: activeVariant.mrp || product.originalPrice,
+        stock: activeVariant.stock,
+        isOutOfStock: activeVariant.stock <= 0,
+        weightGrams: activeVariant.weightGrams || product.weightGrams,
+      }
+    : product;
+  const activeCartKey = effectiveProduct.variantId ? `${effectiveProduct.id}::${effectiveProduct.variantId}` : effectiveProduct.id;
+  const activeQtyInCart = rawVariants.length > 0 ? getItemQty(activeCartKey) : qtyInCart;
+
   const images = product.images && product.images.length > 0 ? product.images : [product.image];
   const discount =
-    product.originalPrice > product.price
-      ? Math.round(((product.originalPrice - product.price) / product.originalPrice) * 100)
+    effectiveProduct.originalPrice > effectiveProduct.price
+      ? Math.round(((effectiveProduct.originalPrice - effectiveProduct.price) / effectiveProduct.originalPrice) * 100)
       : 0;
   const serviceSlots =
     Array.isArray((product as any).serviceSlots) && (product as any).serviceSlots.length > 0
@@ -223,7 +241,7 @@ export const ProductDetailModal: React.FC<Props> = ({
       : { hasConflict: false, reason: '', windowLabel: '' };
 
   const showRxSection = Boolean(product.requiresPrescription || product.prescriptionOptional);
-  const outOfStock = Boolean(product.isOutOfStock || (typeof product.stock === 'number' && product.stock <= 0));
+  const outOfStock = Boolean(effectiveProduct.isOutOfStock || (typeof effectiveProduct.stock === 'number' && effectiveProduct.stock <= 0));
 
   const handleShareProduct = async () => {
     const uniqueShareUrl = `${API_BASE}/api/share/product/${encodeURIComponent(product.id)}`;
@@ -317,7 +335,7 @@ export const ProductDetailModal: React.FC<Props> = ({
     }
 
     return {
-      ...product,
+      ...effectiveProduct,
       deliveryTime,
       specs: Object.keys(nextSpecs).length > 0 ? nextSpecs : product.specs,
     };
@@ -393,16 +411,45 @@ export const ProductDetailModal: React.FC<Props> = ({
             </View>
 
             <View style={styles.priceRow}>
-              <Text style={styles.price}>₹{Number(product.price || 0).toLocaleString('en-IN')}</Text>
+              <Text style={styles.price}>₹{Number(effectiveProduct.price || 0).toLocaleString('en-IN')}</Text>
               {discount > 0 && (
                 <>
                   <Text style={styles.mrp}>
-                    ₹{Number(product.originalPrice || 0).toLocaleString('en-IN')}
+                    ₹{Number(effectiveProduct.originalPrice || 0).toLocaleString('en-IN')}
                   </Text>
                   <Text style={styles.discount}>{discount}% OFF</Text>
                 </>
               )}
             </View>
+
+            {rawVariants.length > 0 && (
+              <View style={styles.variantBox}>
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <Text style={styles.variantHeading}>Select Pack / Size</Text>
+                  {activeVariant && (
+                    <Text style={styles.variantStockTxt}>
+                      {activeVariant.stock > 0 ? `${activeVariant.stock} in stock` : 'Out of stock'}
+                    </Text>
+                  )}
+                </View>
+                <View style={styles.variantChipsRow}>
+                  {rawVariants.map((v) => {
+                    const isSel = v.id === activeVariant?.id;
+                    return (
+                      <TouchableOpacity
+                        key={v.id}
+                        onPress={() => setSelectedVariantId(v.id)}
+                        style={[styles.variantChip, isSel && styles.variantChipActive]}
+                      >
+                        <Text style={[styles.variantChipTxt, isSel && styles.variantChipTxtActive]}>
+                          {v.name} • ₹{Number(v.price).toLocaleString('en-IN')}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              </View>
+            )}
 
             {(product as any).vendor?.name ? (
               <View style={styles.vendorBox}>
@@ -666,17 +713,17 @@ export const ProductDetailModal: React.FC<Props> = ({
               </View>
             ) : (
               <>
-                {qtyInCart > 0 ? (
+                {activeQtyInCart > 0 ? (
                   <View style={styles.qtyControl}>
                     <TouchableOpacity
-                      onPress={() => onUpdateQty(product.id, qtyInCart - 1)}
+                      onPress={() => onUpdateQty(activeCartKey, activeQtyInCart - 1)}
                       style={styles.qtyStepBtn}
                     >
                       <Minus size={16} color={COLORS.navy} />
                     </TouchableOpacity>
-                    <Text style={styles.qtyVal}>{qtyInCart}</Text>
+                    <Text style={styles.qtyVal}>{activeQtyInCart}</Text>
                     <TouchableOpacity
-                      onPress={() => onUpdateQty(product.id, qtyInCart + 1)}
+                      onPress={() => onUpdateQty(activeCartKey, activeQtyInCart + 1)}
                       style={styles.qtyStepBtn}
                     >
                       <Plus size={16} color={COLORS.navy} />
@@ -728,6 +775,51 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: 'rgba(15, 23, 42, 0.5)',
     justifyContent: 'flex-end',
+  },
+  variantBox: {
+    backgroundColor: '#F8FAFC',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    padding: 10,
+    marginBottom: 10,
+    gap: 8,
+  },
+  variantHeading: {
+    fontSize: 11.5,
+    fontWeight: '800',
+    color: '#334155',
+    textTransform: 'uppercase',
+  },
+  variantStockTxt: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#047857',
+  },
+  variantChipsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  variantChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    backgroundColor: '#FFFFFF',
+  },
+  variantChipActive: {
+    backgroundColor: '#0F2C59',
+    borderColor: '#0F2C59',
+  },
+  variantChipTxt: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: '#1E293B',
+  },
+  variantChipTxtActive: {
+    color: '#FFFFFF',
   },
   sheet: {
     backgroundColor: COLORS.white,

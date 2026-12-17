@@ -518,6 +518,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     window.dispatchEvent(new Event('shopindia:navigate'));
   };
 
+  const getCartItemKey = (p: Product) =>
+    p.variantId ? `${p.id}::${p.variantId}` : p.id;
+
   // Cart operations
   const addToCart = (product: Product): boolean => {
     if (!requireCustomerAuth('add products to your cart, buy items, or book services')) {
@@ -527,8 +530,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       alert('This product is currently out of stock.');
       return false;
     }
+    const targetKey = getCartItemKey(product);
     const maxStock = getAvailableStock(product);
-    const existingItem = cart.find(item => item.product.id === product.id);
+    const existingItem = cart.find(item => getCartItemKey(item.product) === targetKey);
     const currentQty = existingItem ? existingItem.quantity : 0;
     if (maxStock !== null && currentQty + 1 > maxStock) {
       alert(`Only ${maxStock} unit${maxStock === 1 ? '' : 's'} available in stock.`);
@@ -536,10 +540,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
     setLastAddedProduct({ product, timestamp: Date.now() });
     setCart(prevCart => {
-      const existing = prevCart.find(item => item.product.id === product.id);
+      const existing = prevCart.find(item => getCartItemKey(item.product) === targetKey);
       if (existing) {
         return prevCart.map(item =>
-          item.product.id === product.id ? { ...item, product, quantity: item.quantity + 1 } : item
+          getCartItemKey(item.product) === targetKey ? { ...item, product, quantity: item.quantity + 1 } : item
         );
       }
       return [...prevCart, { product, quantity: 1 }];
@@ -548,23 +552,28 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const updateCartItemProduct = (product: Product) => {
+    const targetKey = getCartItemKey(product);
     setCart(prevCart =>
       prevCart.map(item =>
-        item.product.id === product.id ? { ...item, product } : item
+        getCartItemKey(item.product) === targetKey ? { ...item, product } : item
       )
     );
   };
 
-  const removeFromCart = (productId: string) => {
-    setCart(prevCart => prevCart.filter(item => item.product.id !== productId));
+  const removeFromCart = (productIdOrKey: string) => {
+    setCart(prevCart =>
+      prevCart.filter(item => getCartItemKey(item.product) !== productIdOrKey && item.product.id !== productIdOrKey)
+    );
   };
 
-  const updateQuantity = (productId: string, quantity: number) => {
+  const updateQuantity = (productIdOrKey: string, quantity: number) => {
     if (quantity <= 0) {
-      removeFromCart(productId);
+      removeFromCart(productIdOrKey);
       return;
     }
-    const currentItem = cart.find(item => item.product.id === productId);
+    const currentItem = cart.find(
+      item => getCartItemKey(item.product) === productIdOrKey || item.product.id === productIdOrKey
+    );
     const maxStock = getAvailableStock(currentItem?.product);
     let nextQuantity = quantity;
     if (maxStock !== null && quantity > maxStock) {
@@ -577,7 +586,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
     setCart(prevCart =>
       prevCart.map(item =>
-        item.product.id === productId ? { ...item, quantity: nextQuantity } : item
+        (getCartItemKey(item.product) === productIdOrKey || item.product.id === productIdOrKey)
+          ? { ...item, quantity: nextQuantity }
+          : item
       )
     );
   };

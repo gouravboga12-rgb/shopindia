@@ -5,6 +5,19 @@ export interface FoodModifier {
   price: number;
 }
 
+export interface ProductVariant {
+  id: string;
+  name: string;
+  price: number;
+  vendorPrice?: number;
+  mrp?: number;
+  stock: number;
+  isOutOfStock?: boolean;
+  weightGrams?: number | null;
+  sku?: string | null;
+  isDefault?: boolean;
+}
+
 export interface Product {
   id: string;
   title: string;
@@ -25,6 +38,9 @@ export interface Product {
   quantity?: number;
   stock?: number;
   isOutOfStock?: boolean;
+  variants?: ProductVariant[];
+  variantId?: string;
+  variantName?: string;
   weightGrams?: number | null;
   lengthCm?: number | null;
   breadthCm?: number | null;

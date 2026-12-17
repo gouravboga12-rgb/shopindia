@@ -141,6 +141,25 @@ function formatProductRecord(p, options = {}) {
     subVertical,
     stock: p.stock,
     isOutOfStock: p.isOutOfStock || p.stock <= 0,
+    variants: Array.isArray(p.variants) && p.variants.length > 0
+      ? p.variants.map((v) => {
+          const vPrice = (vertical === 'shop' || vertical === 'quick') && v.vendorPrice != null && v.vendorPrice > 0
+            ? v.vendorPrice
+            : v.price;
+          return {
+            id: v.id,
+            name: v.name,
+            price: vPrice,
+            vendorPrice: v.vendorPrice ?? v.price,
+            mrp: v.mrp || p.mrp || vPrice,
+            stock: v.stock ?? 0,
+            isOutOfStock: (v.stock ?? 0) <= 0,
+            weightGrams: v.weightGrams || p.weightGrams || null,
+            sku: v.sku || null,
+            isDefault: Boolean(v.isDefault),
+          };
+        })
+      : [],
     weightGrams: p.weightGrams || null,
     lengthCm: p.lengthCm || null,
     breadthCm: p.breadthCm || null,
@@ -212,6 +231,7 @@ router.get('/', async (req, res) => {
     const products = await prisma.product.findMany({
       where: { status: 'active' },
       include: {
+        variants: true,
         images: { orderBy: { displayOrder: 'asc' } },
         vendor: {
           select: {
@@ -380,6 +400,7 @@ router.get('/:id', async (req, res) => {
     const product = await prisma.product.findUnique({
       where: { id: req.params.id },
       include: {
+        variants: true,
         images: { orderBy: { displayOrder: 'asc' } },
         vendor: {
           select: {

@@ -107,6 +107,35 @@ router.get('/:id', async (req, res) => {
 });
 
 /** POST /api/vendor/products */
+function normalizeIncomingVariants(rawVariants, fallbackWeightGrams) {
+  if (!Array.isArray(rawVariants) || rawVariants.length === 0) return [];
+  const cleaned = rawVariants
+    .filter((v) => v && String(v.name || '').trim())
+    .map((v) => {
+      const name = String(v.name).trim();
+      const vPrice = Math.max(0, parseFloat(v.vendorPrice ?? v.price ?? 0) || 0);
+      const mrp = v.mrp !== undefined && v.mrp !== null && v.mrp !== '' ? parseFloat(v.mrp) : null;
+      const stock = Math.max(0, parseInt(v.stock ?? 0, 10) || 0);
+      const weightGrams = v.weightGrams !== undefined && v.weightGrams !== null && v.weightGrams !== ''
+        ? Math.max(1, parseInt(v.weightGrams, 10) || 0)
+        : (fallbackWeightGrams ? Math.max(1, parseInt(fallbackWeightGrams, 10) || 0) : null);
+      return {
+        name,
+        price: vPrice,
+        vendorPrice: vPrice,
+        mrp,
+        stock,
+        weightGrams,
+        sku: v.sku ? String(v.sku).trim() : null,
+        isDefault: Boolean(v.isDefault),
+      };
+    });
+  if (cleaned.length > 0 && !cleaned.some((v) => v.isDefault)) {
+    cleaned[0].isDefault = true;
+  }
+  return cleaned;
+}
+
 router.post('/', async (req, res) => {
   try {
     const { variants, images, ...data } = req.body;
@@ -142,6 +171,27 @@ router.post('/', async (req, res) => {
       data.heightCm = h;
     }
 
+    const parsedVariants = normalizeIncomingVariants(variants, data.weightGrams);
+    if (parsedVariants.length > 0) {
+      for (const pv of parsedVariants) {
+        if (pv.mrp && pv.vendorPrice > pv.mrp) {
+          return res.status(400).json({
+            error: `Variant "${pv.name}" price (₹${pv.vendorPrice}) exceeds its MRP (₹${pv.mrp}).`
+          });
+        }
+      }
+      const defVar = parsedVariants.find((v) => v.isDefault) || parsedVariants[0];
+      data.vendorPrice = defVar.vendorPrice;
+      data.basePrice = defVar.vendorPrice;
+      if (defVar.mrp) data.mrp = defVar.mrp;
+      const totalVarStock = parsedVariants.reduce((sum, v) => sum + v.stock, 0);
+      data.stock = totalVarStock;
+      data.isOutOfStock = totalVarStock <= 0;
+      if (isTraditional && defVar.weightGrams && !data.weightGrams) {
+        data.weightGrams = defVar.weightGrams;
+      }
+    }
+
     // Single source of truth for Shop India & Quick Shopping: store clean vendorPrice in basePrice (no stale baked-in commission)
     const cleanVendorPrice = parseFloat(data.vendorPrice || data.basePrice || 0);
     if (data.mrp && cleanVendorPrice > parseFloat(data.mrp)) {
@@ -162,7 +212,7 @@ router.post('/', async (req, res) => {
       data: {
         ...data,
         vendorId: req.user.vendorId,
-        variants: variants && variants.length ? { create: variants } : undefined,
+        variants: parsedVariants.length ? { create: parsedVariants } : undefined,
         images: images && images.length ? { create: images.map((url, i) => ({ url, displayOrder: i })) } : undefined,
       },
       include: { variants: true, images: true },
@@ -256,7 +306,7 @@ router.post('/upload-video', (req, res, next) => {
 /** PUT /api/vendor/products/:id */
 router.put('/:id', async (req, res) => {
   try {
-    const { variants: _v, images, ...data } = req.body;
+    const { variants, images, ...data } = req.body;
     if (data.fulfillmentType && !['traditional', 'quick_commerce'].includes(data.fulfillmentType)) {
       data.fulfillmentType = 'traditional';
     }
@@ -284,6 +334,27 @@ router.put('/:id', async (req, res) => {
       data.heightCm = h;
     }
 
+    const parsedVariants = Array.isArray(variants)
+      ? normalizeIncomingVariants(variants, data.weightGrams ?? existing.weightGrams)
+      : null;
+
+    if (parsedVariants && parsedVariants.length > 0) {
+      for (const pv of parsedVariants) {
+        if (pv.mrp && pv.vendorPrice > pv.mrp) {
+          return res.status(400).json({
+            error: `Variant "${pv.name}" price (₹${pv.vendorPrice}) exceeds its MRP (₹${pv.mrp}).`
+          });
+        }
+      }
+      const defVar = parsedVariants.find((v) => v.isDefault) || parsedVariants[0];
+      data.vendorPrice = defVar.vendorPrice;
+      data.basePrice = defVar.vendorPrice;
+      if (defVar.mrp) data.mrp = defVar.mrp;
+      const totalVarStock = parsedVariants.reduce((sum, v) => sum + v.stock, 0);
+      data.stock = totalVarStock;
+      data.isOutOfStock = totalVarStock <= 0;
+    }
+
     // Single source of truth for Shop India & Quick Shopping: store clean vendorPrice in basePrice (no stale baked-in commission)
     const cleanVendorPrice = parseFloat(data.vendorPrice ?? data.basePrice ?? existing.vendorPrice ?? existing.basePrice);
     const effectiveMrp = data.mrp ? parseFloat(data.mrp) : existing.mrp;
@@ -306,6 +377,15 @@ router.put('/:id', async (req, res) => {
       if (images.length > 0) {
         await prisma.productImage.createMany({
           data: images.map((url, i) => ({ productId: req.params.id, url, displayOrder: i }))
+        });
+      }
+    }
+
+    if (parsedVariants !== null) {
+      await prisma.productVariant.deleteMany({ where: { productId: req.params.id } });
+      if (parsedVariants.length > 0) {
+        await prisma.productVariant.createMany({
+          data: parsedVariants.map((v) => ({ ...v, productId: req.params.id }))
         });
       }
     }

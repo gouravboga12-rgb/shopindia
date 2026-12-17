@@ -71,6 +71,33 @@ export const ProductDetailPage: React.FC = () => {
     }
   }, [selectedProductId, products]);
 
+  const [selectedVariantId, setSelectedVariantId] = useState<string | null>(null);
+  const rawVariants = Array.isArray(product?.variants) ? product.variants : [];
+  useEffect(() => {
+    if (rawVariants.length > 0) {
+      const def = rawVariants.find((v) => v.isDefault) || rawVariants[0];
+      setSelectedVariantId(def.id);
+    } else {
+      setSelectedVariantId(null);
+    }
+  }, [product?.id]);
+
+  const activeVariant = rawVariants.find((v) => v.id === selectedVariantId) || rawVariants[0] || null;
+  const effectiveProduct: Product | undefined = product
+    ? activeVariant
+      ? {
+          ...product,
+          variantId: activeVariant.id,
+          variantName: activeVariant.name,
+          price: activeVariant.price,
+          originalPrice: activeVariant.mrp || product.originalPrice,
+          stock: activeVariant.stock,
+          isOutOfStock: activeVariant.stock <= 0,
+          weightGrams: activeVariant.weightGrams || product.weightGrams,
+        }
+      : product
+    : undefined;
+
   const handleShareProduct = async () => {
     if (!product) return;
     const uniqueUrl = `${window.location.origin}/product/${encodeURIComponent(product.id)}`;
@@ -197,7 +224,8 @@ export const ProductDetailPage: React.FC = () => {
   const handleAddToCart = () => {
     if (!requireCustomerAuth('add this item to your cart')) return;
     if (!product) return;
-    if (isProductOutOfStock(product)) {
+    if (!effectiveProduct) return;
+    if (isProductOutOfStock(effectiveProduct)) {
       alert('This product is currently out of stock.');
       return;
     }
@@ -205,18 +233,18 @@ export const ProductDetailPage: React.FC = () => {
       setIsSlotPickerOpen(true);
       return;
     }
-    if (needsRxUpload(product)) {
+    if (needsRxUpload(effectiveProduct)) {
       setPendingBuyNowAfterRx(false);
-      setRxModalProduct(product);
+      setRxModalProduct(effectiveProduct);
       return;
     }
-    addToCart(product);
+    addToCart(effectiveProduct);
   };
 
   const handleBuyNow = () => {
     if (!requireCustomerAuth('buy this product')) return;
-    if (product) {
-      if (isProductOutOfStock(product)) {
+    if (effectiveProduct) {
+      if (isProductOutOfStock(effectiveProduct)) {
         alert('This product is currently out of stock.');
         return;
       }
@@ -224,12 +252,12 @@ export const ProductDetailPage: React.FC = () => {
         setIsSlotPickerOpen(true);
         return;
       }
-      if (needsRxUpload(product)) {
+      if (needsRxUpload(effectiveProduct)) {
         setPendingBuyNowAfterRx(true);
-        setRxModalProduct(product);
+        setRxModalProduct(effectiveProduct);
         return;
       }
-      if (addToCart(product)) navigateTo('cart');
+      if (addToCart(effectiveProduct)) navigateTo('cart');
     }
   };
 
@@ -611,14 +639,48 @@ export const ProductDetailPage: React.FC = () => {
 
             {/* Price Details */}
             <div className="flex items-baseline gap-3 border-b border-brand-border/10 pb-5 leading-none font-numbers">
-              <span className="text-2xl font-black text-brand-graphite">₹{product.price.toLocaleString('en-IN')}</span>
-              {product.originalPrice > product.price && (
+              <span className="text-2xl font-black text-brand-graphite">₹{(effectiveProduct?.price ?? product.price).toLocaleString('en-IN')}</span>
+              {(effectiveProduct?.originalPrice ?? product.originalPrice) > (effectiveProduct?.price ?? product.price) && (
                 <>
-                  <span className="text-sm text-brand-slate line-through">₹{product.originalPrice.toLocaleString('en-IN')}</span>
-                  <span className="text-sm font-black text-brand-orange uppercase tracking-wider">{discount}% off</span>
+                  <span className="text-sm text-brand-slate line-through">₹{(effectiveProduct?.originalPrice ?? product.originalPrice).toLocaleString('en-IN')}</span>
+                  <span className="text-sm font-black text-brand-orange uppercase tracking-wider">
+                    {Math.round((((effectiveProduct?.originalPrice ?? product.originalPrice) - (effectiveProduct?.price ?? product.price)) / (effectiveProduct?.originalPrice ?? product.originalPrice)) * 100)}% off
+                  </span>
                 </>
               )}
             </div>
+
+            {rawVariants.length > 0 && (
+              <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-black uppercase tracking-wider text-slate-700">Select Pack / Size</span>
+                  {activeVariant && (
+                    <span className="text-[11px] font-bold text-emerald-700">
+                      {activeVariant.stock > 0 ? `${activeVariant.stock} in stock` : 'Out of stock'}
+                    </span>
+                  )}
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {rawVariants.map((v) => {
+                    const isSel = v.id === activeVariant?.id;
+                    return (
+                      <button
+                        key={v.id}
+                        type="button"
+                        onClick={() => setSelectedVariantId(v.id)}
+                        className={`px-3 py-1.5 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
+                          isSel
+                            ? 'bg-brand-blue text-white border-brand-blue shadow-xs'
+                            : 'bg-white text-slate-800 border-slate-200 hover:border-brand-blue'
+                        }`}
+                      >
+                        {v.name} • ₹{Number(v.price).toLocaleString('en-IN')}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
 
             {/* Live Pincode Availability, ETA & Shipping Price Checker (ShopIndia only) */}
             {isShopProduct && (
@@ -1042,14 +1104,48 @@ export const ProductDetailPage: React.FC = () => {
 
           {/* Pricing detail */}
           <div className="flex items-end gap-2.5 border-b border-slate-200/60 pb-6 leading-none font-numbers">
-            <span className="text-3xl font-black text-brand-graphite tracking-tighter">₹{product.price.toLocaleString('en-IN')}</span>
-            {product.originalPrice > product.price && (
+            <span className="text-3xl font-black text-brand-graphite tracking-tighter">₹{(effectiveProduct?.price ?? product.price).toLocaleString('en-IN')}</span>
+            {(effectiveProduct?.originalPrice ?? product.originalPrice) > (effectiveProduct?.price ?? product.price) && (
               <>
-                <span className="text-[13px] text-slate-400 line-through mb-1 font-semibold">₹{product.originalPrice.toLocaleString('en-IN')}</span>
-                <span className="text-xs font-black text-brand-orange uppercase tracking-widest mb-1.5 bg-orange-50 px-1.5 py-0.5 rounded text-orange-600">{discount}% OFF</span>
+                <span className="text-[13px] text-slate-400 line-through mb-1 font-semibold">₹{(effectiveProduct?.originalPrice ?? product.originalPrice).toLocaleString('en-IN')}</span>
+                <span className="text-xs font-black text-brand-orange uppercase tracking-widest mb-1.5 bg-orange-50 px-1.5 py-0.5 rounded text-orange-600">
+                  {Math.round((((effectiveProduct?.originalPrice ?? product.originalPrice) - (effectiveProduct?.price ?? product.price)) / (effectiveProduct?.originalPrice ?? product.originalPrice)) * 100)}% OFF
+                </span>
               </>
             )}
           </div>
+
+          {rawVariants.length > 0 && (
+            <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-black uppercase tracking-wider text-slate-700">Select Pack / Size</span>
+                {activeVariant && (
+                  <span className="text-[11px] font-bold text-emerald-700">
+                    {activeVariant.stock > 0 ? `${activeVariant.stock} in stock` : 'Out of stock'}
+                  </span>
+                )}
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {rawVariants.map((v) => {
+                  const isSel = v.id === activeVariant?.id;
+                  return (
+                    <button
+                      key={v.id}
+                      type="button"
+                      onClick={() => setSelectedVariantId(v.id)}
+                      className={`px-3 py-1.5 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
+                        isSel
+                          ? 'bg-brand-blue text-white border-brand-blue shadow-xs'
+                          : 'bg-white text-slate-800 border-slate-200 hover:border-brand-blue'
+                      }`}
+                    >
+                      {v.name} • ₹{Number(v.price).toLocaleString('en-IN')}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           {/* Mobile Live Pincode Availability, ETA & Shipping Checker (ShopIndia only) */}
           {isShopProduct && (

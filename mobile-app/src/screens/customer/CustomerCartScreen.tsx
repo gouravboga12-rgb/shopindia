@@ -308,6 +308,8 @@ export const CustomerCartScreen: React.FC = () => {
       const res = await api.post<any>('/api/orders/quote', {
         items: items.map((it) => ({
           productId: it.product.id,
+          variantId: it.product.variantId,
+          variantName: it.product.variantName,
           vendorId: it.product.vendorId,
           categoryId: it.product.categoryId,
           price: it.product.price,
@@ -615,6 +617,8 @@ export const CustomerCartScreen: React.FC = () => {
     const baseOrderPayload = {
       items: items.map((it) => ({
         productId: it.product.id,
+        variantId: it.product.variantId,
+        variantName: it.product.variantName,
         quantity: it.quantity,
         price: it.product.price,
         deliveryTime: it.product.deliveryTime,
@@ -727,10 +731,11 @@ export const CustomerCartScreen: React.FC = () => {
 
         {/* Cart Items */}
         {items.map(({ product, quantity }) => {
+          const cartKey = product.variantId ? `${product.id}::${product.variantId}` : product.id;
           const needsRx = product.requiresPrescription && !product.specs?.['Prescription URL'];
           const hasRx = Boolean(product.specs?.['Prescription URL']);
           return (
-            <View key={product.id} style={styles.itemCardWrap}>
+            <View key={cartKey} style={styles.itemCardWrap}>
               <View style={styles.itemCard}>
                 <Image
                   source={{ uri: resolveImageUrl(product.image) }}
@@ -739,7 +744,7 @@ export const CustomerCartScreen: React.FC = () => {
                 />
                 <View style={styles.itemInfo}>
                   <Text style={styles.itemTitle} numberOfLines={2}>
-                    {product.title}
+                    {product.title}{product.variantName ? ` (${product.variantName})` : ''}
                   </Text>
                   <Text style={styles.itemMeta}>
                     {product.vertical.toUpperCase()}
@@ -751,15 +756,15 @@ export const CustomerCartScreen: React.FC = () => {
                 </View>
                 <View style={styles.itemControls}>
                   <View style={styles.stepper}>
-                    <TouchableOpacity onPress={() => updateQty(product.id, quantity - 1)}>
+                    <TouchableOpacity onPress={() => updateQty(cartKey, quantity - 1)}>
                       <Minus size={14} color={COLORS.navy} />
                     </TouchableOpacity>
                     <Text style={styles.qtyVal}>{quantity}</Text>
-                    <TouchableOpacity onPress={() => updateQty(product.id, quantity + 1)}>
+                    <TouchableOpacity onPress={() => updateQty(cartKey, quantity + 1)}>
                       <Plus size={14} color={COLORS.navy} />
                     </TouchableOpacity>
                   </View>
-                  <TouchableOpacity onPress={() => removeFromCart(product.id)} style={styles.delBtn}>
+                  <TouchableOpacity onPress={() => removeFromCart(cartKey)} style={styles.delBtn}>
                     <Trash2 size={15} color={COLORS.danger} />
                   </TouchableOpacity>
                 </View>

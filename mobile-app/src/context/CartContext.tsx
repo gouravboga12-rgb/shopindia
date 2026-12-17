@@ -200,14 +200,17 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [selectedLocation.lat, selectedLocation.lng, setSelectedLocation]
   );
 
+  const getCartKey = (p: Product) => (p.variantId ? `${p.id}::${p.variantId}` : p.id);
+
   const addToCart = useCallback(
     (product: Product, qty = 1) => {
       if (product.isOutOfStock || (typeof product.stock === 'number' && product.stock <= 0)) {
         Alert.alert('Out of Stock', `${product.title} is currently out of stock.`);
         return;
       }
+      const key = getCartKey(product);
       setItems((prev) => {
-        const existing = prev.find((it) => it.product.id === product.id);
+        const existing = prev.find((it) => getCartKey(it.product) === key);
         const maxStock = typeof product.stock === 'number' && product.stock > 0 ? product.stock : null;
         const desiredQty = (existing ? existing.quantity : 0) + qty;
         if (maxStock !== null && desiredQty > maxStock) {
@@ -216,7 +219,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
         const next = existing
           ? prev.map((it) =>
-              it.product.id === product.id ? { ...it, quantity: desiredQty } : it
+              getCartKey(it.product) === key ? { ...it, product, quantity: desiredQty } : it
             )
           : [...prev, { product, quantity: qty }];
         persistCart(next);
@@ -227,10 +230,12 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
   );
 
   const updateCartItemProduct = useCallback(
-    (productId: string, updatedProduct: Product) => {
+    (productIdOrKey: string, updatedProduct: Product) => {
       setItems((prev) => {
         const next = prev.map((it) =>
-          it.product.id === productId ? { ...it, product: updatedProduct } : it
+          getCartKey(it.product) === productIdOrKey || it.product.id === productIdOrKey
+            ? { ...it, product: updatedProduct }
+            : it
         );
         persistCart(next);
         return next;
@@ -240,9 +245,11 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
   );
 
   const updateQty = useCallback(
-    (productId: string, qty: number) => {
+    (productIdOrKey: string, qty: number) => {
       setItems((prev) => {
-        const existing = prev.find((it) => it.product.id === productId);
+        const existing = prev.find(
+          (it) => getCartKey(it.product) === productIdOrKey || it.product.id === productIdOrKey
+        );
         const maxStock =
           existing && typeof existing.product?.stock === 'number' && existing.product.stock > 0
             ? existing.product.stock
@@ -253,8 +260,12 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
         const next =
           qty <= 0
-            ? prev.filter((it) => it.product.id !== productId)
-            : prev.map((it) => (it.product.id === productId ? { ...it, quantity: qty } : it));
+            ? prev.filter((it) => getCartKey(it.product) !== productIdOrKey && it.product.id !== productIdOrKey)
+            : prev.map((it) =>
+                getCartKey(it.product) === productIdOrKey || it.product.id === productIdOrKey
+                  ? { ...it, quantity: qty }
+                  : it
+              );
         persistCart(next);
         return next;
       });
@@ -263,9 +274,11 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
   );
 
   const removeFromCart = useCallback(
-    (productId: string) => {
+    (productIdOrKey: string) => {
       setItems((prev) => {
-        const next = prev.filter((it) => it.product.id !== productId);
+        const next = prev.filter(
+          (it) => getCartKey(it.product) !== productIdOrKey && it.product.id !== productIdOrKey
+        );
         persistCart(next);
         return next;
       });
@@ -279,7 +292,8 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   const getItemQty = useCallback(
-    (productId: string) => items.find((it) => it.product.id === productId)?.quantity || 0,
+    (productIdOrKey: string) =>
+      items.find((it) => getCartKey(it.product) === productIdOrKey || it.product.id === productIdOrKey)?.quantity || 0,
     [items]
   );
 

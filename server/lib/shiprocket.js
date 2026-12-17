@@ -467,7 +467,7 @@ async function createShiprocketOrder({ order, vendor }) {
       shipping_is_billing: true,
       order_items: (order.items || []).map((item) => ({
         name: item.name,
-        sku: `SKU-${(item.productId || item.id || 'ITEM').slice(0, 8)}`,
+        sku: item.variantSku || `SKU-${(item.variantId || item.productId || item.id || 'ITEM').slice(0, 8)}`,
         units: item.quantity,
         selling_price: item.vendorPrice || item.price,
       })),

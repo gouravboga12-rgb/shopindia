@@ -341,13 +341,17 @@ model Product {
 }
 
 model ProductVariant {
-  id        String  @id @default(uuid())
-  productId String
-  product   Product @relation(fields: [productId], references: [id], onDelete: Cascade)
-  name      String
-  price     Float
-  stock     Int     @default(0)
-  sku       String?
+  id          String  @id @default(uuid())
+  productId   String
+  product     Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  name        String
+  price       Float
+  vendorPrice Float?
+  mrp         Float?
+  stock       Int     @default(0)
+  weightGrams Int?
+  sku         String?
+  isDefault   Boolean @default(false)
 
   @@map("product_variants")
 }
@@ -437,9 +441,11 @@ model OrderItem {
   orderId   String
   order     Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
   productId String?
-  product   Product? @relation(fields: [productId], references: [id])
-  vendorId  String?
-  name      String
+  product     Product? @relation(fields: [productId], references: [id])
+  vendorId    String?
+  variantId   String?
+  variantName String?
+  name        String
   price     Float    // Customer-facing price (basePrice + platform fee)
   quantity  Int
 

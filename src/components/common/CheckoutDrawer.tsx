@@ -153,6 +153,8 @@ export const CheckoutDrawer: React.FC<CheckoutDrawerProps> = ({ isOpen, onClose,
     api.post<{ success?: boolean; quote?: LiveCheckoutQuote }>('/api/orders/quote', {
       items: cart.map(item => ({
         productId: item.product.id,
+        variantId: item.product.variantId,
+        variantName: item.product.variantName,
         vendorId: item.product.vendorId,
         categoryId: item.product.categoryId,
         price: item.product.price,
@@ -276,6 +278,8 @@ export const CheckoutDrawer: React.FC<CheckoutDrawerProps> = ({ isOpen, onClose,
       paymentMethod: selectedPayment === 'COD' ? 'cod' : 'razorpay',
       items: cart.map(item => ({
         productId: item.product.id,
+        variantId: item.product.variantId,
+        variantName: item.product.variantName,
         quantity: item.quantity,
         price: item.product.price,
         deliveryTime: item.product.deliveryTime,

@@ -630,6 +630,15 @@ router.post('/', async (req, res) => {
     const createdOrders = await prisma.$transaction(async (tx) => {
       // Atomic stock decrement (prevents overselling when 2 users buy last unit simultaneously)
       for (const it of resolved) {
+        if (it.variantId) {
+          const updatedVarStock = await tx.productVariant.updateMany({
+            where: { id: it.variantId, stock: { gte: it.quantity } },
+            data: { stock: { decrement: it.quantity } },
+          });
+          if (updatedVarStock.count === 0) {
+            throw new Error(`Insufficient stock for "${it.name}". Please refresh your cart.`);
+          }
+        }
         const updatedStock = await tx.product.updateMany({
           where: {
             id: it.productId,
@@ -749,6 +758,8 @@ router.post('/', async (req, res) => {
               create: groupItems.map((it) => ({
                 productId: it.productId,
                 vendorId: groupIsServiceOrder ? null : it.vendorId,
+                variantId: it.variantId || null,
+                variantName: it.variantName || null,
                 name: it.name,
                 price: it.price,
                 quantity: it.quantity,
@@ -988,12 +999,18 @@ router.post('/:id/cancel', customerAuth, async (req, res) => {
         data: { status: 'cancelled' },
       }).catch(() => {});
     }
-    await Promise.all(order.items.map((it) =>
-      prisma.product.updateMany({
+    await Promise.all(order.items.map(async (it) => {
+      if (it.variantId) {
+        await prisma.productVariant.updateMany({
+          where: { id: it.variantId },
+          data: { stock: { increment: it.quantity } },
+        }).catch(() => {});
+      }
+      return prisma.product.updateMany({
         where: { id: it.productId },
         data: { stock: { increment: it.quantity }, isOutOfStock: false }
-      })
-    ));
+      });
+    }));
     if (order.shiprocketShipment?.shiprocketOrderId) {
       await prisma.shiprocketShipment.update({
         where: { id: order.shiprocketShipment.id },

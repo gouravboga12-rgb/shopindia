@@ -185,6 +185,7 @@ async function buildAuthoritativeQuote({
       breadthCm: true,
       heightCm: true,
       category: { select: { vertical: true, name: true, slug: true } },
+      variants: true,
     },
   });
   const pMap = new Map(products.map((p) => [p.id, p]));
@@ -209,26 +210,39 @@ async function buildAuthoritativeQuote({
           ? 'quick'
           : 'shop';
 
+    const selectedVariant = it.variantId && Array.isArray(p?.variants)
+      ? p.variants.find((v) => v.id === it.variantId)
+      : null;
+
+    const rawVariantPrice = selectedVariant
+      ? Number(selectedVariant.vendorPrice != null && selectedVariant.vendorPrice > 0 ? selectedVariant.vendorPrice : selectedVariant.price)
+      : null;
+
     const cleanUnitPrice =
       itemVertical === 'services'
         ? Number(p?.basePrice ?? it.price ?? 0)
-        : Number(p?.vendorPrice != null && p.vendorPrice > 0 ? p.vendorPrice : (p?.basePrice ?? it.price ?? 0));
+        : rawVariantPrice != null
+          ? rawVariantPrice
+          : Number(p?.vendorPrice != null && p.vendorPrice > 0 ? p.vendorPrice : (p?.basePrice ?? it.price ?? 0));
 
     return {
       productId: it.productId,
+      variantId: selectedVariant?.id || it.variantId || null,
+      variantName: selectedVariant?.name || it.variantName || null,
+      variantSku: selectedVariant?.sku || null,
       vendorId: p?.vendorId || it.vendorId,
       categoryId: p?.categoryId || it.categoryId,
       categoryName: p?.category?.name,
       categorySlug: p?.category?.slug,
       tags: p?.tags || [],
-      name: p?.name || it.name || 'Product Item',
+      name: selectedVariant ? `${p?.name || it.name || 'Product Item'} (${selectedVariant.name})` : (p?.name || it.name || 'Product Item'),
       price: cleanUnitPrice,
-      vendorPrice: p?.vendorPrice != null && p.vendorPrice > 0 ? Number(p.vendorPrice) : Number(p?.basePrice ?? it.price ?? 0),
-      mrp: p?.mrp,
+      vendorPrice: rawVariantPrice != null ? rawVariantPrice : (p?.vendorPrice != null && p.vendorPrice > 0 ? Number(p.vendorPrice) : Number(p?.basePrice ?? it.price ?? 0)),
+      mrp: selectedVariant?.mrp ?? p?.mrp,
       quantity: Math.max(1, Number(it.quantity) || 1),
       fulfillmentType: itemChannel,
       vertical: itemVertical,
-      weightGrams: p?.weightGrams,
+      weightGrams: selectedVariant?.weightGrams ?? p?.weightGrams,
       lengthCm: p?.lengthCm,
       breadthCm: p?.breadthCm,
       heightCm: p?.heightCm,

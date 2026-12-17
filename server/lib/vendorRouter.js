@@ -61,7 +61,7 @@ function normalizeProductMatchKey(p) {
 async function quoteVendorGroup({ vendor, assignedEntries, deliveryPincode, distanceKm }) {
   const parcel = computeParcelDimensions(
     assignedEntries.map((e) => ({
-      weightGrams: e.chosenProduct.weightGrams,
+      weightGrams: e.originalItem.weightGrams ?? e.chosenProduct.weightGrams,
       lengthCm: e.chosenProduct.lengthCm,
       breadthCm: e.chosenProduct.breadthCm,
       heightCm: e.chosenProduct.heightCm,
@@ -70,7 +70,12 @@ async function quoteVendorGroup({ vendor, assignedEntries, deliveryPincode, dist
   );
 
   const itemsSubtotal = assignedEntries.reduce(
-    (sum, e) => sum + (Number(e.chosenProduct.vendorPrice ?? e.chosenProduct.basePrice ?? 0) * e.quantity),
+    (sum, e) => {
+      const unitP = e.originalItem.variantId
+        ? Number(e.originalItem.vendorPrice ?? e.originalItem.price ?? 0)
+        : Number(e.chosenProduct.vendorPrice ?? e.chosenProduct.basePrice ?? 0);
+      return sum + (unitP * e.quantity);
+    },
     0
   );
 
@@ -98,14 +103,18 @@ async function quoteVendorGroup({ vendor, assignedEntries, deliveryPincode, dist
       productId: e.chosenProduct.id,
       originalProductId: e.originalItem.productId,
       vendorId: e.chosenProduct.vendorId,
-      name: e.chosenProduct.name,
-      price: Number(e.chosenProduct.vendorPrice ?? e.chosenProduct.basePrice ?? e.originalItem.price ?? 0),
-      vendorPrice: Number(e.chosenProduct.vendorPrice ?? e.chosenProduct.basePrice ?? e.originalItem.price ?? 0),
+      name: e.originalItem.variantName ? `${e.chosenProduct.name} (${e.originalItem.variantName})` : e.chosenProduct.name,
+      price: e.originalItem.variantId
+        ? Number(e.originalItem.price ?? e.chosenProduct.vendorPrice ?? e.chosenProduct.basePrice ?? 0)
+        : Number(e.chosenProduct.vendorPrice ?? e.chosenProduct.basePrice ?? e.originalItem.price ?? 0),
+      vendorPrice: e.originalItem.variantId
+        ? Number(e.originalItem.vendorPrice ?? e.originalItem.price ?? e.chosenProduct.vendorPrice ?? e.chosenProduct.basePrice ?? 0)
+        : Number(e.chosenProduct.vendorPrice ?? e.chosenProduct.basePrice ?? e.originalItem.price ?? 0),
       basePrice: Number(e.chosenProduct.basePrice ?? e.originalItem.price ?? 0),
-      mrp: e.chosenProduct.mrp,
+      mrp: e.originalItem.mrp ?? e.chosenProduct.mrp,
       categoryId: e.chosenProduct.categoryId,
       categoryName: e.originalItem.categoryName,
-      weightGrams: e.chosenProduct.weightGrams,
+      weightGrams: e.originalItem.weightGrams ?? e.chosenProduct.weightGrams,
       lengthCm: e.chosenProduct.lengthCm,
       breadthCm: e.chosenProduct.breadthCm,
       heightCm: e.chosenProduct.heightCm,

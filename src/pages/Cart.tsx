@@ -137,6 +137,8 @@ export const CartPage: React.FC = () => {
     const payload = {
       items: cart.map(i => ({
         productId: i.product.id,
+        variantId: i.product.variantId,
+        variantName: i.product.variantName,
         vendorId: i.product.vendorId,
         categoryId: i.product.categoryId,
         price: i.product.price,
@@ -540,7 +542,7 @@ export const CartPage: React.FC = () => {
                               {item.product.title}
                             </h3>
                             <button
-                              onClick={() => removeFromCart(item.product.id)}
+                              onClick={() => removeFromCart(item.product.variantId ? `${item.product.id}::${item.product.variantId}` : item.product.id)}
                               className="text-brand-slate hover:text-brand-red p-1 transition-colors"
                               aria-label="Remove item"
                             >
@@ -559,7 +561,7 @@ export const CartPage: React.FC = () => {
                               {stockIssue.outOfStock ? (
                                 <button
                                   type="button"
-                                  onClick={() => removeFromCart(item.product.id)}
+                                  onClick={() => removeFromCart(item.product.variantId ? `${item.product.id}::${item.product.variantId}` : item.product.id)}
                                   className="px-2.5 py-1 rounded-lg bg-red-600 text-white text-[11px] font-black cursor-pointer hover:bg-red-700"
                                 >
                                   Remove
@@ -567,7 +569,7 @@ export const CartPage: React.FC = () => {
                               ) : (
                                 <button
                                   type="button"
-                                  onClick={() => updateQuantity(item.product.id, stockIssue.maxStock)}
+                                  onClick={() => updateQuantity(item.product.variantId ? `${item.product.id}::${item.product.variantId}` : item.product.id, stockIssue.maxStock)}
                                   className="px-2.5 py-1 rounded-lg bg-red-600 text-white text-[11px] font-black cursor-pointer hover:bg-red-700"
                                 >
                                   Set to {stockIssue.maxStock}
@@ -673,7 +675,7 @@ export const CartPage: React.FC = () => {
                           <div className="flex items-center border border-brand-blue bg-brand-blue text-white rounded-button overflow-hidden text-xs font-bold shadow-soft">
                             <button
                               type="button"
-                              onClick={() => updateQuantity(item.product.id, item.quantity - 1)}
+                              onClick={() => updateQuantity(item.product.variantId ? `${item.product.id}::${item.product.variantId}` : item.product.id, item.quantity - 1)}
                               className="px-2 py-1.5 hover:bg-blue-600 transition-colors shrink-0 cursor-pointer"
                               aria-label="Decrease quantity"
                             >
@@ -683,7 +685,7 @@ export const CartPage: React.FC = () => {
                             <button
                               type="button"
                               disabled={atMaxStock || Boolean(stockIssue?.outOfStock)}
-                              onClick={() => updateQuantity(item.product.id, item.quantity + 1)}
+                              onClick={() => updateQuantity(item.product.variantId ? `${item.product.id}::${item.product.variantId}` : item.product.id, item.quantity + 1)}
                               className="px-2 py-1.5 hover:bg-blue-600 transition-colors shrink-0 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                               aria-label="Increase quantity"
                             >
@@ -894,7 +896,7 @@ export const CartPage: React.FC = () => {
                             {item.product.title}
                           </h3>
                           <button
-                            onClick={() => removeFromCart(item.product.id)}
+                            onClick={() => removeFromCart(item.product.variantId ? `${item.product.id}::${item.product.variantId}` : item.product.id)}
                             className="absolute top-4 right-4 w-8 h-8 flex items-center justify-center rounded-full bg-slate-50 hover:bg-slate-100 text-slate-400 hover:text-red-500 transition-colors"
                           >
                             <Trash2 size={14} strokeWidth={2.5} />
@@ -906,7 +908,7 @@ export const CartPage: React.FC = () => {
                             {stockIssue.outOfStock ? (
                               <button
                                 type="button"
-                                onClick={() => removeFromCart(item.product.id)}
+                                onClick={() => removeFromCart(item.product.variantId ? `${item.product.id}::${item.product.variantId}` : item.product.id)}
                                 className="px-2 py-0.5 rounded-lg bg-red-600 text-white text-[10px] font-black shrink-0"
                               >
                                 Remove
@@ -914,7 +916,7 @@ export const CartPage: React.FC = () => {
                             ) : (
                               <button
                                 type="button"
-                                onClick={() => updateQuantity(item.product.id, stockIssue.maxStock)}
+                                onClick={() => updateQuantity(item.product.variantId ? `${item.product.id}::${item.product.variantId}` : item.product.id, stockIssue.maxStock)}
                                 className="px-2 py-0.5 rounded-lg bg-red-600 text-white text-[10px] font-black shrink-0"
                               >
                                 Set {stockIssue.maxStock}
@@ -1014,7 +1016,7 @@ export const CartPage: React.FC = () => {
                         {/* Qty action */}
                         <div className="flex items-center bg-slate-100/80 rounded-full overflow-hidden text-xs font-black shadow-inner border border-slate-200/50">
                           <button
-                            onClick={() => updateQuantity(item.product.id, item.quantity - 1)}
+                            onClick={() => updateQuantity(item.product.variantId ? `${item.product.id}::${item.product.variantId}` : item.product.id, item.quantity - 1)}
                             className="w-8 h-8 flex items-center justify-center hover:bg-slate-200/80 text-zinc-600 transition-colors active:scale-90"
                           >
                             <Minus size={12} strokeWidth={3} />
@@ -1023,7 +1025,7 @@ export const CartPage: React.FC = () => {
                           <button
                             type="button"
                             disabled={atMaxStock || Boolean(stockIssue?.outOfStock)}
-                            onClick={() => updateQuantity(item.product.id, item.quantity + 1)}
+                            onClick={() => updateQuantity(item.product.variantId ? `${item.product.id}::${item.product.variantId}` : item.product.id, item.quantity + 1)}
                             className="w-8 h-8 flex items-center justify-center hover:bg-slate-200/80 text-zinc-600 transition-colors active:scale-90 disabled:opacity-40 disabled:cursor-not-allowed"
                           >
                             <Plus size={12} strokeWidth={3} />

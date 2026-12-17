@@ -56,6 +56,18 @@ export const VendorProducts: React.FC = () => {
   const [uploading, setUploading] = useState(false);
   const [uploadingVideo, setUploadingVideo] = useState(false);
 
+  // Multi-Variant / Pack Size State
+  const [hasVariants, setHasVariants] = useState(false);
+  const [variantsList, setVariantsList] = useState<Array<{
+    name: string;
+    vendorPrice: number;
+    mrp: number;
+    stock: number;
+    weightGrams: number;
+    sku: string;
+    isDefault: boolean;
+  }>>([]);
+
   // Showcase Reviews State (Option 3)
   const [showcaseReviews, setShowcaseReviews] = useState<Array<{ name: string; rating: number; title: string; comment: string }>>([]);
   const [newReviewAuthor, setNewReviewAuthor] = useState('');
@@ -176,6 +188,8 @@ export const VendorProducts: React.FC = () => {
     setLengthCm(25);
     setBreadthCm(20);
     setHeightCm(10);
+    setHasVariants(false);
+    setVariantsList([]);
   };
 
   const openAdd = () => { resetForm(); setModal(true); };
@@ -200,6 +214,24 @@ export const VendorProducts: React.FC = () => {
     setVendorPrice(Number(p.vendorPrice || p.basePrice || 0));
     setMrp(Number(p.mrp || 0));
     setStock(Number(p.stock || 0));
+
+    if (Array.isArray(p.variants) && p.variants.length > 0) {
+      setHasVariants(true);
+      setVariantsList(
+        p.variants.map((v: any, idx: number) => ({
+          name: String(v.name || ''),
+          vendorPrice: Number(v.vendorPrice ?? v.price ?? 0),
+          mrp: Number(v.mrp || 0),
+          stock: Number(v.stock ?? 0),
+          weightGrams: Number(v.weightGrams || p.weightGrams || 500),
+          sku: String(v.sku || ''),
+          isDefault: Boolean(v.isDefault) || idx === 0,
+        }))
+      );
+    } else {
+      setHasVariants(false);
+      setVariantsList([]);
+    }
     
     const channel = p.fulfillmentType === 'quick_commerce' ? 'quick_commerce' : 'traditional';
     setFulfillmentType(channel);
@@ -424,7 +456,24 @@ export const VendorProducts: React.FC = () => {
         stock,
         fulfillmentType,
         tags,
+        variants: hasVariants
+          ? variantsList.filter(v => v.name.trim().length > 0).map(v => ({
+              name: v.name.trim(),
+              vendorPrice: Number(v.vendorPrice || 0),
+              price: Number(v.vendorPrice || 0),
+              mrp: v.mrp > 0 ? Number(v.mrp) : null,
+              stock: Math.max(0, Number(v.stock || 0)),
+              weightGrams: v.weightGrams > 0 ? Number(v.weightGrams) : null,
+              sku: v.sku.trim() || null,
+              isDefault: Boolean(v.isDefault),
+            }))
+          : [],
       };
+
+      if (hasVariants && payload.variants.length === 0) {
+        alert('Please add at least one variant / pack size or switch back to Single Price.');
+        return;
+      }
 
       if (fulfillmentType === 'traditional') {
         const computedGrams = weightUnit === 'kg'
@@ -1191,11 +1240,211 @@ export const VendorProducts: React.FC = () => {
 
             {/* Dynamic Add-On Pricing & Payout Section */}
             <div className="p-4 bg-slate-50 border border-slate-200 rounded-2xl space-y-3">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-gray-800">Pricing &amp; Payout</span>
-                <span className="text-[10px] text-gray-500 font-medium">Auto Platform Calculation</span>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-bold text-gray-800">Pricing, Pack Sizes &amp; Payout</span>
+                <div className="inline-flex rounded-xl border border-gray-200 bg-white p-0.5 text-[11px] font-bold">
+                  <button
+                    type="button"
+                    onClick={() => setHasVariants(false)}
+                    className={`px-3 py-1 rounded-lg transition-all cursor-pointer ${!hasVariants ? 'bg-emerald-600 text-white shadow-xs' : 'text-gray-600 hover:bg-gray-50'}`}
+                  >
+                    Single Price
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setHasVariants(true);
+                      if (variantsList.length === 0) {
+                        const baseW = weightUnit === 'kg' ? Math.round((Number(weightValue) || 0.5) * 1000) : Math.round(Number(weightValue) || 500);
+                        setVariantsList([{
+                          name: subType === 'food' ? 'Regular' : subType === 'pharmacy' ? '1 Strip' : '500g',
+                          vendorPrice: vendorPrice || price || 0,
+                          mrp: mrp || 0,
+                          stock: stock || 10,
+                          weightGrams: baseW,
+                          sku: '',
+                          isDefault: true,
+                        }]);
+                      }
+                    }}
+                    className={`px-3 py-1 rounded-lg transition-all cursor-pointer ${hasVariants ? 'bg-indigo-600 text-white shadow-xs' : 'text-gray-600 hover:bg-gray-50'}`}
+                  >
+                    Multiple Variants / Packs
+                  </button>
+                </div>
               </div>
 
+              {hasVariants ? (
+                <div className="space-y-3">
+                  {/* Channel & Category-Aware Presets + Custom Button */}
+                  <div>
+                    <div className="flex items-center justify-between mb-1.5">
+                      <span className="text-[11px] font-bold text-gray-600">
+                        Quick Presets ({fulfillmentType === 'traditional' ? 'Shop India' : subType.toUpperCase()}):
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const baseW = weightUnit === 'kg' ? Math.round((Number(weightValue) || 0.5) * 1000) : Math.round(Number(weightValue) || 500);
+                          setVariantsList(prev => [
+                            ...prev,
+                            { name: '', vendorPrice: 0, mrp: 0, stock: 10, weightGrams: baseW, sku: '', isDefault: prev.length === 0 },
+                          ]);
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-indigo-600 text-white text-[11px] font-bold hover:bg-indigo-700 cursor-pointer"
+                      >
+                        + Add Custom Variant
+                      </button>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {(fulfillmentType === 'traditional'
+                        ? ['S', 'M', 'L', 'XL', 'XXL', '250g', '500g', '1 kg', 'Pack of 1', 'Pack of 2', 'Pack of 5']
+                        : subType === 'food'
+                          ? ['Quarter', 'Half', 'Full', 'Regular', 'Medium', 'Large', '2 Pcs', '4 Pcs', '6 Pcs', 'Family Pack']
+                          : subType === 'pharmacy'
+                            ? ['1 Strip (10 Tabs)', '2 Strips', 'Full Box', '60 ml', '100 ml', '200 ml']
+                            : ['100g', '250g', '500g', '1 kg', '2 kg', '5 kg', '250 ml', '500 ml', '1 L', '1 Packet', 'Box / Bulk']
+                      ).map((presetLabel) => {
+                        const alreadyAdded = variantsList.some(v => v.name.toLowerCase() === presetLabel.toLowerCase());
+                        const guessWeight = (() => {
+                          const mKg = presetLabel.match(/(\d+(?:\.\d+)?)\s*kg/i);
+                          if (mKg) return Math.round(parseFloat(mKg[1]) * 1000);
+                          const mG = presetLabel.match(/(\d+)\s*g\b/i);
+                          if (mG) return parseInt(mG[1], 10);
+                          const mL = presetLabel.match(/(\d+(?:\.\d+)?)\s*l\b/i);
+                          if (mL) return Math.round(parseFloat(mL[1]) * 1000);
+                          const mMl = presetLabel.match(/(\d+)\s*ml/i);
+                          if (mMl) return parseInt(mMl[1], 10);
+                          return 500;
+                        })();
+                        return (
+                          <button
+                            key={presetLabel}
+                            type="button"
+                            disabled={alreadyAdded}
+                            onClick={() => {
+                              setVariantsList(prev => [
+                                ...prev,
+                                { name: presetLabel, vendorPrice: 0, mrp: 0, stock: 10, weightGrams: guessWeight, sku: '', isDefault: prev.length === 0 },
+                              ]);
+                            }}
+                            className={`px-2 py-1 rounded-lg text-[10.5px] font-bold border transition-all ${
+                              alreadyAdded
+                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200 cursor-default'
+                                : 'bg-white text-gray-700 border-gray-200 hover:border-indigo-400 hover:text-indigo-700 cursor-pointer'
+                            }`}
+                          >
+                            {alreadyAdded ? `✓ ${presetLabel}` : `+ ${presetLabel}`}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Variant Rows */}
+                  <div className="space-y-2">
+                    {variantsList.map((v, vIdx) => (
+                      <div key={vIdx} className="p-3 bg-white border border-gray-200 rounded-xl space-y-2">
+                        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 items-end">
+                          <div className="col-span-2 sm:col-span-1">
+                            <label className="block text-[10px] font-bold text-gray-600 mb-0.5">Pack / Size *</label>
+                            <input
+                              type="text"
+                              required
+                              value={v.name}
+                              onChange={e => {
+                                const val = e.target.value;
+                                setVariantsList(prev => prev.map((it, i) => i === vIdx ? { ...it, name: val } : it));
+                              }}
+                              placeholder="e.g. 500g / Half"
+                              className="w-full px-2.5 py-1.5 border rounded-lg text-xs font-bold"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[10px] font-bold text-gray-600 mb-0.5">Your Price ₹ *</label>
+                            <input
+                              type="number"
+                              required
+                              min={1}
+                              value={v.vendorPrice || ''}
+                              onChange={e => {
+                                const val = Number(e.target.value);
+                                setVariantsList(prev => prev.map((it, i) => i === vIdx ? { ...it, vendorPrice: val } : it));
+                              }}
+                              className="w-full px-2.5 py-1.5 border rounded-lg text-xs font-numbers font-bold text-emerald-700"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[10px] font-bold text-gray-600 mb-0.5">MRP ₹</label>
+                            <input
+                              type="number"
+                              min={0}
+                              value={v.mrp || ''}
+                              onChange={e => {
+                                const val = Number(e.target.value);
+                                setVariantsList(prev => prev.map((it, i) => i === vIdx ? { ...it, mrp: val } : it));
+                              }}
+                              className="w-full px-2.5 py-1.5 border rounded-lg text-xs font-numbers font-bold"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[10px] font-bold text-gray-600 mb-0.5">Stock *</label>
+                            <input
+                              type="number"
+                              required
+                              min={0}
+                              value={v.stock}
+                              onChange={e => {
+                                const val = Math.max(0, Number(e.target.value));
+                                setVariantsList(prev => prev.map((it, i) => i === vIdx ? { ...it, stock: val } : it));
+                              }}
+                              className="w-full px-2.5 py-1.5 border rounded-lg text-xs font-numbers font-bold"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[10px] font-bold text-gray-600 mb-0.5">Weight (g)</label>
+                            <input
+                              type="number"
+                              min={10}
+                              value={v.weightGrams || ''}
+                              onChange={e => {
+                                const val = Number(e.target.value);
+                                setVariantsList(prev => prev.map((it, i) => i === vIdx ? { ...it, weightGrams: val } : it));
+                              }}
+                              className="w-full px-2.5 py-1.5 border rounded-lg text-xs font-numbers font-bold"
+                            />
+                          </div>
+                        </div>
+                        <div className="flex items-center justify-between text-[10.5px] pt-1 border-t border-gray-100">
+                          <label className="inline-flex items-center gap-1.5 font-bold text-indigo-700 cursor-pointer">
+                            <input
+                              type="radio"
+                              name="defaultVariant"
+                              checked={v.isDefault}
+                              onChange={() => setVariantsList(prev => prev.map((it, i) => ({ ...it, isDefault: i === vIdx })))}
+                            />
+                            <span>Default Pack</span>
+                          </label>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setVariantsList(prev => {
+                                const next = prev.filter((_, i) => i !== vIdx);
+                                if (next.length > 0 && !next.some(x => x.isDefault)) next[0].isDefault = true;
+                                return next;
+                              });
+                            }}
+                            className="text-red-600 font-bold hover:underline cursor-pointer"
+                          >
+                            Remove
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ) : (
+              <>
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-bold text-gray-700 mb-1">
@@ -1263,9 +1512,12 @@ export const VendorProducts: React.FC = () => {
                   )}
                 </div>
               )}
+              </>
+              )}
             </div>
 
-            {/* Available Stock Units */}
+            {/* Available Stock Units (Single Price mode only; Multi-Variant manages stock per pack) */}
+            {!hasVariants && (
             <div>
               <label className="block text-xs font-semibold text-gray-700 mb-1">Stock Quantity (Units) *</label>
               <input
@@ -1277,6 +1529,7 @@ export const VendorProducts: React.FC = () => {
                 className="w-full px-3.5 py-2 border rounded-xl text-sm font-numbers"
               />
             </div>
+            )}
 
             {/* Product Images (Gallery) */}
             <div>
