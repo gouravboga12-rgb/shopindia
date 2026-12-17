@@ -280,20 +280,7 @@ const CustomerHomeContent: React.FC = () => {
     return { shop, quick, services };
   }, [products, loading]);
 
-  useEffect(() => {
-    if (loading) return;
-    if (!verticalAvailability[activeVertical]) {
-      const fallback = (['quick', 'shop', 'services'] as const).find(
-        (v) => verticalAvailability[v]
-      );
-      if (fallback && fallback !== activeVertical) {
-        setActiveVertical(fallback);
-      }
-    }
-  }, [loading, verticalAvailability, activeVertical, setActiveVertical]);
-
   const switchVertical = (v: 'shop' | 'quick' | 'services') => {
-    if (!verticalAvailability[v]) return;
     LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
     setActiveVertical(v);
     setSelectedCategory('ALL');
@@ -312,8 +299,7 @@ const CustomerHomeContent: React.FC = () => {
             const active = available && activeVertical === 'shop';
             return (
               <TouchableOpacity
-                activeOpacity={available ? 0.85 : 1}
-                disabled={!available}
+                activeOpacity={0.85}
                 onPress={() => switchVertical('shop')}
                 style={[
                   styles.modePill,
@@ -387,8 +373,7 @@ const CustomerHomeContent: React.FC = () => {
             const active = available && activeVertical === 'quick';
             return (
               <TouchableOpacity
-                activeOpacity={available ? 0.85 : 1}
-                disabled={!available}
+                activeOpacity={0.85}
                 onPress={() => switchVertical('quick')}
                 style={[
                   styles.modePill,
@@ -466,8 +451,7 @@ const CustomerHomeContent: React.FC = () => {
             const active = available && activeVertical === 'services';
             return (
               <TouchableOpacity
-                activeOpacity={available ? 0.85 : 1}
-                disabled={!available}
+                activeOpacity={0.85}
                 onPress={() => switchVertical('services')}
                 style={[
                   styles.modePill,

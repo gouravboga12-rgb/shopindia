@@ -137,18 +137,17 @@ export const DesktopHeader: React.FC = () => {
             {/* 1. ShopIndia Tab (Uses exact /logo.png) */}
             {(() => {
               const available = verticalAvailability.shop;
-              const isActive = available && currentVertical === 'shop';
+              const isActive = currentVertical === 'shop';
               return (
                 <button
                   key="shop"
-                  disabled={!available}
-                  onClick={() => available && setCurrentVertical('shop')}
-                  className={`group relative flex flex-col items-center justify-center px-3 md:px-4 py-1 rounded-[12px] h-[38px] md:h-[42px] w-32 sm:w-36 md:w-40 lg:w-44 transition-all duration-300 select-none focus:outline-none overflow-hidden ${
-                    !available
-                      ? 'bg-slate-50 border border-slate-200/80 opacity-80 cursor-not-allowed'
-                      : isActive
-                        ? 'bg-[#1C1C1E] shadow-md shadow-slate-900/30 ring-2 ring-blue-500/50 scale-[1.02] cursor-pointer'
-                        : 'bg-white hover:bg-slate-50 border border-slate-200/90 hover:border-slate-300 shadow-xs hover:scale-[1.01] cursor-pointer'
+                  onClick={() => setCurrentVertical('shop')}
+                  className={`group relative flex flex-col items-center justify-center px-3 md:px-4 py-1 rounded-[12px] h-[38px] md:h-[42px] w-32 sm:w-36 md:w-40 lg:w-44 transition-all duration-300 cursor-pointer select-none focus:outline-none overflow-hidden ${
+                    isActive
+                      ? 'bg-[#1C1C1E] shadow-md shadow-slate-900/30 ring-2 ring-blue-500/50 scale-[1.02]'
+                      : !available
+                        ? 'bg-slate-50 hover:bg-slate-100 border border-slate-200/80 shadow-xs hover:scale-[1.01]'
+                        : 'bg-white hover:bg-slate-50 border border-slate-200/90 hover:border-slate-300 shadow-xs hover:scale-[1.01]'
                   }`}
                   title={available ? 'ShopIndia — E-Commerce' : 'ShopIndia — Coming Soon in your area'}
                 >
@@ -157,14 +156,18 @@ export const DesktopHeader: React.FC = () => {
                     alt="ShopIndia" 
                     className={`w-auto max-w-[70%] object-contain select-none pointer-events-none transition-all ${
                       !available
-                        ? 'h-[15px] invert mix-blend-multiply opacity-55 grayscale'
+                        ? isActive
+                          ? 'h-[15px] mix-blend-screen'
+                          : 'h-[15px] invert mix-blend-multiply opacity-60 grayscale'
                         : isActive
                           ? 'h-[20px] md:h-[22px] mix-blend-screen'
                           : 'h-[20px] md:h-[22px] invert mix-blend-multiply opacity-90'
                     }`}
                   />
                   {!available && (
-                    <span className="mt-0.5 px-2 py-[1px] rounded-full bg-slate-200/90 text-slate-600 text-[9px] font-bold leading-tight">
+                    <span className={`mt-0.5 px-2 py-[1px] rounded-full text-[9px] font-bold leading-tight ${
+                      isActive ? 'bg-white/20 text-white' : 'bg-slate-200/90 text-slate-600'
+                    }`}>
                       Coming Soon
                     </span>
                   )}
@@ -175,28 +178,29 @@ export const DesktopHeader: React.FC = () => {
             {/* 2. Quick Commerce Tab (Exact format with Zap + Quick + Instant delivery) */}
             {(() => {
               const available = verticalAvailability.quick;
-              const isActive = available && currentVertical === 'quick';
+              const isActive = currentVertical === 'quick';
               return (
                 <button
                   key="quick"
-                  disabled={!available}
-                  onClick={() => available && setCurrentVertical('quick')}
-                  className={`group relative flex ${!available ? 'flex-col items-center justify-center gap-0.5' : 'items-center justify-center gap-1.5 md:gap-2'} px-2.5 md:px-3.5 py-1 rounded-[12px] h-[38px] md:h-[42px] w-32 sm:w-36 md:w-40 lg:w-44 transition-all duration-300 select-none focus:outline-none ${
-                    !available
-                      ? 'bg-slate-50 border border-slate-200/80 opacity-80 cursor-not-allowed'
-                      : isActive
-                        ? 'bg-gradient-to-r from-[#FF0055] via-[#FF5500] to-[#FFAA00] text-white shadow-lg shadow-orange-500/30 ring-2 ring-amber-300 scale-[1.02] cursor-pointer'
-                        : 'bg-gradient-to-r from-orange-50 to-amber-50 hover:from-orange-100 hover:to-amber-100 text-orange-950 border border-orange-200/90 hover:border-orange-300 shadow-xs hover:scale-[1.01] cursor-pointer'
+                  onClick={() => setCurrentVertical('quick')}
+                  className={`group relative flex ${!available ? 'flex-col items-center justify-center gap-0.5' : 'items-center justify-center gap-1.5 md:gap-2'} px-2.5 md:px-3.5 py-1 rounded-[12px] h-[38px] md:h-[42px] w-32 sm:w-36 md:w-40 lg:w-44 transition-all duration-300 cursor-pointer select-none focus:outline-none ${
+                    isActive
+                      ? 'bg-gradient-to-r from-[#FF0055] via-[#FF5500] to-[#FFAA00] text-white shadow-lg shadow-orange-500/30 ring-2 ring-amber-300 scale-[1.02]'
+                      : !available
+                        ? 'bg-slate-50 hover:bg-slate-100 border border-slate-200/80 shadow-xs hover:scale-[1.01]'
+                        : 'bg-gradient-to-r from-orange-50 to-amber-50 hover:from-orange-100 hover:to-amber-100 text-orange-950 border border-orange-200/90 hover:border-orange-300 shadow-xs hover:scale-[1.01]'
                   }`}
                   title={available ? 'Quick — Instant delivery' : 'Quick — Coming Soon in your area'}
                 >
                   {!available ? (
                     <>
-                      <div className="flex items-center gap-1 text-slate-400">
+                      <div className={`flex items-center gap-1 ${isActive ? 'text-white' : 'text-slate-500'}`}>
                         <Zap size={12} className="fill-current" />
                         <span className="text-[11px] font-bold">Quick</span>
                       </div>
-                      <span className="px-2 py-[1px] rounded-full bg-slate-200/90 text-slate-600 text-[9px] font-bold leading-tight">
+                      <span className={`px-2 py-[1px] rounded-full text-[9px] font-bold leading-tight ${
+                        isActive ? 'bg-white/25 text-white' : 'bg-slate-200/90 text-slate-600'
+                      }`}>
                         Coming Soon
                       </span>
                     </>
@@ -224,28 +228,29 @@ export const DesktopHeader: React.FC = () => {
             {/* 3. Services Tab (Services logo & badge) */}
             {(() => {
               const available = verticalAvailability.services;
-              const isActive = available && currentVertical === 'services';
+              const isActive = currentVertical === 'services';
               return (
                 <button
                   key="services"
-                  disabled={!available}
-                  onClick={() => available && setCurrentVertical('services')}
-                  className={`group relative flex ${!available ? 'flex-col items-center justify-center gap-0.5' : 'items-center justify-center gap-1.5 md:gap-2'} px-2.5 md:px-3.5 py-1 rounded-[12px] h-[38px] md:h-[42px] w-32 sm:w-36 md:w-40 lg:w-44 transition-all duration-300 select-none focus:outline-none ${
-                    !available
-                      ? 'bg-slate-50 border border-slate-200/80 opacity-80 cursor-not-allowed'
-                      : isActive
-                        ? 'bg-gradient-to-r from-emerald-600 via-teal-600 to-cyan-700 text-white shadow-lg shadow-teal-500/30 ring-2 ring-teal-300 scale-[1.02] cursor-pointer'
-                        : 'bg-gradient-to-r from-teal-50 to-emerald-50 hover:from-teal-100 hover:to-emerald-100 text-teal-950 border border-teal-200/90 hover:border-teal-300 shadow-xs hover:scale-[1.01] cursor-pointer'
+                  onClick={() => setCurrentVertical('services')}
+                  className={`group relative flex ${!available ? 'flex-col items-center justify-center gap-0.5' : 'items-center justify-center gap-1.5 md:gap-2'} px-2.5 md:px-3.5 py-1 rounded-[12px] h-[38px] md:h-[42px] w-32 sm:w-36 md:w-40 lg:w-44 transition-all duration-300 cursor-pointer select-none focus:outline-none ${
+                    isActive
+                      ? 'bg-gradient-to-r from-emerald-600 via-teal-600 to-cyan-700 text-white shadow-lg shadow-teal-500/30 ring-2 ring-teal-300 scale-[1.02]'
+                      : !available
+                        ? 'bg-slate-50 hover:bg-slate-100 border border-slate-200/80 shadow-xs hover:scale-[1.01]'
+                        : 'bg-gradient-to-r from-teal-50 to-emerald-50 hover:from-teal-100 hover:to-emerald-100 text-teal-950 border border-teal-200/90 hover:border-teal-300 shadow-xs hover:scale-[1.01]'
                   }`}
                   title={available ? 'Services — Doorstep Repairs & Maintenance' : 'Services — Coming Soon in your area'}
                 >
                   {!available ? (
                     <>
-                      <div className="flex items-center gap-1 text-slate-400">
+                      <div className={`flex items-center gap-1 ${isActive ? 'text-white' : 'text-slate-500'}`}>
                         <Wrench size={12} />
                         <span className="text-[11px] font-bold">Services</span>
                       </div>
-                      <span className="px-2 py-[1px] rounded-full bg-slate-200/90 text-slate-600 text-[9px] font-bold leading-tight">
+                      <span className={`px-2 py-[1px] rounded-full text-[9px] font-bold leading-tight ${
+                        isActive ? 'bg-white/25 text-white' : 'bg-slate-200/90 text-slate-600'
+                      }`}>
                         Coming Soon
                       </span>
                     </>

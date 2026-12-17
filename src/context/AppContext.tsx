@@ -218,11 +218,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           services: Boolean(data.services),
         };
         setVerticalAvailability(next);
-        setCurrentVerticalState((prev) => {
-          if (next[prev]) return prev;
-          const fallback = (['shop', 'quick', 'services'] as VerticalType[]).find((v) => next[v]);
-          return fallback || prev;
-        });
       })
       .catch(() => {});
 
