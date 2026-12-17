@@ -248,20 +248,25 @@ router.post(['/:id/accept', '/orders/:id/accept'], async (req, res) => {
         include: { order: true },
       });
 
+      const extractSlotKey = (text) => {
+        const clean = String(text || '').toLowerCase();
+        const timeMatch = clean.match(/(\d{1,2}:\d{2}\s*(?:am|pm))/i);
+        if (!timeMatch) return null;
+        const idx = clean.indexOf(timeMatch[1].toLowerCase());
+        const beforeTime = clean.slice(0, idx).replace(/\s+at\s*$/i, '').trim();
+        // Keep date/day portion (e.g. "today (17 dec)" or "tomorrow (18 dec)")
+        const datePrefix = beforeTime.split('|')[0].trim();
+        return `${datePrefix}::${timeMatch[1].replace(/\s+/g, '').toLowerCase()}`;
+      };
+
+      const targetKey = extractSlotKey(targetSlot);
+
       const hasConflict = existingServiceJobs.some(job => {
         const existingSlot = (job.order?.notes || job.pickupAddress || '').toLowerCase();
         if (!targetSlot || !existingSlot) return false;
         if (targetSlot.trim() === existingSlot.trim()) return true;
-
-        const targetParts = targetSlot.split('at');
-        const existingParts = existingSlot.split('at');
-        if (targetParts.length > 1 && existingParts.length > 1) {
-          const tDate = targetParts[0].trim();
-          const eDate = existingParts[0].trim();
-          const tTime = targetParts[1].trim().slice(0, 5);
-          const eTime = existingParts[1].trim().slice(0, 5);
-          if (tDate === eDate && tTime === eTime) return true;
-        }
+        const existingKey = extractSlotKey(existingSlot);
+        if (targetKey && existingKey && targetKey === existingKey) return true;
         return false;
       });
 
@@ -274,7 +279,15 @@ router.post(['/:id/accept', '/orders/:id/accept'], async (req, res) => {
       }
     }
 
+    const isInstantService =
+      isServiceJob &&
+      String(targetDelivery.order?.notes || targetDelivery.pickupAddress || '')
+        .toLowerCase()
+        .includes('instant');
+
     // ATOMIC FIRST-COME-FIRST-SERVED CLAIM
+    // For instant service jobs, technician heads straight to customer (no vendor pickup),
+    // so transition directly to 'picked_up' to enable immediate live GPS tracking.
     const result = await prisma.delivery.updateMany({
       where: {
         id: req.params.id,
@@ -282,8 +295,9 @@ router.post(['/:id/accept', '/orders/:id/accept'], async (req, res) => {
       },
       data: {
         riderProfileId: profile.id,
-        status: 'assigned',
+        status: isInstantService ? 'picked_up' : 'assigned',
         assignedAt: new Date(),
+        ...(isInstantService ? { pickedUpAt: new Date() } : {}),
       },
     });
 
@@ -299,7 +313,7 @@ router.post(['/:id/accept', '/orders/:id/accept'], async (req, res) => {
     if (isServiceJob) {
       await prisma.serviceJob.updateMany({
         where: { orderId: targetDelivery.orderId },
-        data: { status: 'scheduled' },
+        data: { status: isInstantService ? 'dispatched' : 'scheduled' },
       }).catch(() => {});
     }
 
@@ -317,16 +331,19 @@ router.post(['/:id/accept', '/orders/:id/accept'], async (req, res) => {
       },
     });
 
-    // Update order status
+    // Update order status (instant service jobs go straight to in_transit for immediate live tracking)
+    const nextOrderStatus = isServiceJob
+      ? (isInstantService ? 'in_transit' : 'confirmed')
+      : 'in_transit';
     await prisma.order.update({
       where: { id: delivery.orderId },
-      data: { status: isServiceJob ? 'confirmed' : 'in_transit' },
+      data: { status: nextOrderStatus },
     }).catch(() => {});
 
     try {
       const { notifyOrderStatus, getIo } = require('../../lib/socket');
       const ordNum = delivery.order?.orderNumber || '';
-      notifyOrderStatus(delivery.orderId, isServiceJob ? 'confirmed' : 'in_transit', {
+      notifyOrderStatus(delivery.orderId, nextOrderStatus, {
         deliveryId: delivery.id,
         orderNumber: ordNum,
         customerId: delivery.order?.customer?.id,

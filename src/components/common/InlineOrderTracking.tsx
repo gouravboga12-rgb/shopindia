@@ -222,8 +222,9 @@ export const InlineOrderTracking: React.FC<InlineOrderTrackingProps> = ({
     );
   }
 
-  // Show live map ONLY while partner has picked up items and is on the way to customer
+  // Show live map while partner has picked up items, OR immediately for assigned service technicians
   const isPickedUp =
+    (isService && liveStage === 'assigned') ||
     ['picked_up', 'on_the_way', 'in_transit', 'arrived_customer'].includes(liveStage) ||
     ['shipped', 'on_the_way', 'in_transit'].includes((orderStatus || '').toLowerCase());
 

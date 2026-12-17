@@ -432,7 +432,7 @@ async function buildAuthoritativeQuote({
         if (!allItemsCovered) {
           groupServiceable = false;
           allServiceable = false;
-          unserviceableMessage = 'At this address the service is not available.';
+          unserviceableMessage = 'Currently unavailable at this address — Coming Soon to your area.';
         }
       }
       if (group.vendorId) {

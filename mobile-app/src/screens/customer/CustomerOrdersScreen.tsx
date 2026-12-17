@@ -592,8 +592,12 @@ export const CustomerOrdersScreen: React.FC = () => {
                   </View>
                   <Text style={styles.awaitTitle}>
                     {normalizedStage === 'assigned' || normalizedStage === 'arrived_pickup'
-                      ? 'Partner Assigned — Heading to Store'
-                      : 'Awaiting Captain Dispatch'}
+                      ? trackingOrder?.type === 'hvac_service'
+                        ? 'Technician Assigned — Heading to Your Location'
+                        : 'Partner Assigned — Heading to Store'
+                      : trackingOrder?.type === 'hvac_service'
+                        ? 'Assigning Certified Technician'
+                        : 'Awaiting Captain Dispatch'}
                   </Text>
                   <Text style={styles.awaitSub}>
                     Live rotating bike tracking opens automatically once your partner picks up your order.
