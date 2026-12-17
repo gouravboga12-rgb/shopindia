@@ -98,50 +98,56 @@ function computeParcelDimensions(items = []) {
     return {
       totalWeightGrams: 500,
       weightKg: 0.5,
-      lengthCm: 15,
+      lengthCm: 20,
       breadthCm: 15,
-      heightCm: 10,
-      volumetricWeightKg: 0.45,
+      heightCm: 4,
+      volumetricWeightKg: 0.24,
       chargeableWeightKg: 0.5,
-      dimensionsLabel: '15x15x10 cm',
+      dimensionsLabel: '20x15x4 cm',
     };
   }
 
   let totalWeightGrams = 0;
-  let maxLength = 10;
-  let maxBreadth = 10;
-  let stackedHeight = 0;
-  let totalVolumeCm3 = 0;
+  let explicitMaxL = 0;
+  let explicitMaxB = 0;
+  let explicitMaxH = 0;
 
   for (const it of items) {
     const prod = it.product || it;
     const qty = Math.max(1, Number(it.quantity) || 1);
     const wGrams = Number(prod.weightGrams) > 0 ? Number(prod.weightGrams) : 500;
-    const l = Number(prod.lengthCm) > 0 ? Number(prod.lengthCm) : 15;
-    const b = Number(prod.breadthCm) > 0 ? Number(prod.breadthCm) : 15;
-    const h = Number(prod.heightCm) > 0 ? Number(prod.heightCm) : 10;
-
     totalWeightGrams += wGrams * qty;
-    if (l > maxLength) maxLength = l;
-    if (b > maxBreadth) maxBreadth = b;
-    stackedHeight += h * qty;
-    totalVolumeCm3 += l * b * h * qty;
+
+    if (Number(prod.lengthCm) > explicitMaxL) explicitMaxL = Number(prod.lengthCm);
+    if (Number(prod.breadthCm) > explicitMaxB) explicitMaxB = Number(prod.breadthCm);
+    if (Number(prod.heightCm) > explicitMaxH) explicitMaxH = Number(prod.heightCm);
   }
 
-  let finalLength = Math.ceil(maxLength);
-  let finalBreadth = Math.ceil(maxBreadth);
-  let finalHeight = Math.max(5, Math.ceil(stackedHeight));
+  // Standard weight-tiered shipping package auto-selection
+  let finalLength = 20;
+  let finalBreadth = 15;
+  let finalHeight = 4;
 
-  // If stacked height exceeds 60 cm (e.g., high quantity), pack into a volume-preserving wider box
-  if (finalHeight > 60) {
-    const area = finalLength * finalBreadth;
-    const idealSide = Math.ceil(Math.cbrt(totalVolumeCm3));
-    if (area < idealSide * idealSide) {
-      finalLength = Math.max(finalLength, idealSide);
-      finalBreadth = Math.max(finalBreadth, idealSide);
-    }
-    finalHeight = Math.max(5, Math.ceil(totalVolumeCm3 / (finalLength * finalBreadth)));
+  if (totalWeightGrams <= 500) {
+    finalLength = 20; finalBreadth = 15; finalHeight = 4;       // Courier Polybag
+  } else if (totalWeightGrams <= 2000) {
+    finalLength = 25; finalBreadth = 20; finalHeight = 10;      // Small Box
+  } else if (totalWeightGrams <= 5000) {
+    finalLength = 35; finalBreadth = 25; finalHeight = 15;      // Medium Box
+  } else if (totalWeightGrams <= 10000) {
+    finalLength = 42; finalBreadth = 32; finalHeight = 22;      // Large Box
+  } else {
+    // Bulk Carton (> 10 kg) scaled proportionally
+    const scale = Math.cbrt(totalWeightGrams / 10000);
+    finalLength = Math.ceil(42 * scale);
+    finalBreadth = Math.ceil(32 * scale);
+    finalHeight = Math.ceil(22 * scale);
   }
+
+  // Respect explicitly oversized single-item dimensions if larger than auto-tier
+  if (explicitMaxL > finalLength) finalLength = Math.ceil(explicitMaxL);
+  if (explicitMaxB > finalBreadth) finalBreadth = Math.ceil(explicitMaxB);
+  if (explicitMaxH > finalHeight) finalHeight = Math.ceil(explicitMaxH);
 
   const weightKg = Math.max(0.1, Number((totalWeightGrams / 1000).toFixed(3)));
   const volumetricWeightKg = Number(((finalLength * finalBreadth * finalHeight) / 5000).toFixed(3));
@@ -319,15 +325,20 @@ async function getShiprocketRates({
       };
     }
 
-    const mode = (process.env.SHIPROCKET_COURIER_MODE || 'recommended').toLowerCase();
+    const mode = (process.env.SHIPROCKET_COURIER_MODE || 'cheapest').toLowerCase();
     const recId = json?.data?.recommended_courier_company_id;
 
     let chosen = null;
-    if (mode !== 'cheapest' && recId) {
+    if (mode === 'recommended' && recId) {
       chosen = companies.find((c) => Number(c.courier_company_id) === Number(recId));
     }
     if (!chosen) {
-      const sorted = [...companies].sort((a, b) => Number(a.rate || a.freight_charge || 99999) - Number(b.rate || b.freight_charge || 99999));
+      // Cheapest & reliable: prefer rating >= 3.8 and surface/standard mode first, then lowest rate
+      const wellRated = companies.filter((c) => Number(c.rating || 4.0) >= 3.8);
+      const pool = wellRated.length > 0 ? wellRated : companies;
+      const surfacePool = pool.filter((c) => c.is_surface === true || c.is_surface === 1 || String(c.courier_name || '').toLowerCase().includes('surface'));
+      const finalPool = surfacePool.length > 0 ? surfacePool : pool;
+      const sorted = [...finalPool].sort((a, b) => Number(a.rate || a.freight_charge || 99999) - Number(b.rate || b.freight_charge || 99999));
       chosen = sorted[0];
     }
 
@@ -626,6 +637,37 @@ async function trackAwb(awbCode) {
   }
 }
 
+/**
+ * Generate official Shiprocket 4x6 Shipping Label PDF for a shipment
+ */
+async function generateShiprocketLabel(shipmentId) {
+  if (!shipmentId || !isLiveConfigured()) {
+    return { success: false, labelUrl: null };
+  }
+  const token = await getShiprocketToken();
+  if (!token || token === 'mock_shiprocket_jwt_token') {
+    return { success: false, labelUrl: null };
+  }
+  try {
+    const res = await fetchWithTimeout(`${SHIPROCKET_BASE_URL}/courier/generate/label`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ shipment_id: [Number(shipmentId)] }),
+    }, 8000);
+    const data = await res.json();
+    return {
+      success: Boolean(res.ok && data?.label_url),
+      labelUrl: data?.label_url || null,
+    };
+  } catch (err) {
+    console.warn('[Shiprocket] Generate label warning:', err.message);
+    return { success: false, labelUrl: null };
+  }
+}
+
 module.exports = {
   isLiveConfigured,
   getShiprocketStatus,
@@ -638,4 +680,5 @@ module.exports = {
   createShiprocketOrder,
   cancelShiprocketOrder,
   trackAwb,
+  generateShiprocketLabel,
 };

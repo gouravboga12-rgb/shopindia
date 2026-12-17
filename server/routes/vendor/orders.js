@@ -4,7 +4,7 @@ const { verifyToken } = require('../../middleware/auth');
 const { requireRole } = require('../../middleware/rbac');
 const { recordVendorCredit } = require('../../lib/ledger');
 const { settleTraditionalOrderDelivery } = require('../../lib/settlement');
-const { cancelShiprocketOrder } = require('../../lib/shiprocket');
+const { cancelShiprocketOrder, generateShiprocketLabel } = require('../../lib/shiprocket');
 const { geocodeIndianAddress } = require('../../lib/geocode');
 
 const router = express.Router();
@@ -637,6 +637,69 @@ router.post('/:id/cancel', async (req, res) => {
     });
   } catch (err) {
     console.error('Vendor cancel order error:', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+/** GET /api/vendor/orders/:id/shipping-label — live 4x6 label data + Shiprocket PDF URL */
+router.get('/:id/shipping-label', async (req, res) => {
+  try {
+    const order = await prisma.order.findFirst({
+      where: { id: req.params.id, vendorId: req.user.vendorId },
+      include: {
+        customer: { select: { name: true, phone: true } },
+        vendor: { select: { businessName: true, street: true, city: true, state: true, pincode: true, phone: true, gstNumber: true } },
+        items: true,
+        shiprocketShipment: true,
+      },
+    });
+    if (!order) return res.status(404).json({ error: 'Order not found.' });
+
+    let labelUrl = order.shiprocketShipment?.labelUrl || null;
+    if (!labelUrl && order.shiprocketShipment?.shipmentId) {
+      const gen = await generateShiprocketLabel(order.shiprocketShipment.shipmentId).catch(() => null);
+      if (gen?.labelUrl) {
+        labelUrl = gen.labelUrl;
+        await prisma.shiprocketShipment.update({
+          where: { id: order.shiprocketShipment.id },
+          data: { labelUrl },
+        }).catch(() => {});
+      }
+    }
+
+    res.json({
+      success: true,
+      label: {
+        orderNumber: order.orderNumber,
+        createdAt: order.createdAt,
+        paymentMethod: order.paymentMethod,
+        paymentStatus: order.paymentStatus,
+        total: order.total,
+        awbCode: order.shiprocketShipment?.awbCode || null,
+        courierName: order.shiprocketShipment?.courierName || order.courierName || null,
+        parcelWeightGrams: order.parcelWeightGrams || null,
+        parcelDimensions: order.parcelDimensions || null,
+        labelUrl,
+        vendor: order.vendor || { businessName: 'ShopIndia Partner' },
+        customer: {
+          name: order.customer?.name || 'Customer',
+          phone: order.customer?.phone || null,
+          line1: order.deliveryLine1 || null,
+          line2: order.deliveryLine2 || null,
+          landmark: order.deliveryLandmark || null,
+          city: order.deliveryCity || null,
+          state: order.deliveryState || null,
+          pincode: order.deliveryPincode || null,
+        },
+        items: (order.items || []).map((it) => ({
+          name: it.name,
+          variantName: it.variantName || null,
+          quantity: it.quantity,
+        })),
+      },
+    });
+  } catch (err) {
+    console.error('Shipping label error:', err);
     res.status(500).json({ error: err.message });
   }
 });

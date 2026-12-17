@@ -144,7 +144,7 @@ router.post('/', async (req, res) => {
     }
     const isTraditional = !data.fulfillmentType || data.fulfillmentType === 'traditional';
 
-    // For Shop India (Shiprocket), verify vendor pincode and realistic weight & box dimensions
+    // For Shop India (Shiprocket), verify vendor pincode and unit weight (auto-box dimensions if omitted)
     if (isTraditional) {
       const vendor = await prisma.vendor.findUnique({
         where: { id: req.user.vendorId },
@@ -156,19 +156,25 @@ router.post('/', async (req, res) => {
         });
       }
 
-      const w = parseFloat(data.weightGrams);
-      const l = parseFloat(data.lengthCm);
-      const b = parseFloat(data.breadthCm);
-      const h = parseFloat(data.heightCm);
-      if (isNaN(w) || w < 50 || isNaN(l) || l < 5 || isNaN(b) || b < 5 || isNaN(h) || h < 2) {
+      const parsedVariantsTemp = normalizeIncomingVariants(variants, data.weightGrams);
+      const fallbackVarWeight = parsedVariantsTemp.length > 0 ? (parsedVariantsTemp.find((v) => v.isDefault)?.weightGrams || parsedVariantsTemp[0]?.weightGrams) : null;
+      const w = parseFloat(data.weightGrams || fallbackVarWeight);
+      if (isNaN(w) || w < 50) {
         return res.status(400).json({
-          error: 'Please enter valid shipping package weight (min 50g) and box dimensions (min 5x5x2 cm) for Shiprocket delivery.'
+          error: 'Please enter a valid product weight (min 50g) for Shiprocket delivery.'
         });
       }
+      const autoDims = w <= 500
+        ? { l: 20, b: 15, h: 4 }
+        : w <= 2000
+          ? { l: 25, b: 20, h: 10 }
+          : w <= 5000
+            ? { l: 35, b: 25, h: 15 }
+            : { l: 42, b: 32, h: 22 };
       data.weightGrams = w;
-      data.lengthCm = l;
-      data.breadthCm = b;
-      data.heightCm = h;
+      data.lengthCm = parseFloat(data.lengthCm) >= 5 ? parseFloat(data.lengthCm) : autoDims.l;
+      data.breadthCm = parseFloat(data.breadthCm) >= 5 ? parseFloat(data.breadthCm) : autoDims.b;
+      data.heightCm = parseFloat(data.heightCm) >= 2 ? parseFloat(data.heightCm) : autoDims.h;
     }
 
     const parsedVariants = normalizeIncomingVariants(variants, data.weightGrams);

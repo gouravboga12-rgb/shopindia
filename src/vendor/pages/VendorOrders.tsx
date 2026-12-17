@@ -3,6 +3,7 @@ import { api } from '../../lib/api';
 import { useSocketEvent } from '../../lib/socket';
 import { Search, RefreshCw, Phone, MessageSquare, Mail, ExternalLink, Trash2, FileText, AlertTriangle, X, Loader2, CheckCircle2, Copy, Check, Bike, Truck, Zap, Box, Eye, Download, FileCheck, Stethoscope } from 'lucide-react';
 import { generateAndPrintInvoice } from '../../utils/invoiceGenerator';
+import { printShopIndiaShippingLabel } from '../../utils/shippingLabelGenerator';
 import { LiveOrderTrackingModal } from '../../components/common/LiveOrderTrackingModal';
 import { PaginationBar } from '../../components/common/PaginationBar';
 
@@ -702,25 +703,47 @@ export const VendorOrders: React.FC = () => {
                                 {o.courierName && <span className="block text-indigo-700 font-semibold">{o.courierName} {o.estimatedDeliveryDays ? `• ${o.estimatedDeliveryDays}d ETA` : ''}</span>}
                               </div>
                             )}
-                            {o.shiprocketShipment?.awbCode && (
-                              <div className="flex flex-wrap items-center gap-1.5">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              {o.shiprocketShipment?.awbCode && (
                                 <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-blue-100 text-blue-800 border border-blue-200 flex items-center gap-1">
                                   <Box size={10} />
                                   <span>AWB: {o.shiprocketShipment.awbCode}</span>
                                 </span>
-                                {o.shiprocketShipment.labelUrl && (
-                                  <a
-                                    href={o.shiprocketShipment.labelUrl}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border border-indigo-200 inline-flex items-center gap-1"
-                                  >
-                                    <Download size={10} />
-                                    <span>Print Label</span>
-                                  </a>
-                                )}
-                              </div>
-                            )}
+                              )}
+                              {o.type === 'traditional' && (
+                                <button
+                                  type="button"
+                                  disabled={actionLoadingId === o.id}
+                                  onClick={async () => {
+                                    setActionLoadingId(o.id);
+                                    try {
+                                      const res = await api.get<any>(`/api/vendor/orders/${o.id}/shipping-label`);
+                                      if (res?.label) printShopIndiaShippingLabel(res.label);
+                                    } catch (err: any) {
+                                      alert(err?.message || 'Failed to load shipping label');
+                                    } finally {
+                                      setActionLoadingId(null);
+                                    }
+                                  }}
+                                  className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border border-indigo-200 inline-flex items-center gap-1 cursor-pointer"
+                                  title="Print compact 4×6 inch label (1/4 A4) with live vendor pickup address"
+                                >
+                                  <FileText size={10} />
+                                  <span>Print 4×6 Label</span>
+                                </button>
+                              )}
+                              {o.shiprocketShipment?.labelUrl && (
+                                <a
+                                  href={o.shiprocketShipment.labelUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200 inline-flex items-center gap-1"
+                                >
+                                  <Download size={10} />
+                                  <span>Shiprocket PDF</span>
+                                </a>
+                              )}
+                            </div>
                             {o.status === 'packing' && (
                               <button
                                 disabled={actionLoadingId === o.id}
