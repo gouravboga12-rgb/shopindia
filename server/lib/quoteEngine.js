@@ -15,6 +15,36 @@ const { routeTraditionalItems } = require('./vendorRouter');
 const { evaluateCouponForItems, doesCouponMatchVertical } = require('./couponValidator');
 const { geocodeIndianAddress } = require('./geocode');
 
+const SERVICE_SKILL_KEYWORDS = {
+  plumbing: ['plumb', 'plumber', 'pipe', 'leak', 'tap', 'sink', 'drain', 'sanitary', 'faucet', 'motor', 'geyser', 'flush', 'water'],
+  electrician: ['electr', 'wire', 'wiring', 'switch', 'light', 'fan', 'fuse', 'mcb', 'inverter', 'short circuit', 'appliance install', 'bulb', 'power'],
+  ac_service: ['ac', 'air condition', 'hvac', 'cooling', 'compressor', 'gas refill', 'filter clean', 'jet wash', 'duct', 'split ac', 'window ac'],
+  cleaning: ['clean', 'deep clean', 'disinfect', 'pest', 'pest control', 'sanitize', 'wash', 'mopping', 'sofa clean', 'kitchen clean', 'bathroom clean'],
+  appliance_repair: ['appliance', 'washing machine', 'refrigerator', 'fridge', 'microwave', 'ro', 'purifier', 'water purifier', 'oven', 'chimney', 'dishwasher'],
+  carpentry: ['carpent', 'wood', 'furniture', 'door', 'lock', 'hinge', 'bed', 'cabinet', 'shelf', 'drill'],
+  painting: ['paint', 'painter', 'wall', 'waterproof', 'seepage', 'texture', 'distemper', 'primer'],
+  salon_grooming: ['salon', 'groom', 'haircut', 'facial', 'massage', 'styling', 'beauty', 'spa', 'makeup', 'waxing', 'shave'],
+  vehicle_care: ['car service', 'bike service', 'motorcycle', 'engine', 'oil change', 'tuning', 'vehicle periodic', 'periodic service', 'auto service', 'mechanic', 'brake oil'],
+  vehicle_wash: ['wash', 'foam wash', 'car wash', 'bike wash', 'detailing', 'spa', 'pressure wash', 'vacuum'],
+  vehicle_breakdown: ['tow', 'towing', 'breakdown', 'recovery', 'rsa', 'roadside', 'flatbed'],
+  vehicle_battery: ['battery', 'jumpstart', 'jump start', 'voltage', 'car battery', 'bike battery'],
+  vehicle_tyres: ['tyre', 'tire', 'wheel', 'brake', 'balancing', 'puncture', 'alignment'],
+};
+
+function doesTechMatchServiceItem(tech, item) {
+  if (!tech.skills || tech.skills.length === 0) return true;
+  const combinedText = `${item.name || ''} ${item.categoryName || ''} ${(item.tags || []).join(' ')}`.toLowerCase();
+  return tech.skills.some((skill) => {
+    const s = String(skill || '').toLowerCase().trim();
+    if (!s || s === 'all' || s === 'all_round' || s === 'general') return true;
+    if (item.categoryId && item.categoryId === skill) return true;
+    if (item.categorySlug && item.categorySlug.toLowerCase() === s) return true;
+    if (item.categoryName && item.categoryName.toLowerCase() === s) return true;
+    const keywords = SERVICE_SKILL_KEYWORDS[s] || [s];
+    return keywords.some((kw) => combinedText.includes(kw));
+  });
+}
+
 function calculateHaversineDistanceKm(lat1, lon1, lat2, lon2) {
   if (!lat1 || !lon1 || !lat2 || !lon2) return 3.5;
   const R = 6371;
@@ -128,7 +158,7 @@ async function buildAuthoritativeQuote({
   couponCode = null,
   geocodeIfMissing = false,
 } = {}) {
-  const ctx = await resolveDeliveryContext({
+  let ctx = await resolveDeliveryContext({
     addressId,
     deliveryPincode,
     latitude,
@@ -148,12 +178,13 @@ async function buildAuthoritativeQuote({
       mrp: true,
       vendorId: true,
       categoryId: true,
+      tags: true,
       fulfillmentType: true,
       weightGrams: true,
       lengthCm: true,
       breadthCm: true,
       heightCm: true,
-      category: { select: { vertical: true, name: true } },
+      category: { select: { vertical: true, name: true, slug: true } },
     },
   });
   const pMap = new Map(products.map((p) => [p.id, p]));
@@ -188,6 +219,8 @@ async function buildAuthoritativeQuote({
       vendorId: p?.vendorId || it.vendorId,
       categoryId: p?.categoryId || it.categoryId,
       categoryName: p?.category?.name,
+      categorySlug: p?.category?.slug,
+      tags: p?.tags || [],
       name: p?.name || it.name || 'Product Item',
       price: cleanUnitPrice,
       vendorPrice: p?.vendorPrice != null && p.vendorPrice > 0 ? Number(p.vendorPrice) : Number(p?.basePrice ?? it.price ?? 0),
@@ -338,9 +371,70 @@ async function buildAuthoritativeQuote({
       otherGroups.get(gKey).items.push(it);
     }
 
+    const hasServiceGroup = otherItems.some((r) => r.fulfillmentType === 'hvac_service');
+    if (hasServiceGroup && !geocodeIfMissing && (ctx.userLat == null || ctx.userLng == null) && (ctx.address || location || ctx.deliveryPincode)) {
+      ctx = await resolveDeliveryContext({
+        addressId,
+        deliveryPincode,
+        latitude,
+        longitude,
+        location,
+        geocodeIfMissing: true,
+      });
+    }
+
+    let serviceTechnicians = null;
+    const hasAddressInput = Boolean(
+      (ctx.userLat != null && ctx.userLng != null) ||
+      ctx.deliveryPincode ||
+      ctx.address?.city ||
+      (location && String(location).trim())
+    );
+    if (hasServiceGroup && hasAddressInput) {
+      serviceTechnicians = await prisma.riderProfile.findMany({
+        where: {
+          isActive: true,
+          isApproved: true,
+          isOnline: true,
+          partnerType: { in: ['service', 'both'] },
+        },
+        select: {
+          id: true,
+          currentLat: true,
+          currentLng: true,
+          address: true,
+          serviceRadiusKm: true,
+          skills: true,
+        },
+      });
+    }
+
     for (const group of otherGroups.values()) {
       let gDistKm = 3.5;
+      let groupServiceable = true;
       let vendorName = group.channel === 'hvac_service' ? 'Certified Service Partner' : 'Local Quick Store';
+      if (group.channel === 'hvac_service' && serviceTechnicians) {
+        const cityStr = String(ctx.address?.city || '').toLowerCase().trim();
+        const pinStr = String(ctx.deliveryPincode || '').trim();
+        const allItemsCovered = group.items.every((srvItem) =>
+          serviceTechnicians.some((tech) => {
+            if (!doesTechMatchServiceItem(tech, srvItem)) return false;
+            if (ctx.userLat != null && ctx.userLng != null && tech.currentLat != null && tech.currentLng != null) {
+              const dist = calculateHaversineDistanceKm(ctx.userLat, ctx.userLng, tech.currentLat, tech.currentLng);
+              return dist <= (tech.serviceRadiusKm || 25);
+            }
+            const techAddr = String(tech.address || '').toLowerCase();
+            if (pinStr && techAddr.includes(pinStr)) return true;
+            if (cityStr && techAddr.includes(cityStr)) return true;
+            return false;
+          })
+        );
+        if (!allItemsCovered) {
+          groupServiceable = false;
+          allServiceable = false;
+          unserviceableMessage = 'At this address the service is not available.';
+        }
+      }
       if (group.vendorId) {
         const v = await prisma.vendor.findUnique({
           where: { id: group.vendorId },
@@ -390,7 +484,7 @@ async function buildAuthoritativeQuote({
         platformFee: gTotals.customerPlatformFee,
         shippingFee: gTotals.deliveryFee,
         estimatedDeliveryDays: group.channel === 'quick_commerce' ? '10-20 mins' : 'As scheduled',
-        serviceable: true,
+        serviceable: groupServiceable,
       });
 
       routedGroups.push({

@@ -241,6 +241,7 @@ router.get('/', async (req, res) => {
           where: {
             isActive: true,
             isApproved: true,
+            isOnline: true,
             partnerType: { in: ['service', 'both'] },
           },
           select: {
