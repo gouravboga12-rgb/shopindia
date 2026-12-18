@@ -226,46 +226,46 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       file: { uri: string; name: string; type: string; base64?: string },
       docType: 'rc' | 'aadhaar' | 'dl' | 'pan' | 'photo'
     ): Promise<string> => {
-      // 1. Prefer multipart FormData binary upload (reliable for large mobile photos)
-      if (file.uri) {
+      // 1. Prefer compressed JSON base64 upload (avoids Android OkHttp FormData content:// URI issues)
+      if (file.base64) {
         try {
-          const form = new FormData();
-          form.append('docType', docType);
-          form.append('file', {
-            uri: file.uri,
-            name: file.name || `${docType}_${Date.now()}.jpg`,
-            type: file.type || 'image/jpeg',
-          } as any);
-
-          const res = await fetch(`${API_BASE}/api/rider/auth/upload-doc`, {
-            method: 'POST',
-            headers: { Accept: 'application/json' },
-            body: form,
+          const jsonRes = await api.post<any>('/api/rider/auth/upload-doc', {
+            docType,
+            imageBase64: file.base64,
+            fileName: file.name || `${docType}_${Date.now()}.jpg`,
+            mimeType: file.type || 'image/jpeg',
           });
-          const data = await res.json().catch(() => ({}));
-          if (res.ok && data?.url) {
-            return data.url;
-          }
-          if (!file.base64) {
-            throw new Error(data?.error || 'Document upload failed');
+          if (jsonRes?.url) {
+            return jsonRes.url;
           }
         } catch (err: any) {
-          if (!file.base64) throw err;
+          if (!file.uri) throw err;
         }
       }
 
-      // 2. Fallback: compressed JSON base64 upload
-      if (file.base64) {
-        const jsonRes = await api.post<any>('/api/rider/auth/upload-doc', {
-          docType,
-          imageBase64: file.base64,
-          fileName: file.name,
-          mimeType: file.type || 'image/jpeg',
-        });
-        if (!jsonRes?.url) {
-          throw new Error(jsonRes?.error || 'Document upload failed');
+      // 2. Fallback: multipart FormData binary upload
+      if (file.uri) {
+        const form = new FormData();
+        form.append('docType', docType);
+        form.append('file', {
+          uri: file.uri,
+          name: file.name || `${docType}_${Date.now()}.jpg`,
+          type: file.type || 'image/jpeg',
+        } as any);
+
+        const res = await fetch(
+          `${API_BASE}/api/rider/auth/upload-doc?docType=${encodeURIComponent(docType)}`,
+          {
+            method: 'POST',
+            headers: { Accept: 'application/json' },
+            body: form,
+          }
+        );
+        const data = await res.json().catch(() => ({}));
+        if (res.ok && data?.url) {
+          return data.url;
         }
-        return jsonRes.url;
+        throw new Error(data?.error || `Document upload failed (${res.status})`);
       }
 
       throw new Error('No file data available to upload.');

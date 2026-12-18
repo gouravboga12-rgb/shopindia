@@ -51,11 +51,33 @@ const PORTAL_CARDS: Array<{
     { role: 'rider', icon: Bike },
   ];
 
-const PARTNER_TYPES: Array<{ id: 'delivery' | 'service' | 'both'; label: string }> = [
-  { id: 'delivery', label: 'Delivery' },
-  { id: 'service', label: 'Service Tech' },
-  { id: 'both', label: 'Both' },
+const PARTNER_TYPES: Array<{ id: 'delivery' | 'service' | 'both'; label: string; sublabel: string }> = [
+  { id: 'delivery', label: 'Quick & Product Delivery', sublabel: 'Deliver groceries, food, pharmacy & local packages' },
+  { id: 'service', label: 'Doorstep Services Tech', sublabel: 'Electrician, plumber, AC repair, cleaning & vehicle care' },
+  { id: 'both', label: 'Both (Delivery + Services)', sublabel: 'Maximum earnings: accept both deliveries & service jobs' },
 ];
+
+const HOME_SERVICE_SKILLS = [
+  { id: 'electrician', label: 'Electrician & Wiring' },
+  { id: 'plumbing', label: 'Plumbing & Pipework' },
+  { id: 'ac_service', label: 'AC Repair & Servicing' },
+  { id: 'cleaning', label: 'Home & Deep Cleaning' },
+  { id: 'appliance_repair', label: 'Appliance Repair' },
+  { id: 'carpentry', label: 'Carpentry & Woodwork' },
+  { id: 'painting', label: 'Home Painting' },
+  { id: 'pest_control', label: 'Pest Control' },
+  { id: 'salon_spa', label: 'Salon & Grooming' },
+];
+
+const VEHICLE_SERVICE_SKILLS = [
+  { id: 'car_wash', label: 'Doorstep Car Wash' },
+  { id: 'car_service', label: 'Car Periodic Service' },
+  { id: 'bike_service', label: 'Bike Repair & Service' },
+  { id: 'puncture_towing', label: 'Puncture & Towing' },
+  { id: 'battery_jumpstart', label: 'Battery Jumpstart' },
+];
+
+const SERVICE_RADIUS_OPTIONS = [10, 15, 25, 40, 60, 80, 100];
 
 const VEHICLE_TYPES: Array<{ id: 'bike' | 'scooter' | 'cycle' | 'van'; label: string }> = [
   { id: 'bike', label: 'Bike' },
@@ -273,13 +295,12 @@ export const PortalHubLoginScreen: React.FC = () => {
 
   const launchRiderDocPicker = async (docType: 'aadhaar' | 'rc' | 'dl' | 'photo', source: 'camera' | 'gallery') => {
     setError(null);
-    const perm =
-      source === 'camera'
-        ? await ImagePicker.requestCameraPermissionsAsync()
-        : await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (!perm.granted) {
-      setError(`${source === 'camera' ? 'Camera' : 'Gallery'} permission is required to upload KYC documents.`);
-      return;
+    if (source === 'camera') {
+      const perm = await ImagePicker.requestCameraPermissionsAsync();
+      if (!perm.granted) {
+        setError('Camera permission is required to take a photo.');
+        return;
+      }
     }
 
     const pickerOpts: ImagePicker.ImagePickerOptions = {
@@ -803,7 +824,7 @@ export const PortalHubLoginScreen: React.FC = () => {
                             riderSignupStep === 1 && styles.wizardStepTxtActive,
                           ]}
                         >
-                          1. Account & Photo
+                          1. Role & Account
                         </Text>
                       </View>
                       <View
@@ -818,7 +839,7 @@ export const PortalHubLoginScreen: React.FC = () => {
                             riderSignupStep === 2 && styles.wizardStepTxtActive,
                           ]}
                         >
-                          2. Vehicle & KYC
+                          2. Photo, Vehicle & KYC
                         </Text>
                       </View>
                     </View>
@@ -827,36 +848,6 @@ export const PortalHubLoginScreen: React.FC = () => {
                   {((selectedPortal === 'customer' && isCustomerSignup) ||
                     (selectedPortal === 'rider' && isRiderSignup && riderSignupStep === 1)) && (
                       <>
-                        {selectedPortal === 'rider' && isRiderSignup && (
-                          <View style={styles.riderPhotoRow}>
-                            <TouchableOpacity
-                              onPress={() => handlePickRiderDoc('photo')}
-                              disabled={uploadingDoc !== null}
-                              style={styles.riderPhotoBtn}
-                            >
-                              {uploadingDoc === 'photo' ? (
-                                <ActivityIndicator size="small" color={COLORS.quickOrange} />
-                              ) : photoUrl ? (
-                                <Image
-                                  source={{ uri: resolveImageUrl(photoUrl) }}
-                                  style={styles.riderPhotoPreview}
-                                />
-                              ) : (
-                                <Camera size={22} color={COLORS.quickOrange} />
-                              )}
-                            </TouchableOpacity>
-                            <View style={{ flex: 1 }}>
-                              <Text style={styles.label}>Partner Profile Photo</Text>
-                              <Text style={styles.photoHint}>
-                                {uploadingDoc === 'photo'
-                                  ? 'Uploading profile photo...'
-                                  : photoUrl
-                                  ? 'Profile photo uploaded ✓'
-                                  : 'Tap icon to upload clear selfie/photo'}
-                              </Text>
-                            </View>
-                          </View>
-                        )}
                         <Text style={styles.label}>Full Name</Text>
                         <TextInput
                           value={name}
@@ -877,118 +868,120 @@ export const PortalHubLoginScreen: React.FC = () => {
 
                   {selectedPortal === 'rider' && isRiderSignup && riderSignupStep === 1 && (
                     <>
-                      <Text style={styles.label}>Partner Role</Text>
-                      <View style={styles.pillRow}>
-                        {PARTNER_TYPES.map((item) => (
-                          <TouchableOpacity
-                            key={item.id}
-                            onPress={() => setPartnerType(item.id)}
-                            style={[
-                              styles.choicePill,
-                              partnerType === item.id && styles.choicePillActive,
-                            ]}
-                          >
-                            <Text
+                      <Text style={styles.label}>1. Choose Partner Specialization</Text>
+                      <View style={{ gap: 8, marginTop: 6 }}>
+                        {PARTNER_TYPES.map((item) => {
+                          const active = partnerType === item.id;
+                          return (
+                            <TouchableOpacity
+                              key={item.id}
+                              onPress={() => setPartnerType(item.id)}
                               style={[
-                                styles.choicePillText,
-                                partnerType === item.id && styles.choicePillTextActive,
+                                styles.choicePill,
+                                { alignItems: 'flex-start', paddingVertical: 10, paddingHorizontal: 12 },
+                                active && styles.choicePillActive,
                               ]}
                             >
-                              {item.label}
-                            </Text>
-                          </TouchableOpacity>
-                        ))}
+                              <Text
+                                style={[
+                                  styles.choicePillText,
+                                  { fontWeight: '800', fontSize: 12.5 },
+                                  active && styles.choicePillTextActive,
+                                ]}
+                              >
+                                {item.label}
+                              </Text>
+                              <Text
+                                style={{
+                                  fontSize: 11,
+                                  marginTop: 2,
+                                  color: active ? COLORS.quickOrange : COLORS.slate,
+                                }}
+                              >
+                                {item.sublabel}
+                              </Text>
+                            </TouchableOpacity>
+                          );
+                        })}
                       </View>
-                    </>
-                  )}
-
-                  {selectedPortal === 'rider' && isRiderSignup && riderSignupStep === 2 && (
-                    <>
-                      <Text style={styles.label}>Vehicle Type</Text>
-                      <View style={styles.pillRow}>
-                        {VEHICLE_TYPES.map((item) => (
-                          <TouchableOpacity
-                            key={item.id}
-                            onPress={() => setVehicleType(item.id)}
-                            style={[
-                              styles.choicePill,
-                              vehicleType === item.id && styles.choicePillActive,
-                            ]}
-                          >
-                            <Text
-                              style={[
-                                styles.choicePillText,
-                                vehicleType === item.id && styles.choicePillTextActive,
-                              ]}
-                            >
-                              {item.label}
-                            </Text>
-                          </TouchableOpacity>
-                        ))}
-                      </View>
-
-                      <Text style={styles.label}>Vehicle Registration Number</Text>
-                      <TextInput
-                        value={vehicleNumber}
-                        onChangeText={setVehicleNumber}
-                        placeholder="e.g. TS09AB1234"
-                        autoCapitalize="characters"
-                        style={styles.input}
-                      />
 
                       {(partnerType === 'service' || partnerType === 'both') && (
                         <>
-                          <Text style={styles.label}>Service Skills & Experience (Years)</Text>
+                          <Text style={styles.label}>2. Select Your Service Skills ({riderSkills.length} Selected)</Text>
+                          <Text style={[styles.photoHint, { marginTop: 4 }]}>Home & Appliance Services</Text>
                           <View style={[styles.pillRow, { flexWrap: 'wrap' }]}>
-                            {['electrician', 'plumbing', 'ac_service', 'cleaning', 'appliance_repair', 'carpentry'].map((sk) => {
-                              const active = riderSkills.includes(sk);
+                            {HOME_SERVICE_SKILLS.map((sk) => {
+                              const active = riderSkills.includes(sk.id);
                               return (
                                 <TouchableOpacity
-                                  key={sk}
+                                  key={sk.id}
                                   onPress={() =>
                                     setRiderSkills((prev) =>
-                                      prev.includes(sk) ? prev.filter((x) => x !== sk) : [...prev, sk]
+                                      prev.includes(sk.id) ? prev.filter((x) => x !== sk.id) : [...prev, sk.id]
                                     )
                                   }
                                   style={[styles.choicePill, active && styles.choicePillActive]}
                                 >
                                   <Text style={[styles.choicePillText, active && styles.choicePillTextActive]}>
-                                    {sk.replace('_', ' ')}
+                                    {sk.label}
                                   </Text>
                                 </TouchableOpacity>
                               );
                             })}
                           </View>
-                          <TextInput
-                            value={experienceYears}
-                            onChangeText={setExperienceYears}
-                            placeholder="Years of experience (e.g. 2)"
-                            keyboardType="number-pad"
-                            style={[styles.input, { marginTop: 6 }]}
-                          />
+
+                          <Text style={[styles.photoHint, { marginTop: 8 }]}>Vehicle Care & Roadside Assistance</Text>
+                          <View style={[styles.pillRow, { flexWrap: 'wrap' }]}>
+                            {VEHICLE_SERVICE_SKILLS.map((sk) => {
+                              const active = riderSkills.includes(sk.id);
+                              return (
+                                <TouchableOpacity
+                                  key={sk.id}
+                                  onPress={() =>
+                                    setRiderSkills((prev) =>
+                                      prev.includes(sk.id) ? prev.filter((x) => x !== sk.id) : [...prev, sk.id]
+                                    )
+                                  }
+                                  style={[styles.choicePill, active && styles.choicePillActive]}
+                                >
+                                  <Text style={[styles.choicePillText, active && styles.choicePillTextActive]}>
+                                    {sk.label}
+                                  </Text>
+                                </TouchableOpacity>
+                              );
+                            })}
+                          </View>
+
+                          <Text style={styles.label}>Experience (Years)</Text>
+                          <View style={[styles.pillRow, { flexWrap: 'wrap' }]}>
+                            {[
+                              { val: '1', label: '1 Yr' },
+                              { val: '2', label: '2 Yrs' },
+                              { val: '3', label: '3-5 Yrs' },
+                              { val: '6', label: '6-10 Yrs' },
+                              { val: '11', label: '10+ Yrs' },
+                            ].map((opt) => (
+                              <TouchableOpacity
+                                key={opt.val}
+                                onPress={() => setExperienceYears(opt.val)}
+                                style={[styles.choicePill, experienceYears === opt.val && styles.choicePillActive]}
+                              >
+                                <Text
+                                  style={[
+                                    styles.choicePillText,
+                                    experienceYears === opt.val && styles.choicePillTextActive,
+                                  ]}
+                                >
+                                  {opt.label}
+                                </Text>
+                              </TouchableOpacity>
+                            ))}
+                          </View>
                         </>
                       )}
 
-                      <Text style={styles.label}>Aadhaar Number</Text>
-                      <TextInput
-                        value={aadhaarNumber}
-                        onChangeText={setAadhaarNumber}
-                        placeholder="12-digit Aadhaar number"
-                        keyboardType="number-pad"
-                        style={styles.input}
-                      />
-
-                      <Text style={styles.label}>Driving License Number</Text>
-                      <TextInput
-                        value={licenseNumber}
-                        onChangeText={setLicenseNumber}
-                        placeholder="DL Number"
-                        autoCapitalize="characters"
-                        style={styles.input}
-                      />
-
-                      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 8 }}>
-                        <Text style={[styles.label, { marginTop: 0 }]}>City / Current Address</Text>
+                      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 10 }}>
+                        <Text style={[styles.label, { marginTop: 0 }]}>Base Station / Address</Text>
                         <TouchableOpacity
                           disabled={detectingLoc}
                           onPress={async () => {
@@ -1026,9 +1019,9 @@ export const PortalHubLoginScreen: React.FC = () => {
                         style={styles.input}
                       />
 
-                      <Text style={styles.label}>Operating Service Radius</Text>
-                      <View style={styles.pillRow}>
-                        {[5, 10, 15, 25, 40].map((r) => (
+                      <Text style={styles.label}>Operating Service Radius ({serviceRadiusKm} km)</Text>
+                      <View style={[styles.pillRow, { flexWrap: 'wrap' }]}>
+                        {SERVICE_RADIUS_OPTIONS.map((r) => (
                           <TouchableOpacity
                             key={r}
                             onPress={() => setServiceRadiusKm(r)}
@@ -1040,6 +1033,89 @@ export const PortalHubLoginScreen: React.FC = () => {
                           </TouchableOpacity>
                         ))}
                       </View>
+                    </>
+                  )}
+
+                  {selectedPortal === 'rider' && isRiderSignup && riderSignupStep === 2 && (
+                    <>
+                      <View style={styles.riderPhotoRow}>
+                        <TouchableOpacity
+                          onPress={() => handlePickRiderDoc('photo')}
+                          disabled={uploadingDoc !== null}
+                          style={styles.riderPhotoBtn}
+                        >
+                          {uploadingDoc === 'photo' ? (
+                            <ActivityIndicator size="small" color={COLORS.quickOrange} />
+                          ) : photoUrl ? (
+                            <Image
+                              source={{ uri: resolveImageUrl(photoUrl) }}
+                              style={styles.riderPhotoPreview}
+                            />
+                          ) : (
+                            <Camera size={22} color={COLORS.quickOrange} />
+                          )}
+                        </TouchableOpacity>
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.label}>Partner Profile Photo (Optional)</Text>
+                          <Text style={styles.photoHint}>
+                            {uploadingDoc === 'photo'
+                              ? 'Uploading profile photo...'
+                              : photoUrl
+                              ? 'Profile photo uploaded ✓'
+                              : 'Tap icon to upload clear selfie/photo'}
+                          </Text>
+                        </View>
+                      </View>
+
+                      <Text style={styles.label}>Vehicle Type</Text>
+                      <View style={styles.pillRow}>
+                        {VEHICLE_TYPES.map((item) => (
+                          <TouchableOpacity
+                            key={item.id}
+                            onPress={() => setVehicleType(item.id)}
+                            style={[
+                              styles.choicePill,
+                              vehicleType === item.id && styles.choicePillActive,
+                            ]}
+                          >
+                            <Text
+                              style={[
+                                styles.choicePillText,
+                                vehicleType === item.id && styles.choicePillTextActive,
+                              ]}
+                            >
+                              {item.label}
+                            </Text>
+                          </TouchableOpacity>
+                        ))}
+                      </View>
+
+                      <Text style={styles.label}>Vehicle Registration Number</Text>
+                      <TextInput
+                        value={vehicleNumber}
+                        onChangeText={setVehicleNumber}
+                        placeholder="e.g. TS09AB1234"
+                        autoCapitalize="characters"
+                        style={styles.input}
+                      />
+
+                      <Text style={styles.label}>Aadhaar Number</Text>
+                      <TextInput
+                        value={aadhaarNumber}
+                        onChangeText={setAadhaarNumber}
+                        placeholder="12-digit Aadhaar number"
+                        keyboardType="number-pad"
+                        style={styles.input}
+                      />
+
+                      <Text style={styles.label}>Driving License Number</Text>
+                      <TextInput
+                        value={licenseNumber}
+                        onChangeText={setLicenseNumber}
+                        placeholder="DL Number"
+                        autoCapitalize="characters"
+                        style={styles.input}
+                      />
 
                       <Text style={styles.label}>KYC Documents</Text>
                       <View style={styles.docList}>

@@ -44,7 +44,7 @@ router.post('/upload-doc', upload.fields([{ name: 'file', maxCount: 1 }, { name:
     const parsedFile = parseUploadPayload(req, req.body?.docType || 'rider_signup');
     if (!parsedFile) return res.status(400).json({ error: 'No file uploaded.' });
 
-    const docType = req.body.docType || 'kyc';
+    const docType = req.body?.docType || req.query?.docType || 'kyc';
     const cleanName = parsedFile.originalname.replace(/[^a-zA-Z0-9.-]/g, '_');
     const isProfilePhoto = docType === 'profile_photo' || docType === 'avatar' || docType === 'photo';
     const key = isProfilePhoto
