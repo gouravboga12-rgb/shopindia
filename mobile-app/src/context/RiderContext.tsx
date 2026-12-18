@@ -230,10 +230,10 @@ export const RiderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         if (!perms.backgroundGranted && !bgPromptedRef.current && !silentIfBlocked) {
           bgPromptedRef.current = true;
           Alert.alert(
-            'Enable Background Live Tracking',
-            'Choose "Allow all the time" so live bike tracking keeps working when you switch to Google Maps or lock your phone.',
+            'Background Location Disclosure',
+            'ShopIndia Rider collects location data to enable live customer order & service tracking and nearby job dispatch even when the app is closed or not in use.\n\nChoose "Allow all the time" on the next screen so tracking keeps working while using Google Maps or when your screen is locked.',
             [
-              { text: 'Later', style: 'cancel' },
+              { text: 'Not Now', style: 'cancel' },
               {
                 text: 'Allow Always',
                 onPress: async () => {
@@ -635,17 +635,30 @@ export const RiderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
     const bgPerm = await Location.getBackgroundPermissionsAsync().catch(() => ({ granted: false }));
     if (!bgPerm.granted) {
-      const requested = await requestBackgroundLocationPermissionOnly();
-      setBackgroundLocationGranted(requested);
-      if (!requested) {
+      const agreed = await new Promise<boolean>((resolve) => {
         Alert.alert(
-          'Allow Background GPS for Navigation',
-          'Select "Allow all the time" in Location settings so customer live tracking keeps moving while you navigate in Google Maps.',
+          'Background Location Disclosure',
+          'ShopIndia Rider collects location data to enable live customer order & service tracking even when the app is closed or not in use. Allow "All the time" location access so live tracking continues while you navigate.',
           [
-            { text: 'Continue Anyway', style: 'cancel' },
-            { text: 'Open Settings', onPress: () => Linking.openSettings() },
-          ]
+            { text: 'Not Now', style: 'cancel', onPress: () => resolve(false) },
+            { text: 'Continue', onPress: () => resolve(true) },
+          ],
+          { cancelable: false }
         );
+      });
+      if (agreed) {
+        const requested = await requestBackgroundLocationPermissionOnly();
+        setBackgroundLocationGranted(requested);
+        if (!requested) {
+          Alert.alert(
+            'Allow Background GPS for Navigation',
+            'Select "Allow all the time" in Location settings so customer live tracking keeps moving while you navigate in Google Maps.',
+            [
+              { text: 'Continue Anyway', style: 'cancel' },
+              { text: 'Open Settings', onPress: () => Linking.openSettings() },
+            ]
+          );
+        }
       }
     } else {
       setBackgroundLocationGranted(true);

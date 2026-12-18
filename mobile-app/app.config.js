@@ -19,8 +19,33 @@ try {
   hasRiderFirebaseClient = false;
 }
 
+const RIDER_ONLY_PERMISSIONS = new Set([
+  'android.permission.ACCESS_BACKGROUND_LOCATION',
+  'android.permission.FOREGROUND_SERVICE',
+  'android.permission.FOREGROUND_SERVICE_LOCATION',
+]);
+
+const filteredPermissions = (base.expo.android?.permissions || []).filter(
+  (perm) => isRider || !RIDER_ONLY_PERMISSIONS.has(perm)
+);
+
+const filteredPlugins = (base.expo.plugins || []).map((plugin) => {
+  if (Array.isArray(plugin) && plugin[0] === 'expo-location') {
+    return [
+      'expo-location',
+      {
+        ...(plugin[1] || {}),
+        isAndroidBackgroundLocationEnabled: isRider,
+        isAndroidForegroundServiceEnabled: isRider,
+      },
+    ];
+  }
+  return plugin;
+});
+
 const androidConfig = {
   ...base.expo.android,
+  permissions: filteredPermissions,
   package: isRider ? 'com.shopindia.rider' : 'com.shopindia.app',
   adaptiveIcon: {
     ...(base.expo.android?.adaptiveIcon || {}),
@@ -52,6 +77,7 @@ module.exports = {
       backgroundColor: '#000000',
     },
     android: androidConfig,
+    plugins: filteredPlugins,
     extra: {
       ...(base.expo.extra || {}),
       appVariant: isRider ? 'rider' : 'customer',

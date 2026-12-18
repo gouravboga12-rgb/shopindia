@@ -42,6 +42,26 @@
         "APP_VARIANT": "rider"
       }
     },
+    "customer-playstore": {
+      "distribution": "store",
+      "channel": "production",
+      "android": {
+        "buildType": "app-bundle"
+      },
+      "env": {
+        "APP_VARIANT": "customer"
+      }
+    },
+    "rider-playstore": {
+      "distribution": "store",
+      "channel": "rider-production",
+      "android": {
+        "buildType": "app-bundle"
+      },
+      "env": {
+        "APP_VARIANT": "rider"
+      }
+    },
     "production": {
       "channel": "production",
       "android": {
