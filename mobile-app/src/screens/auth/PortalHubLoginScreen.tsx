@@ -34,6 +34,8 @@ import {
   CheckCircle2,
   Camera,
   Navigation,
+  Zap,
+  Headphones,
 } from 'lucide-react-native';
 import { api } from '../../api/client';
 import { resolveImageUrl } from '../../components/ProductDetailModal';
@@ -80,6 +82,9 @@ export const PortalHubLoginScreen: React.FC = () => {
 
   const [selectedPortal, setSelectedPortal] = useState<PortalRole | null>(
     isLockedVariant ? appVariant : null
+  );
+  const [showCustomerWelcome, setShowCustomerWelcome] = useState<boolean>(
+    appVariant === 'customer'
   );
   const [isCustomerSignup, setIsCustomerSignup] = useState(false);
   const [isRiderSignup, setIsRiderSignup] = useState(false);
@@ -435,6 +440,100 @@ export const PortalHubLoginScreen: React.FC = () => {
 
   const activeMeta = selectedPortal ? PORTAL_META[selectedPortal] : null;
 
+  if (selectedPortal === 'customer' && showCustomerWelcome) {
+    return (
+      <SafeAreaView style={styles.welcomeSafe}>
+        <ScrollView
+          contentContainerStyle={styles.welcomeScroll}
+          showsVerticalScrollIndicator={false}
+          bounces={false}
+        >
+          {!isLockedVariant && (
+            <TouchableOpacity
+              onPress={() => {
+                setShowCustomerWelcome(false);
+                setSelectedPortal(null);
+              }}
+              style={styles.welcomeSwitchPortalBtn}
+            >
+              <ChevronLeft size={16} color="#FDE68A" />
+              <Text style={styles.welcomeSwitchPortalText}>Switch Portal</Text>
+            </TouchableOpacity>
+          )}
+
+          <View style={styles.welcomeLogoWrap}>
+            <Image
+              source={require('../../../assets/icon.png')}
+              style={styles.welcomeLogoImg}
+              resizeMode="contain"
+            />
+          </View>
+
+          <Text style={styles.welcomeHeadlineWhite}>Har Zaroorat,</Text>
+          <Text style={styles.welcomeHeadlineAmber}>Ab Aapke Paas.</Text>
+          <View style={styles.welcomeUnderline} />
+
+          <Text style={styles.welcomeTagline}>
+            Shopping  •  Quick Commerce  •  Services
+          </Text>
+
+          <View style={styles.welcomeHeroWrap}>
+            <Image
+              source={require('../../../assets/welcome-cart.jpg')}
+              style={styles.welcomeHeroImg}
+              resizeMode="contain"
+            />
+          </View>
+
+          <View style={styles.welcomeTrustRow}>
+            <View style={styles.welcomeTrustItem}>
+              <View style={styles.welcomeTrustIcon}>
+                <Zap size={18} color="#F59E0B" />
+              </View>
+              <Text style={styles.welcomeTrustLabel}>10–30 Min{'\n'}Delivery</Text>
+            </View>
+            <View style={styles.welcomeTrustItem}>
+              <View style={styles.welcomeTrustIcon}>
+                <ShieldCheck size={18} color="#F59E0B" />
+              </View>
+              <Text style={styles.welcomeTrustLabel}>Secure &{'\n'}Reliable</Text>
+            </View>
+            <View style={styles.welcomeTrustItem}>
+              <View style={styles.welcomeTrustIcon}>
+                <Headphones size={18} color="#F59E0B" />
+              </View>
+              <Text style={styles.welcomeTrustLabel}>24×7{'\n'}Support</Text>
+            </View>
+          </View>
+
+          <View style={styles.welcomeCtaGroup}>
+            <TouchableOpacity
+              activeOpacity={0.88}
+              onPress={continueAsGuest}
+              style={styles.welcomePrimaryBtn}
+            >
+              <Text style={styles.welcomePrimaryText}>Get Started</Text>
+              <ArrowRight size={18} color="#111827" />
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              activeOpacity={0.85}
+              onPress={() => {
+                setShowCustomerWelcome(false);
+                setIsCustomerSignup(false);
+                setForgotMode('none');
+                setError(null);
+              }}
+              style={styles.welcomeSecondaryBtn}
+            >
+              <Text style={styles.welcomeSecondaryText}>Sign In</Text>
+            </TouchableOpacity>
+          </View>
+        </ScrollView>
+      </SafeAreaView>
+    );
+  }
+
   return (
     <SafeAreaView style={styles.safe}>
       <KeyboardAvoidingView
@@ -479,6 +578,7 @@ export const PortalHubLoginScreen: React.FC = () => {
                       activeOpacity={0.85}
                       onPress={() => {
                         setSelectedPortal(role);
+                        setShowCustomerWelcome(role === 'customer');
                         setIsCustomerSignup(false);
                         setIsRiderSignup(false);
                         setPendingGoogleSignup(null);
@@ -510,7 +610,22 @@ export const PortalHubLoginScreen: React.FC = () => {
           ) : (
             /* Selected Portal Login / Signup Form */
             <View style={styles.formCard}>
-              {!isLockedVariant && (
+              {selectedPortal === 'customer' ? (
+                <TouchableOpacity
+                  onPress={() => {
+                    setShowCustomerWelcome(true);
+                    setIsCustomerSignup(false);
+                    setForgotMode('none');
+                    setPendingGoogleSignup(null);
+                    setError(null);
+                    setSuccessNotice(null);
+                  }}
+                  style={styles.backBtn}
+                >
+                  <ChevronLeft size={16} color={COLORS.navy} />
+                  <Text style={styles.backBtnText}>Back to Welcome</Text>
+                </TouchableOpacity>
+              ) : !isLockedVariant && (
                 <TouchableOpacity
                   onPress={() => {
                     setSelectedPortal(null);
@@ -1302,6 +1417,114 @@ export const PortalHubLoginScreen: React.FC = () => {
 };
 
 const styles = StyleSheet.create({
+  welcomeSafe: { flex: 1, backgroundColor: '#0D0A06' },
+  welcomeScroll: {
+    flexGrow: 1,
+    paddingHorizontal: 22,
+    paddingTop: 14,
+    paddingBottom: 28,
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: '#0D0A06',
+  },
+  welcomeSwitchPortalBtn: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingVertical: 4,
+    paddingHorizontal: 8,
+    borderRadius: 12,
+    backgroundColor: 'rgba(255,255,255,0.08)',
+  },
+  welcomeSwitchPortalText: { color: '#FDE68A', fontSize: 12, fontWeight: '700' },
+  welcomeLogoWrap: { width: 170, height: 68, alignItems: 'center', justifyContent: 'center', marginTop: 6 },
+  welcomeLogoImg: { width: 165, height: 62 },
+  welcomeHeadlineWhite: {
+    color: '#FFFFFF',
+    fontSize: 27,
+    fontWeight: '900',
+    textAlign: 'center',
+    marginTop: 4,
+    letterSpacing: 0.2,
+  },
+  welcomeHeadlineAmber: {
+    color: '#F59E0B',
+    fontSize: 27,
+    fontWeight: '900',
+    textAlign: 'center',
+    letterSpacing: 0.2,
+  },
+  welcomeUnderline: {
+    width: 110,
+    height: 3.5,
+    borderRadius: 999,
+    backgroundColor: '#EA580C',
+    marginTop: 8,
+    marginBottom: 12,
+  },
+  welcomeTagline: {
+    color: 'rgba(255,255,255,0.86)',
+    fontSize: 13,
+    fontWeight: '600',
+    textAlign: 'center',
+  },
+  welcomeHeroWrap: {
+    width: '100%',
+    height: 220,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginVertical: 10,
+  },
+  welcomeHeroImg: { width: '92%', height: '100%', borderRadius: 20 },
+  welcomeTrustRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-around',
+    width: '100%',
+    paddingVertical: 8,
+    marginBottom: 10,
+  },
+  welcomeTrustItem: { alignItems: 'center', flex: 1, gap: 6 },
+  welcomeTrustIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: 'rgba(245, 158, 11, 0.16)',
+    borderWidth: 1,
+    borderColor: 'rgba(245, 158, 11, 0.45)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  welcomeTrustLabel: {
+    color: '#F3F4F6',
+    fontSize: 11.5,
+    fontWeight: '600',
+    textAlign: 'center',
+    lineHeight: 15,
+  },
+  welcomeCtaGroup: { width: '100%', gap: 12, marginTop: 4 },
+  welcomePrimaryBtn: {
+    width: '100%',
+    height: 52,
+    borderRadius: 999,
+    backgroundColor: '#F59E0B',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  welcomePrimaryText: { color: '#111827', fontSize: 16, fontWeight: '800' },
+  welcomeSecondaryBtn: {
+    width: '100%',
+    height: 50,
+    borderRadius: 999,
+    borderWidth: 1.4,
+    borderColor: 'rgba(255,255,255,0.48)',
+    backgroundColor: 'rgba(255,255,255,0.04)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  welcomeSecondaryText: { color: '#FFFFFF', fontSize: 15.5, fontWeight: '700' },
   safe: { flex: 1, backgroundColor: COLORS.bg },
   flex: { flex: 1 },
   container: { padding: 20, paddingBottom: 40 },
