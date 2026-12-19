@@ -108,6 +108,63 @@ const CustomerHomeContent: React.FC = () => {
   const [savedAddresses, setSavedAddresses] = useState<any[]>([]);
   const [detectingGps, setDetectingGps] = useState(false);
   const scrollY = useRef(new Animated.Value(0)).current;
+  const cartBadgeScale = useRef(new Animated.Value(1)).current;
+  const wishBadgeScale = useRef(new Animated.Value(1)).current;
+  const prevItemCountRef = useRef(itemCount);
+  const prevWishCountRef = useRef(wishlistIds.length);
+  const verticalAnim = useRef(new Animated.Value(1)).current;
+
+  // Snappy Cart badge bounce whenever items are added/updated
+  useEffect(() => {
+    if (itemCount > prevItemCountRef.current) {
+      cartBadgeScale.setValue(0.85);
+      Animated.sequence([
+        Animated.timing(cartBadgeScale, {
+          toValue: 1.38,
+          duration: 110,
+          useNativeDriver: true,
+        }),
+        Animated.spring(cartBadgeScale, {
+          toValue: 1,
+          tension: 120,
+          friction: 7,
+          useNativeDriver: true,
+        }),
+      ]).start();
+    }
+    prevItemCountRef.current = itemCount;
+  }, [itemCount, cartBadgeScale]);
+
+  // Subtle Wishlist badge pop
+  useEffect(() => {
+    if (wishlistIds.length > prevWishCountRef.current) {
+      wishBadgeScale.setValue(0.85);
+      Animated.sequence([
+        Animated.timing(wishBadgeScale, {
+          toValue: 1.35,
+          duration: 110,
+          useNativeDriver: true,
+        }),
+        Animated.spring(wishBadgeScale, {
+          toValue: 1,
+          tension: 120,
+          friction: 7,
+          useNativeDriver: true,
+        }),
+      ]).start();
+    }
+    prevWishCountRef.current = wishlistIds.length;
+  }, [wishlistIds.length, wishBadgeScale]);
+
+  // Smooth fade + upward slide whenever switching between ShopIndia / Quick / Services
+  useEffect(() => {
+    verticalAnim.setValue(0);
+    Animated.timing(verticalAnim, {
+      toValue: 1,
+      duration: 240,
+      useNativeDriver: true,
+    }).start();
+  }, [activeVertical, verticalAnim]);
 
   // Allow Cart's "Change Location" button to open the Home location modal directly
   useEffect(() => {
@@ -648,9 +705,9 @@ const CustomerHomeContent: React.FC = () => {
             >
               <Heart size={18} color="#EF4444" fill="#FEF2F2" />
               {wishlistIds.length > 0 && (
-                <View style={styles.badge}>
+                <Animated.View style={[styles.badge, { transform: [{ scale: wishBadgeScale }] }]}>
                   <Text style={styles.badgeText}>{wishlistIds.length}</Text>
-                </View>
+                </Animated.View>
               )}
             </TouchableOpacity>
             <TouchableOpacity
@@ -667,9 +724,14 @@ const CustomerHomeContent: React.FC = () => {
             <TouchableOpacity onPress={() => navigation.navigate('Cart')} style={styles.utilityIconBtn}>
               <ShoppingCart size={18} color={COLORS.graphite} />
               {itemCount > 0 && (
-                <View style={[styles.badge, { backgroundColor: COLORS.quickOrange }]}>
+                <Animated.View
+                  style={[
+                    styles.badge,
+                    { backgroundColor: COLORS.quickOrange, transform: [{ scale: cartBadgeScale }] },
+                  ]}
+                >
                   <Text style={styles.badgeText}>{itemCount}</Text>
-                </View>
+                </Animated.View>
               )}
             </TouchableOpacity>
           </View>
@@ -705,7 +767,11 @@ const CustomerHomeContent: React.FC = () => {
           [{ nativeEvent: { contentOffset: { y: scrollY } } }],
           {
             useNativeDriver: false,
-            listener: () => notifyScroll(),
+            listener: (e: any) => {
+              const offsetY = e?.nativeEvent?.contentOffset?.y ?? 0;
+              const viewportH = e?.nativeEvent?.layoutMeasurement?.height;
+              notifyScroll(offsetY, viewportH);
+            },
           }
         )}
         scrollEventThrottle={16}
@@ -720,6 +786,16 @@ const CustomerHomeContent: React.FC = () => {
         }
         contentContainerStyle={styles.scrollBody}
       >
+        <Animated.View
+          style={{
+            opacity: verticalAnim.interpolate({ inputRange: [0, 1], outputRange: [0.4, 1] }),
+            transform: [
+              {
+                translateY: verticalAnim.interpolate({ inputRange: [0, 1], outputRange: [10, 0] }),
+              },
+            ],
+          }}
+        >
         {loading ? (
           <ActivityIndicator size="large" color={COLORS.navy} style={{ marginTop: 40 }} />
         ) : activeVertical === 'quick' ? (
@@ -763,8 +839,10 @@ const CustomerHomeContent: React.FC = () => {
             getItemQty={getItemQty}
             wishlistIds={wishlistIds}
             onToggleWishlist={handleToggleWishlist}
+            scrollY={scrollY}
           />
         )}
+        </Animated.View>
       </Animated.ScrollView>
 
       <ProductDetailModal

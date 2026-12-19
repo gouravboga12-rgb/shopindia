@@ -1,10 +1,11 @@
-import React, { useMemo, useState, useEffect } from 'react';
+import React, { useMemo, useState, useEffect, useRef } from 'react';
 import {
   View,
   Text,
   TouchableOpacity,
   ScrollView,
   Image,
+  Animated,
   StyleSheet,
 } from 'react-native';
 import {
@@ -25,7 +26,7 @@ import { COLORS } from '../../constants/theme';
 import { resolveImageUrl } from '../../components/ProductDetailModal';
 import { SafeImage } from '../../components/SafeImage';
 import { BrandLogo } from '../../components/BrandLogo';
-import { AnimatedEntranceCard } from '../../components/AnimatedEntranceCard';
+import { AnimatedEntranceCard, AnimatedSection } from '../../components/AnimatedEntranceCard';
 import type { Product } from '../../types';
 
 const PASTEL_COLORS = [
@@ -80,6 +81,7 @@ interface Props {
   getItemQty: (id: string) => number;
   wishlistIds: string[];
   onToggleWishlist: (productId: string) => void;
+  scrollY?: Animated.Value;
 }
 
 export const VerticalShopView: React.FC<Props> = ({
@@ -101,9 +103,41 @@ export const VerticalShopView: React.FC<Props> = ({
   getItemQty,
   wishlistIds,
   onToggleWishlist,
+  scrollY,
 }) => {
   const [currentSlide, setCurrentSlide] = useState(0);
   const [timeLeft, setTimeLeft] = useState({ days: 0, hours: 0, minutes: 0, seconds: 0 });
+  const bannerFade = useRef(new Animated.Value(1)).current;
+
+  useEffect(() => {
+    bannerFade.setValue(0.45);
+    Animated.timing(bannerFade, {
+      toValue: 1,
+      duration: 320,
+      useNativeDriver: true,
+    }).start();
+  }, [currentSlide, bannerFade]);
+
+  const bannerParallaxStyle = scrollY
+    ? {
+        transform: [
+          {
+            translateY: scrollY.interpolate({
+              inputRange: [-100, 0, 260],
+              outputRange: [-25, 0, 44],
+              extrapolate: 'clamp',
+            }),
+          },
+          {
+            scale: scrollY.interpolate({
+              inputRange: [-100, 0, 260],
+              outputRange: [1.12, 1, 1.08],
+              extrapolate: 'clamp',
+            }),
+          },
+        ],
+      }
+    : undefined;
 
   // Autoplay hero banner carousel every 5s matching VerticalShopMobile.tsx
   useEffect(() => {
@@ -476,9 +510,9 @@ export const VerticalShopView: React.FC<Props> = ({
           onPress={onBrowseAllCategories}
           style={styles.bannerCard}
         >
-          <Image
+          <Animated.Image
             source={{ uri: resolveImageUrl(activeBanner.image) }}
-            style={styles.bannerImg}
+            style={[styles.bannerImg, { opacity: bannerFade }, bannerParallaxStyle]}
             resizeMode="cover"
           />
           <View style={styles.bannerOverlay} />
@@ -519,9 +553,9 @@ export const VerticalShopView: React.FC<Props> = ({
           style={styles.bannerCard}
         >
           {spotlight.image ? (
-            <Image
+            <Animated.Image
               source={{ uri: resolveImageUrl(spotlight.image) }}
-              style={styles.bannerImg}
+              style={[styles.bannerImg, bannerParallaxStyle]}
               resizeMode="cover"
             />
           ) : null}
@@ -545,6 +579,7 @@ export const VerticalShopView: React.FC<Props> = ({
 
       {/* 3. Explore Top Brands Grid (Synced from /api/brands matching Desktop & Website Mobile) */}
       {topBrands.length > 0 && (
+        <AnimatedSection>
         <View style={styles.brandsBox}>
           <View style={styles.sectionHead}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
@@ -582,10 +617,12 @@ export const VerticalShopView: React.FC<Props> = ({
             })}
           </ScrollView>
         </View>
+        </AnimatedSection>
       )}
 
       {/* 4. Deals of the Day Card matching VerticalShopMobile.tsx */}
       {dealsConfig?.isActive !== false && dealsProducts.length > 0 && (
+        <AnimatedSection delay={40}>
         <View style={styles.dealsBox}>
           <View style={styles.dealsHeader}>
             <View style={styles.dealsTitleWrap}>
@@ -644,9 +681,11 @@ export const VerticalShopView: React.FC<Props> = ({
             })}
           </ScrollView>
         </View>
+        </AnimatedSection>
       )}
 
       {/* 4.5 Trust Badges Row with Dynamic Free Shipping Threshold */}
+      <AnimatedSection delay={60}>
       <View style={styles.trustRow}>
         {[
           {
@@ -672,9 +711,11 @@ export const VerticalShopView: React.FC<Props> = ({
           </View>
         ))}
       </View>
+      </AnimatedSection>
 
       {/* 4.6 Spotlight Brand Promotion */}
       {spotlight && spotlight.isActive !== false && (
+        <AnimatedSection delay={80}>
         <TouchableOpacity
           activeOpacity={0.92}
           onPress={() => onSearchBrand(spotlight.actionLink || '')}
@@ -706,6 +747,7 @@ export const VerticalShopView: React.FC<Props> = ({
             </View>
           </View>
         </TouchableOpacity>
+        </AnimatedSection>
       )}
 
       {/* 5. Unified ALL ShopIndia Products Grid (100% visible directly on Home without View All gate) */}
