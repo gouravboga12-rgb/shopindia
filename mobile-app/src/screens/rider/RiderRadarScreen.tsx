@@ -290,7 +290,7 @@ export const RiderRadarScreen: React.FC = () => {
           </TouchableOpacity>
         )}
 
-        {(pushStatus === 'denied' || pushStatus === 'missing_fcm') && (
+        {pushStatus === 'denied' && (
           <TouchableOpacity
             activeOpacity={0.85}
             onPress={() => Linking.openSettings().catch(() => {})}
@@ -298,15 +298,9 @@ export const RiderRadarScreen: React.FC = () => {
           >
             <Bell size={18} color="#B45309" />
             <View style={{ flex: 1 }}>
-              <Text style={styles.locAlertTitle}>
-                {pushStatus === 'denied'
-                  ? 'Notification Permission Disabled'
-                  : 'Background Ride Push Pending Firebase Build'}
-              </Text>
+              <Text style={styles.locAlertTitle}>Notification Permission Disabled</Text>
               <Text style={styles.locAlertSub}>
-                {pushStatus === 'denied'
-                  ? 'Tap here to enable notifications in Phone Settings so incoming ride calls ring when outside the app.'
-                  : 'Install the Firebase-enabled ShopIndia Rider v5 APK once so ride calls ring & vibrate even when closed.'}
+                Tap here to enable notifications in Phone Settings so incoming ride calls ring when outside the app.
               </Text>
             </View>
           </TouchableOpacity>

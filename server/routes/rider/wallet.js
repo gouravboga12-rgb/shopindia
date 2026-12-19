@@ -6,34 +6,93 @@ const { requireRole } = require('../../middleware/rbac');
 const router = express.Router();
 router.use(verifyToken, requireRole('rider'));
 
+function buildDateFilter(range, exactDate) {
+  const now = new Date();
+  if (exactDate && /^\d{4}-\d{2}-\d{2}$/.test(String(exactDate))) {
+    const start = new Date(`${exactDate}T00:00:00.000+05:30`);
+    const end = new Date(`${exactDate}T23:59:59.999+05:30`);
+    return { gte: start, lte: end };
+  }
+  const r = String(range || 'all').toLowerCase();
+  if (r === 'all') return undefined;
+
+  const istOffsetMs = 5.5 * 60 * 60 * 1000;
+  const istNow = new Date(now.getTime() + istOffsetMs);
+  const startOfTodayIst = new Date(
+    Date.UTC(istNow.getUTCFullYear(), istNow.getUTCMonth(), istNow.getUTCDate()) - istOffsetMs
+  );
+
+  if (r === 'today') return { gte: startOfTodayIst };
+  if (r === 'yesterday') {
+    const startOfYesterdayIst = new Date(startOfTodayIst.getTime() - 24 * 60 * 60 * 1000);
+    return { gte: startOfYesterdayIst, lt: startOfTodayIst };
+  }
+  if (r === '7d') return { gte: new Date(startOfTodayIst.getTime() - 6 * 24 * 60 * 60 * 1000) };
+  if (r === '30d') return { gte: new Date(startOfTodayIst.getTime() - 29 * 24 * 60 * 60 * 1000) };
+  return undefined;
+}
+
 /**
  * GET /api/rider/wallet
- * Balance, total earnings, payout requests
+ * Balance, total earnings, day-wise filtered & paginated payout requests
  */
 router.get('/', async (req, res) => {
   try {
+    const { range = 'all', date, limit, offset } = req.query || {};
+    const take = Math.min(50, Math.max(1, parseInt(String(limit || '15'), 10) || 15));
+    const skip = Math.max(0, parseInt(String(offset || '0'), 10) || 0);
+    const createdAtFilter = buildDateFilter(range, date);
+
     const profile = await prisma.riderProfile.findUnique({
       where: { userId: req.user.userId },
-      include: {
-        payouts: { orderBy: { createdAt: 'desc' }, take: 15 },
+      select: {
+        id: true,
+        walletBalance: true,
+        totalDeliveries: true,
+        upiId: true,
+        accountNumber: true,
+        ifsc: true,
       },
     });
 
     if (!profile) return res.status(404).json({ error: 'Rider profile not found.' });
 
-    // Fetch primary PayoutRequests (which tracks real-time regional and super admin approvals/rejections)
-    const payoutRequests = await prisma.payoutRequest.findMany({
-      where: {
-        partyType: 'RIDER',
-        riderProfileId: profile.id,
-      },
-      orderBy: { createdAt: 'desc' },
-      take: 15,
-    });
+    const prWhere = {
+      partyType: 'RIDER',
+      riderProfileId: profile.id,
+      ...(createdAtFilter ? { createdAt: createdAtFilter } : {}),
+    };
+    const legacyWhere = {
+      riderProfileId: profile.id,
+      ...(createdAtFilter ? { createdAt: createdAtFilter } : {}),
+    };
+
+    const [prTotal, payoutRequests, recentDeliveries] = await Promise.all([
+      prisma.payoutRequest.count({ where: prWhere }),
+      prisma.payoutRequest.findMany({
+        where: prWhere,
+        orderBy: { createdAt: 'desc' },
+        take,
+        skip,
+      }),
+      prisma.delivery.findMany({
+        where: { riderProfileId: profile.id, status: 'delivered' },
+        select: {
+          id: true,
+          deliveryFee: true,
+          deliveredAt: true,
+          pickupName: true,
+          dropoffName: true,
+        },
+        orderBy: { deliveredAt: 'desc' },
+        take: 10,
+      }),
+    ]);
 
     // Format unified payout items for the rider panel
     let unifiedPayouts = [];
-    if (payoutRequests.length > 0) {
+    let totalPayouts = prTotal;
+    if (prTotal > 0) {
       unifiedPayouts = payoutRequests.map(r => {
         let cleanReason = r.rejectionReason;
         if (!cleanReason && r.notes && r.notes.includes('Rejection')) {
@@ -63,7 +122,17 @@ router.get('/', async (req, res) => {
         };
       });
     } else {
-      unifiedPayouts = (profile.payouts || []).map(p => ({
+      const [legacyTotal, legacyPayouts] = await Promise.all([
+        prisma.riderPayout.count({ where: legacyWhere }),
+        prisma.riderPayout.findMany({
+          where: legacyWhere,
+          orderBy: { createdAt: 'desc' },
+          take,
+          skip,
+        }),
+      ]);
+      totalPayouts = legacyTotal;
+      unifiedPayouts = legacyPayouts.map(p => ({
         id: p.id,
         amount: p.amount,
         status: p.status,
@@ -74,24 +143,12 @@ router.get('/', async (req, res) => {
       }));
     }
 
-    // Recent deliveries credited
-    const recentDeliveries = await prisma.delivery.findMany({
-      where: { riderProfileId: profile.id, status: 'delivered' },
-      select: {
-        id: true,
-        deliveryFee: true,
-        deliveredAt: true,
-        pickupName: true,
-        dropoffName: true,
-      },
-      orderBy: { deliveredAt: 'desc' },
-      take: 10,
-    });
-
     res.json({
       walletBalance: profile.walletBalance,
       totalDeliveries: profile.totalDeliveries,
       payouts: unifiedPayouts,
+      totalPayouts,
+      hasMore: skip + unifiedPayouts.length < totalPayouts,
       recentEarnings: recentDeliveries,
     });
   } catch (err) {

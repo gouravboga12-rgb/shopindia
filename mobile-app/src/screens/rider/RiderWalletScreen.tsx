@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
+  ActivityIndicator,
   Alert,
   RefreshControl,
   ScrollView,
@@ -27,12 +28,28 @@ import { useRider } from '../../context/RiderContext';
 import { useNotifications } from '../../context/NotificationContext';
 import { COLORS } from '../../constants/theme';
 
+const PAGE_SIZE = 5;
+const DATE_FILTER_OPTIONS: Array<{ id: 'all' | 'today' | 'yesterday' | '7d' | '30d'; label: string }> = [
+  { id: 'all', label: 'All' },
+  { id: 'today', label: 'Today' },
+  { id: 'yesterday', label: 'Yesterday' },
+  { id: '7d', label: 'Last 7 Days' },
+  { id: '30d', label: 'Last 30 Days' },
+];
+
 export const RiderWalletScreen: React.FC = () => {
   const { user } = useAuth();
   const { profile, refreshData } = useRider();
   const { showInAppBanner } = useNotifications();
   const [wallet, setWallet] = useState<any>(null);
   const [refreshing, setRefreshing] = useState(false);
+
+  const [dateRange, setDateRange] = useState<'all' | 'today' | 'yesterday' | '7d' | '30d'>('all');
+  const [payoutsList, setPayoutsList] = useState<any[]>([]);
+  const [totalPayouts, setTotalPayouts] = useState(0);
+  const [hasMorePayouts, setHasMorePayouts] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [loadingFilter, setLoadingFilter] = useState(false);
 
   const [method, setMethod] = useState<'upi' | 'bank'>('upi');
   const [amount, setAmount] = useState('');
@@ -47,19 +64,46 @@ export const RiderWalletScreen: React.FC = () => {
     if (profile?.ifsc && !ifscCode) setIfscCode(profile.ifsc);
   }, [profile, upiId, bankAccountNumber, ifscCode]);
 
-  const loadData = useCallback(async () => {
-    try {
-      const wRes = await api.get<any>('/api/rider/wallet').catch(() => null);
-      if (wRes) setWallet(wRes);
-      await refreshData();
-    } finally {
-      setRefreshing(false);
-    }
-  }, [refreshData]);
+  const loadData = useCallback(
+    async (
+      nextRange: 'all' | 'today' | 'yesterday' | '7d' | '30d' = dateRange,
+      append = false,
+      currentLen = 0
+    ) => {
+      if (append) setLoadingMore(true);
+      else setLoadingFilter(true);
+      try {
+        const offset = append ? currentLen : 0;
+        const wRes = await api
+          .get<any>(`/api/rider/wallet?range=${nextRange}&limit=${PAGE_SIZE}&offset=${offset}`)
+          .catch(() => null);
+        if (wRes) {
+          setWallet(wRes);
+          const incoming: any[] = Array.isArray(wRes.payouts) ? wRes.payouts : [];
+          setTotalPayouts(Number(wRes.totalPayouts ?? incoming.length));
+          setHasMorePayouts(Boolean(wRes.hasMore));
+          if (append) {
+            setPayoutsList((prev) => {
+              const seen = new Set(prev.map((x) => x.id));
+              return [...prev, ...incoming.filter((x) => !seen.has(x.id))];
+            });
+          } else {
+            setPayoutsList(incoming);
+          }
+        }
+        if (!append) await refreshData();
+      } finally {
+        setRefreshing(false);
+        setLoadingMore(false);
+        setLoadingFilter(false);
+      }
+    },
+    [refreshData, dateRange]
+  );
 
   useEffect(() => {
-    loadData();
-  }, [loadData]);
+    loadData('all', false, 0);
+  }, []);
 
   useEffect(() => {
     if (!user?.id) return;
@@ -94,7 +138,7 @@ export const RiderWalletScreen: React.FC = () => {
   const effectiveBalance = Number(wallet?.walletBalance ?? profile?.walletBalance ?? 0);
   const pocketCash = Number(profile?.codCashFloat ?? 0);
   const isNegative = effectiveBalance < 0;
-  const payouts: any[] = Array.isArray(wallet?.payouts) ? wallet.payouts : [];
+  const payouts: any[] = payoutsList;
 
   const handleWithdraw = async () => {
     if (effectiveBalance <= 0) {
@@ -330,12 +374,52 @@ export const RiderWalletScreen: React.FC = () => {
           </TouchableOpacity>
         </View>
 
-        {/* SECTION 4: WITHDRAWAL HISTORY WITH REJECTION REASON */}
+        {/* SECTION 4: WITHDRAWAL HISTORY WITH DAY-WISE FILTER & VIEW MORE */}
         <View style={styles.card}>
-          <Text style={styles.histSectionHead}>WITHDRAWAL HISTORY</Text>
-          {payouts.length === 0 ? (
+          <View style={styles.histHeaderRow}>
+            <Text style={styles.histSectionHead}>WITHDRAWAL HISTORY</Text>
+            {totalPayouts > 0 && (
+              <Text style={styles.histCountTxt}>
+                Showing {payouts.length} of {totalPayouts}
+              </Text>
+            )}
+          </View>
+
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.filterRow}
+          >
+            {DATE_FILTER_OPTIONS.map((opt) => {
+              const active = dateRange === opt.id;
+              return (
+                <TouchableOpacity
+                  key={opt.id}
+                  onPress={() => {
+                    setDateRange(opt.id);
+                    loadData(opt.id, false, 0);
+                  }}
+                  style={[styles.filterChip, active && styles.filterChipActive]}
+                >
+                  <Text style={[styles.filterChipTxt, active && styles.filterChipTxtActive]}>
+                    {opt.label}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </ScrollView>
+
+          {loadingFilter && payouts.length === 0 ? (
             <View style={styles.emptyHist}>
-              <Text style={styles.histSub}>No withdrawal requests made yet.</Text>
+              <ActivityIndicator size="small" color={COLORS.quickOrange} />
+            </View>
+          ) : payouts.length === 0 ? (
+            <View style={styles.emptyHist}>
+              <Text style={styles.histSub}>
+                {dateRange === 'all'
+                  ? 'No withdrawal requests made yet.'
+                  : 'No withdrawals found for this period.'}
+              </Text>
             </View>
           ) : (
             payouts.map((p: any) => {
@@ -395,6 +479,29 @@ export const RiderWalletScreen: React.FC = () => {
               );
             })
           )}
+
+          {hasMorePayouts ? (
+            <TouchableOpacity
+              disabled={loadingMore}
+              onPress={() => loadData(dateRange, true, payouts.length)}
+              style={styles.viewMoreBtn}
+            >
+              {loadingMore ? (
+                <ActivityIndicator size="small" color={COLORS.quickOrange} />
+              ) : (
+                <Text style={styles.viewMoreTxt}>
+                  View More ({Math.max(0, totalPayouts - payouts.length)} remaining)
+                </Text>
+              )}
+            </TouchableOpacity>
+          ) : payouts.length > PAGE_SIZE ? (
+            <TouchableOpacity
+              onPress={() => loadData(dateRange, false, 0)}
+              style={styles.viewMoreBtn}
+            >
+              <Text style={styles.viewMoreTxt}>Show Less</Text>
+            </TouchableOpacity>
+          ) : null}
         </View>
       </ScrollView>
     </SafeAreaView>
@@ -544,4 +651,37 @@ const styles = StyleSheet.create({
   },
   rejHead: { fontSize: 10, fontWeight: '900', color: '#9F1239' },
   rejMsg: { fontSize: 11.5, fontWeight: '600', color: '#881337' },
+  histHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  histCountTxt: { fontSize: 11, fontWeight: '700', color: COLORS.slate },
+  filterRow: { gap: 8, paddingVertical: 4 },
+  filterChip: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 99,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    backgroundColor: '#F8FAFC',
+  },
+  filterChipActive: {
+    backgroundColor: '#FFF7ED',
+    borderColor: COLORS.quickOrange,
+  },
+  filterChipTxt: { fontSize: 11.5, fontWeight: '700', color: COLORS.slate },
+  filterChipTxtActive: { color: '#C2410C' },
+  viewMoreBtn: {
+    marginTop: 4,
+    paddingVertical: 10,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#FED7AA',
+    backgroundColor: '#FFF7ED',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  viewMoreTxt: { fontSize: 12.5, fontWeight: '800', color: '#C2410C' },
 });

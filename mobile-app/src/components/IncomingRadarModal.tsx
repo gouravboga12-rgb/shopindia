@@ -53,37 +53,49 @@ function calculateHaversineKm(
   return Math.round(R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)) * 10) / 10;
 }
 
-function buildBroadcastSpeechPhrase(b: any, idx: number, total: number): string {
+function sanitizeSpeechText(raw?: string | null): string {
+  if (!raw) return '';
+  return String(raw)
+    // Strip 4+ consecutive digits (pincodes like 500060, phone numbers, long order/ID codes)
+    .replace(/\b\d{4,}\b/g, ' ')
+    // Also break hyphenated/attached long digit runs like OD-1797670860981
+    .replace(/\d{4,}/g, ' ')
+    .replace(/[#,_\-\/]+/g, ' ')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
+function formatOrderSpokenDigits(orderNo?: string | null): string {
+  if (!orderNo) return '';
+  const digits = String(orderNo).replace(/\D/g, '');
+  if (!digits) return '';
+  return digits.slice(-4).split('').join(' ');
+}
+
+function buildBroadcastSpeechPhrase(b: any, _idx: number, total: number): string {
   const ord = b?.order || {};
   const vendor = ord.vendor || {};
   const isSvc = ord.type === 'hvac_service';
   const earningRs = Math.round(Number(b?.deliveryFee || 50));
   const orderItems: any[] = Array.isArray(ord.items) ? ord.items : [];
   const itemCount = orderItems.reduce((s, it) => s + (Number(it.quantity) || 1), 0);
-  const firstItemName = orderItems[0]?.name ? String(orderItems[0].name) : '';
+  const firstItemName = sanitizeSpeechText(orderItems[0]?.name ? String(orderItems[0].name) : '');
   const extraCount = orderItems.length > 1 ? ` and ${orderItems.length - 1} more` : '';
   const itemSummary =
     itemCount > 0
       ? `${itemCount} item${itemCount > 1 ? 's' : ''}${firstItemName ? `, ${firstItemName}${extraCount}` : ''}`
       : 'order package';
-  const pickupPlace = vendor.businessName || b?.pickupName || 'store pickup';
-  const dropPlace = b?.dropoffName || b?.dropoffAddress || ord.deliveryLine1 || 'customer address';
+  const pickupPlace = sanitizeSpeechText(vendor.businessName || b?.pickupName) || 'store pickup';
+  const dropPlace = sanitizeSpeechText(b?.dropoffName || b?.dropoffAddress || ord.deliveryLine1) || 'customer address';
+  const spokenOrderSuffix = formatOrderSpokenDigits(ord.orderNumber || b?.id);
+  const orderRef = spokenOrderSuffix ? `order ending in ${spokenOrderSuffix}.` : '';
 
-  const ordinalPrefix =
-    total > 1
-      ? idx === 0
-        ? 'First order.'
-        : idx === 1
-        ? 'Second order.'
-        : idx === 2
-        ? 'Third order.'
-        : `Order ${idx + 1} of ${total}.`
-      : '';
+  const countPrefix = total > 1 ? `You have ${total} new ride requests.` : '';
 
   if (isSvc) {
-    return `${ordinalPrefix} New service job alert. Pay ${earningRs} rupees. Service ${b?.pickupName || 'appointment'}, at ${dropPlace}. Accept first to claim.`.trim();
+    return `${countPrefix} New service job alert. ${orderRef} Pay ${earningRs} rupees. Service ${sanitizeSpeechText(b?.pickupName) || 'appointment'}, at ${dropPlace}. Accept first to claim.`.replace(/\s{2,}/g, ' ').trim();
   }
-  return `${ordinalPrefix} New delivery order alert. You earn ${earningRs} rupees. ${itemSummary}. Pickup from ${pickupPlace}, deliver to ${dropPlace}. Accept first to claim.`.trim();
+  return `${countPrefix} New delivery order alert. ${orderRef} You earn ${earningRs} rupees. ${itemSummary}. Pickup from ${pickupPlace}, deliver to ${dropPlace}. Accept first to claim.`.replace(/\s{2,}/g, ' ').trim();
 }
 
 export const IncomingRadarModal: React.FC = () => {
@@ -108,6 +120,7 @@ export const IncomingRadarModal: React.FC = () => {
   const [showDetailsModal, setShowDetailsModal] = useState(false);
   const [scheduledNotice, setScheduledNotice] = useState<string | null>(null);
   const [speakingOrderId, setSpeakingOrderId] = useState<string | null>(null);
+  const [activeBroadcastIdx, setActiveBroadcastIdx] = useState(0);
   const missedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const progressAnim = useRef(new Animated.Value(1)).current;
   const speechQueueRef = useRef<any[]>([]);
@@ -116,7 +129,7 @@ export const IncomingRadarModal: React.FC = () => {
 
   const isStrictRider = activePortal === 'rider' && user?.role === 'rider';
 
-  // Keep latest unclaimed, un-snoozed broadcasts ordered for sequential voice queue
+  // Keep latest unclaimed, un-snoozed broadcasts ordered for scrollable switcher
   const queuedBroadcasts = useMemo(() => {
     const raw = Array.isArray(alertBroadcasts) ? alertBroadcasts : [];
     const list = activeDelivery ? raw.filter(isScheduledServiceBroadcast) : raw;
@@ -127,15 +140,24 @@ export const IncomingRadarModal: React.FC = () => {
   }, [alertBroadcasts, incomingBroadcast, activeDelivery]);
   speechQueueRef.current = queuedBroadcasts;
 
-  const broadcastId = incomingBroadcast?.id;
-  const ord = incomingBroadcast?.order || {};
+  const safeActiveIdx = queuedBroadcasts.length > 0 ? Math.min(activeBroadcastIdx, queuedBroadcasts.length - 1) : 0;
+  useEffect(() => {
+    if (activeBroadcastIdx !== safeActiveIdx) {
+      setActiveBroadcastIdx(safeActiveIdx);
+    }
+  }, [activeBroadcastIdx, safeActiveIdx]);
+
+  const focusedBroadcast = queuedBroadcasts[safeActiveIdx] || incomingBroadcast;
+
+  const broadcastId = focusedBroadcast?.id;
+  const ord = focusedBroadcast?.order || {};
   const vendor = ord.vendor || {};
   const isServiceJob = ord.type === 'hvac_service';
-  const isUrgentReplacement = Boolean(incomingBroadcast?.pickupName?.includes('[URGENT REPLACEMENT]'));
-  const slotTimeStr = ord.notes || incomingBroadcast?.pickupAddress || '';
+  const isUrgentReplacement = Boolean(focusedBroadcast?.pickupName?.includes('[URGENT REPLACEMENT]'));
+  const slotTimeStr = ord.notes || focusedBroadcast?.pickupAddress || '';
   const isInstantMatch =
     isServiceJob &&
-    (incomingBroadcast?.pickupName?.toLowerCase().includes('instant') ||
+    (focusedBroadcast?.pickupName?.toLowerCase().includes('instant') ||
       slotTimeStr.toLowerCase().includes('instant'));
   const isScheduledServiceOffer = isServiceJob && !isInstantMatch;
 
@@ -173,17 +195,13 @@ export const IncomingRadarModal: React.FC = () => {
     // Start Rapido Captain repeating vibration pulse while broadcast alert is active
     Vibration.vibrate([0, 500, 250, 500], true);
 
-    const speakAt = (idx: number, useDefaultLang = false) => {
+    const speakFocused = (useDefaultLang = false) => {
       if (cancelled || speechRunIdRef.current !== runId) return;
       const q = speechQueueRef.current;
-      if (!q || q.length === 0) return;
+      if (!q || q.length === 0 || !focusedBroadcast?.id) return;
 
-      const safeIdx = idx >= q.length ? 0 : idx;
-      const item = q[safeIdx];
-      if (!item?.id) return;
-
-      setSpeakingOrderId(item.id);
-      const phrase = buildBroadcastSpeechPhrase(item, safeIdx, q.length);
+      setSpeakingOrderId(focusedBroadcast.id);
+      const phrase = buildBroadcastSpeechPhrase(focusedBroadcast, safeActiveIdx, q.length);
 
       try {
         Speech.speak(phrase, {
@@ -192,34 +210,27 @@ export const IncomingRadarModal: React.FC = () => {
           rate: 0.96,
           onDone: () => {
             if (cancelled || speechRunIdRef.current !== runId) return;
-            const latestQ = speechQueueRef.current;
-            if (!latestQ || latestQ.length === 0) return;
-
-            const hasNextInCycle = safeIdx + 1 < latestQ.length;
-            const delayMs = hasNextInCycle ? 900 : 4500;
-            const nextIdx = hasNextInCycle ? safeIdx + 1 : 0;
-
             speechTimeoutRef.current = setTimeout(() => {
-              speakAt(nextIdx, false);
-            }, delayMs);
+              speakFocused(false);
+            }, 5000);
           },
           onError: () => {
             if (cancelled || speechRunIdRef.current !== runId) return;
             if (!useDefaultLang) {
               speechTimeoutRef.current = setTimeout(() => {
-                speakAt(safeIdx, true);
+                speakFocused(true);
               }, 200);
               return;
             }
             speechTimeoutRef.current = setTimeout(() => {
-              speakAt(safeIdx + 1, false);
-            }, 2500);
+              speakFocused(false);
+            }, 5000);
           },
         });
       } catch {
         if (!useDefaultLang && !cancelled && speechRunIdRef.current === runId) {
           speechTimeoutRef.current = setTimeout(() => {
-            speakAt(safeIdx, true);
+            speakFocused(true);
           }, 250);
         }
       }
@@ -231,7 +242,7 @@ export const IncomingRadarModal: React.FC = () => {
       .finally(() => {
         if (cancelled || speechRunIdRef.current !== runId) return;
         speechTimeoutRef.current = setTimeout(() => {
-          speakAt(0, false);
+          speakFocused(false);
         }, 150);
       });
 
@@ -295,23 +306,23 @@ export const IncomingRadarModal: React.FC = () => {
   }, [missedOrderReason, broadcastId, clearMissedOrder]);
 
   const routeMetrics = useMemo(() => {
-    if (!incomingBroadcast) return null;
+    if (!focusedBroadcast) return null;
     const riderLat = currentCoords?.lat ?? profile?.currentLat;
     const riderLng = currentCoords?.lng ?? profile?.currentLng;
     const pickupDist =
       calculateHaversineKm(
         riderLat,
         riderLng,
-        incomingBroadcast.pickupLat ?? vendor.lat,
-        incomingBroadcast.pickupLng ?? vendor.lng
+        focusedBroadcast.pickupLat ?? vendor.lat,
+        focusedBroadcast.pickupLng ?? vendor.lng
       ) ?? 1.2;
     const dropDist =
       calculateHaversineKm(
-        incomingBroadcast.pickupLat ?? vendor.lat,
-        incomingBroadcast.pickupLng ?? vendor.lng,
-        incomingBroadcast.dropoffLat,
-        incomingBroadcast.dropoffLng
-      ) ?? Number(incomingBroadcast.distanceKm || 3.2);
+        focusedBroadcast.pickupLat ?? vendor.lat,
+        focusedBroadcast.pickupLng ?? vendor.lng,
+        focusedBroadcast.dropoffLat,
+        focusedBroadcast.dropoffLng
+      ) ?? Number(focusedBroadcast.distanceKm || 3.2);
     const totalDist = Math.round((pickupDist + dropDist) * 10) / 10;
     const pickupMins = Math.max(2, Math.round((pickupDist / 22) * 60));
     const dropMins = Math.max(3, Math.round((dropDist / 22) * 60));
@@ -323,17 +334,17 @@ export const IncomingRadarModal: React.FC = () => {
       totalDist: totalDist.toFixed(1),
       totalMins: pickupMins + dropMins + 3,
     };
-  }, [incomingBroadcast, currentCoords?.lat, currentCoords?.lng, profile?.currentLat, profile?.currentLng, vendor.lat, vendor.lng]);
+  }, [focusedBroadcast, currentCoords?.lat, currentCoords?.lng, profile?.currentLat, profile?.currentLng, vendor.lat, vendor.lng]);
 
-  if (!incomingBroadcast || !routeMetrics) return null;
+  if (!focusedBroadcast || !routeMetrics) return null;
 
   const items: any[] = Array.isArray(ord.items) ? ord.items : [];
   const totalQty = items.reduce((s, it) => s + (Number(it.quantity) || 1), 0);
-  const ordNo = ord.orderNumber || incomingBroadcast.id.slice(-6);
+  const ordNo = ord.orderNumber || focusedBroadcast.id.slice(-6);
   const shortToken = String(ordNo).replace(/^OD-/, '').slice(-4) || '9786';
 
-  const destLat = incomingBroadcast.dropoffLat || incomingBroadcast.pickupLat;
-  const destLng = incomingBroadcast.dropoffLng || incomingBroadcast.pickupLng;
+  const destLat = focusedBroadcast.dropoffLat || focusedBroadcast.pickupLat;
+  const destLng = focusedBroadcast.dropoffLng || focusedBroadcast.pickupLng;
   const openMapsPreview = () => {
     if (destLat && destLng) {
       Linking.openURL(`https://www.google.com/maps/dir/?api=1&destination=${destLat},${destLng}`);
@@ -353,7 +364,7 @@ export const IncomingRadarModal: React.FC = () => {
 
   const handleDecline = () => {
     stopVoiceAndVibrate();
-    declineOrder(incomingBroadcast.id);
+    declineOrder(focusedBroadcast.id);
   };
 
   const handleAccept = async () => {
@@ -361,7 +372,7 @@ export const IncomingRadarModal: React.FC = () => {
     stopVoiceAndVibrate();
     setClaimError(null);
     setClaiming(true);
-    const res = await acceptOrder(incomingBroadcast.id);
+    const res = await acceptOrder(focusedBroadcast.id);
     setClaiming(false);
     if (!res.success) {
       setClaimError(res.error || 'Another nearby partner accepted this opportunity first.');
@@ -369,7 +380,7 @@ export const IncomingRadarModal: React.FC = () => {
       setScheduledNotice('Appointment reserved in your Scheduled Services roster! Redirecting...');
       setTimeout(() => {
         setScheduledNotice(null);
-        clearMissedOrder(incomingBroadcast.id);
+        clearMissedOrder(focusedBroadcast.id);
         navigation.navigate('Deliveries', { initialSubTab: 'scheduled_services' });
       }, 1400);
     }
@@ -399,13 +410,48 @@ export const IncomingRadarModal: React.FC = () => {
             />
           </View>
 
-          {/* Service Mode Banner (Urgent Instant vs Advance Scheduled) */}
+          {/* Scrollable Multi-Ride Switcher Deck (When multiple rides arrive simultaneously) */}
           {queuedBroadcasts.length > 1 && (
             <View style={styles.queueBanner}>
               <Text style={styles.queueBannerTxt}>
-                🔊 Queue: {queuedBroadcasts.length} live dispatches announcing sequentially
-                {speakingOrderId ? ` • Playing #${queuedBroadcasts.findIndex((b) => b.id === speakingOrderId) + 1}` : ''}
+                {queuedBroadcasts.length} live requests — scroll &amp; tap to view any ride
               </Text>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.multiRideRow}
+              >
+                {queuedBroadcasts.map((item, idx) => {
+                  const selected = idx === safeActiveIdx;
+                  const itemOrd = item?.order || {};
+                  const isSvc = itemOrd.type === 'hvac_service';
+                  const pay = Math.round(Number(item?.deliveryFee || 50));
+                  const label = itemOrd.vendor?.businessName || item?.pickupName || (isSvc ? 'Service' : 'Order');
+                  return (
+                    <TouchableOpacity
+                      key={item.id || idx}
+                      onPress={() => {
+                        setClaimError(null);
+                        setActiveBroadcastIdx(idx);
+                      }}
+                      style={[
+                        styles.multiRideCard,
+                        selected && { borderColor: isSvc ? '#0D9488' : '#F97316', backgroundColor: isSvc ? '#F0FDFA' : '#FFF7ED' },
+                      ]}
+                    >
+                      <Text style={[styles.multiRideIdx, selected && { color: isSvc ? '#0F766E' : '#C2410C' }]}>
+                        #{idx + 1} • ₹{pay}
+                      </Text>
+                      <Text style={styles.multiRideName} numberOfLines={1}>
+                        {label}
+                      </Text>
+                      <Text style={styles.multiRideDrop} numberOfLines={1}>
+                        {item?.dropoffName || item?.dropoffAddress || itemOrd.deliveryLine1 || 'Customer'}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </ScrollView>
             </View>
           )}
           {isServiceJob && (
@@ -472,7 +518,7 @@ export const IncomingRadarModal: React.FC = () => {
                   {isServiceJob ? 'GUARANTEED TECHNICIAN PAY' : 'YOUR GUARANTEED EARNING'}
                 </Text>
                 <Text style={[styles.earnVal, { color: isServiceJob ? '#5EEAD4' : '#34D399' }]}>
-                  ₹{Number(incomingBroadcast.deliveryFee || 50)}
+                  ₹{Number(focusedBroadcast.deliveryFee || 50)}
                 </Text>
               </View>
               <View style={{ alignItems: 'flex-end' }}>
@@ -499,12 +545,12 @@ export const IncomingRadarModal: React.FC = () => {
                   </TouchableOpacity>
                 </View>
                 <View style={styles.svcInnerCard}>
-                  <Text style={styles.legName}>{incomingBroadcast.pickupName || 'Home Service'}</Text>
+                  <Text style={styles.legName}>{focusedBroadcast.pickupName || 'Home Service'}</Text>
                   <Text style={styles.slotLine}>
                     Slot: {slotTimeStr || 'As per booking'}
                   </Text>
                   <Text style={styles.legAddr}>
-                    {incomingBroadcast.dropoffAddress || ord.deliveryLine1 || 'Customer Doorstep'}
+                    {focusedBroadcast.dropoffAddress || ord.deliveryLine1 || 'Customer Doorstep'}
                   </Text>
                   <View style={styles.lockRow}>
                     <Lock size={12} color="#D97706" />
@@ -546,10 +592,10 @@ export const IncomingRadarModal: React.FC = () => {
                       </Text>
                     </View>
                     <Text style={styles.legName} numberOfLines={1}>
-                      {vendor.businessName || incomingBroadcast.pickupName || 'Vendor Store'}
+                      {vendor.businessName || focusedBroadcast.pickupName || 'Vendor Store'}
                     </Text>
                     <Text style={styles.legAddr} numberOfLines={2}>
-                      {incomingBroadcast.pickupAddress || vendor.street || vendor.city || 'Store address'}
+                      {focusedBroadcast.pickupAddress || vendor.street || vendor.city || 'Store address'}
                     </Text>
                   </View>
                 </View>
@@ -573,10 +619,10 @@ export const IncomingRadarModal: React.FC = () => {
                       </Text>
                     </View>
                     <Text style={styles.legName} numberOfLines={1}>
-                      {incomingBroadcast.dropoffName || 'Customer Doorstep'}
+                      {focusedBroadcast.dropoffName || 'Customer Doorstep'}
                     </Text>
                     <Text style={styles.legAddr} numberOfLines={2}>
-                      {incomingBroadcast.dropoffAddress || ord.deliveryLine1 || 'Customer address'}
+                      {focusedBroadcast.dropoffAddress || ord.deliveryLine1 || 'Customer address'}
                     </Text>
                     <View style={styles.lockRow}>
                       <Lock size={11} color="#D97706" />
@@ -651,10 +697,10 @@ export const IncomingRadarModal: React.FC = () => {
                   <CheckCircle2 size={16} color={COLORS.white} />
                   <Text style={styles.acceptTxt}>
                     {isInstantMatch
-                      ? `ACCEPT & START (+₹${incomingBroadcast.deliveryFee})`
+                      ? `ACCEPT & START (+₹${focusedBroadcast.deliveryFee})`
                       : isServiceJob
-                      ? `RESERVE APPOINTMENT (+₹${incomingBroadcast.deliveryFee})`
-                      : `ACCEPT DELIVERY (+₹${incomingBroadcast.deliveryFee})`}
+                      ? `RESERVE APPOINTMENT (+₹${focusedBroadcast.deliveryFee})`
+                      : `ACCEPT DELIVERY (+₹${focusedBroadcast.deliveryFee})`}
                   </Text>
                 </>
               )}
@@ -684,7 +730,7 @@ export const IncomingRadarModal: React.FC = () => {
               <Text style={styles.overlayTitle}>You Missed This Order</Text>
               <Text style={styles.overlaySub}>{missedOrderReason}</Text>
               <TouchableOpacity
-                onPress={() => clearMissedOrder(incomingBroadcast.id)}
+                onPress={() => clearMissedOrder(focusedBroadcast.id)}
                 style={styles.missedBtn}
               >
                 <Text style={styles.missedBtnTxt}>KEEP RADAR SCANNING</Text>
@@ -706,11 +752,11 @@ export const IncomingRadarModal: React.FC = () => {
               </TouchableOpacity>
             </View>
             <Text style={styles.detailLbl}>SERVICE</Text>
-            <Text style={styles.detailVal}>{incomingBroadcast.pickupName}</Text>
+            <Text style={styles.detailVal}>{focusedBroadcast.pickupName}</Text>
             <Text style={styles.detailLbl}>SLOT</Text>
             <Text style={styles.detailVal}>{slotTimeStr || 'As per booking'}</Text>
             <Text style={styles.detailLbl}>ADDRESS</Text>
-            <Text style={styles.detailVal}>{incomingBroadcast.dropoffAddress || 'Customer Doorstep'}</Text>
+            <Text style={styles.detailVal}>{focusedBroadcast.dropoffAddress || 'Customer Doorstep'}</Text>
             <TouchableOpacity onPress={() => setShowDetailsModal(false)} style={styles.detailCloseBtn}>
               <Text style={styles.detailCloseTxt}>Close Preview</Text>
             </TouchableOpacity>
@@ -1039,5 +1085,20 @@ const styles = StyleSheet.create({
     fontSize: 11.5,
     fontWeight: '800',
     color: '#1E40AF',
+    marginBottom: 6,
   },
+  multiRideRow: { gap: 8, paddingBottom: 2 },
+  multiRideCard: {
+    width: 148,
+    borderRadius: 12,
+    borderWidth: 1.5,
+    borderColor: '#CBD5E1',
+    backgroundColor: COLORS.white,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    gap: 1,
+  },
+  multiRideIdx: { fontSize: 11.5, fontWeight: '900', color: COLORS.graphite },
+  multiRideName: { fontSize: 11, fontWeight: '700', color: COLORS.graphite },
+  multiRideDrop: { fontSize: 10, color: COLORS.slate },
 });

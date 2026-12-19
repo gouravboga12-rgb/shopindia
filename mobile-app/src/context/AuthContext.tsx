@@ -34,7 +34,7 @@ interface AuthContextValue {
     phone: string;
     password: string;
     partnerType?: 'delivery' | 'service' | 'both';
-    vehicleType?: 'bike' | 'scooter' | 'cycle' | 'van';
+    vehicleType?: 'bike' | 'scooter' | 'cycle' | 'van' | 'none';
     vehicleNumber?: string;
     licenseNumber?: string;
     aadhaarNumber?: string;
@@ -280,7 +280,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       phone: string;
       password: string;
       partnerType?: 'delivery' | 'service' | 'both';
-      vehicleType?: 'bike' | 'scooter' | 'cycle' | 'van';
+      vehicleType?: 'bike' | 'scooter' | 'cycle' | 'van' | 'none';
       vehicleNumber?: string;
       licenseNumber?: string;
       aadhaarNumber?: string;
@@ -296,6 +296,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       serviceRadiusKm?: number;
       currentLat?: number;
       currentLng?: number;
+      otp?: string;
+      verificationToken?: string;
     }) => {
       const res = await api.post<any>('/api/rider/auth/register', payload);
       if (!res?.token || !res?.user) {
