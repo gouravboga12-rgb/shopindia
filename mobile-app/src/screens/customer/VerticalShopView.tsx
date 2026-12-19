@@ -113,7 +113,7 @@ export const VerticalShopView: React.FC<Props> = ({
     bannerFade.setValue(0.45);
     Animated.timing(bannerFade, {
       toValue: 1,
-      duration: 320,
+      duration: 500,
       useNativeDriver: true,
     }).start();
   }, [currentSlide, bannerFade]);
@@ -124,14 +124,14 @@ export const VerticalShopView: React.FC<Props> = ({
           {
             translateY: scrollY.interpolate({
               inputRange: [-100, 0, 260],
-              outputRange: [-25, 0, 44],
+              outputRange: [-30, 0, 62],
               extrapolate: 'clamp',
             }),
           },
           {
             scale: scrollY.interpolate({
               inputRange: [-100, 0, 260],
-              outputRange: [1.12, 1, 1.08],
+              outputRange: [1.14, 1, 1.12],
               extrapolate: 'clamp',
             }),
           },

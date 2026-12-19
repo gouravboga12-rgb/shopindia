@@ -161,7 +161,7 @@ const CustomerHomeContent: React.FC = () => {
     verticalAnim.setValue(0);
     Animated.timing(verticalAnim, {
       toValue: 1,
-      duration: 240,
+      duration: 420,
       useNativeDriver: true,
     }).start();
   }, [activeVertical, verticalAnim]);
@@ -774,6 +774,12 @@ const CustomerHomeContent: React.FC = () => {
             },
           }
         )}
+        onScrollEndDrag={(e: any) => {
+          notifyScroll(e?.nativeEvent?.contentOffset?.y ?? 0, e?.nativeEvent?.layoutMeasurement?.height);
+        }}
+        onMomentumScrollEnd={(e: any) => {
+          notifyScroll(e?.nativeEvent?.contentOffset?.y ?? 0, e?.nativeEvent?.layoutMeasurement?.height);
+        }}
         scrollEventThrottle={16}
         refreshControl={
           <RefreshControl
@@ -788,10 +794,10 @@ const CustomerHomeContent: React.FC = () => {
       >
         <Animated.View
           style={{
-            opacity: verticalAnim.interpolate({ inputRange: [0, 1], outputRange: [0.4, 1] }),
+            opacity: verticalAnim.interpolate({ inputRange: [0, 1], outputRange: [0.2, 1] }),
             transform: [
               {
-                translateY: verticalAnim.interpolate({ inputRange: [0, 1], outputRange: [10, 0] }),
+                translateY: verticalAnim.interpolate({ inputRange: [0, 1], outputRange: [22, 0] }),
               },
             ],
           }}
