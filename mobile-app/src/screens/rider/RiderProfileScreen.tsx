@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
   View,
   Text,
@@ -9,6 +9,7 @@ import {
   ActivityIndicator,
   Image,
   Modal,
+  PanResponder,
   StyleSheet,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -45,6 +46,102 @@ import { resolveImageUrl } from '../../components/ProductDetailModal';
 import { SwipeableNotificationRow } from '../../components/SwipeableNotificationRow';
 import { isValidPhone } from '../../utils/phone';
 import { COLORS } from '../../constants/theme';
+
+const RadiusRangeSlider: React.FC<{
+  value: number;
+  min?: number;
+  max?: number;
+  step?: number;
+  onChange: (val: number) => void;
+}> = ({ value, min = 5, max = 100, step = 5, onChange }) => {
+  const trackRef = useRef<View>(null);
+  const trackWidthRef = useRef(0);
+  const trackPageXRef = useRef(0);
+
+  const clampAndStep = (ratio: number) => {
+    const clamped = Math.max(0, Math.min(1, ratio));
+    const raw = min + clamped * (max - min);
+    const stepped = Math.round(raw / step) * step;
+    return Math.max(min, Math.min(max, stepped));
+  };
+
+  const updateFromPageX = (pageX: number) => {
+    if (trackWidthRef.current <= 0) return;
+    const ratio = (pageX - trackPageXRef.current) / trackWidthRef.current;
+    onChange(clampAndStep(ratio));
+  };
+
+  const panResponder = useMemo(
+    () =>
+      PanResponder.create({
+        onStartShouldSetPanResponder: () => true,
+        onMoveShouldSetPanResponder: () => true,
+        onPanResponderTerminationRequest: () => false,
+        onPanResponderGrant: (evt) => {
+          const px = evt.nativeEvent.pageX;
+          trackRef.current?.measureInWindow((x, _y, width) => {
+            if (width > 0) {
+              trackPageXRef.current = x;
+              trackWidthRef.current = width;
+              updateFromPageX(px);
+            }
+          });
+        },
+        onPanResponderMove: (evt) => {
+          updateFromPageX(evt.nativeEvent.pageX);
+        },
+      }),
+    [min, max, step, onChange]
+  );
+
+  const pct = Math.max(0, Math.min(100, ((value - min) / (max - min)) * 100));
+
+  return (
+    <View style={{ marginTop: 4, marginBottom: 6 }}>
+      <View
+        ref={trackRef}
+        onLayout={(e) => {
+          trackWidthRef.current = e.nativeEvent.layout.width;
+          trackRef.current?.measureInWindow((x, _y, width) => {
+            if (width > 0) {
+              trackPageXRef.current = x;
+              trackWidthRef.current = width;
+            }
+          });
+        }}
+        style={{ height: 34, justifyContent: 'center', position: 'relative' }}
+        {...panResponder.panHandlers}
+      >
+        <View style={{ height: 6, borderRadius: 3, backgroundColor: '#E2E8F0', overflow: 'hidden' }}>
+          <View style={{ height: 6, borderRadius: 3, backgroundColor: COLORS.quickOrange, width: `${pct}%` }} />
+        </View>
+        <View
+          style={{
+            position: 'absolute',
+            left: `${pct}%`,
+            marginLeft: -12,
+            width: 24,
+            height: 24,
+            borderRadius: 12,
+            backgroundColor: COLORS.white,
+            borderWidth: 3,
+            borderColor: COLORS.quickOrange,
+            elevation: 3,
+            shadowColor: '#000',
+            shadowOffset: { width: 0, height: 1 },
+            shadowOpacity: 0.2,
+            shadowRadius: 2,
+          }}
+        />
+      </View>
+      <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 2 }}>
+        <Text style={{ fontSize: 10.5, fontWeight: '600', color: COLORS.slate }}>5 km (Local)</Text>
+        <Text style={{ fontSize: 10.5, fontWeight: '600', color: COLORS.slate }}>50 km (Citywide)</Text>
+        <Text style={{ fontSize: 10.5, fontWeight: '600', color: COLORS.slate }}>100 km (Regional)</Text>
+      </View>
+    </View>
+  );
+};
 
 type ProfileTab = 'identity' | 'vehicle' | 'kyc' | 'bank' | 'skills' | 'alerts';
 type EditableSection = 'identity' | 'vehicle' | 'kyc' | 'bank' | 'skills';
@@ -219,20 +316,14 @@ export const RiderProfileScreen: React.FC = () => {
     }
     setSaving(true);
     try {
-      await api.patch('/api/rider/profile', {
+      const kycLocked = Boolean(
+        profile && (profile.isApproved || profile.aadhaarUrl || profile.rcUrl)
+      );
+      const payload: Record<string, any> = {
         name: name.trim(),
         phone: phone.trim(),
         photoUrl: photoUrl || undefined,
         address: address.trim(),
-        vehicleType,
-        vehicleNumber: vehicleNumber.trim().toUpperCase(),
-        rcUrl,
-        licenseNumber: licenseNumber.trim().toUpperCase(),
-        licenseUrl,
-        aadhaarNumber: aadhaarNumber.trim(),
-        aadhaarUrl,
-        panNumber: panNumber.trim().toUpperCase(),
-        panUrl,
         upiId: upiId.trim(),
         accountHolder: accountHolder.trim(),
         accountNumber: accountNumber.trim(),
@@ -242,7 +333,19 @@ export const RiderProfileScreen: React.FC = () => {
         serviceRadiusKm: radius,
         experienceYears: parseInt(experienceYears, 10) || 1,
         skills,
-      });
+      };
+      if (!kycLocked) {
+        payload.vehicleType = vehicleType;
+        payload.vehicleNumber = vehicleNumber.trim().toUpperCase();
+        payload.rcUrl = rcUrl;
+        payload.licenseNumber = licenseNumber.trim().toUpperCase();
+        payload.licenseUrl = licenseUrl;
+        payload.aadhaarNumber = aadhaarNumber.trim();
+        payload.aadhaarUrl = aadhaarUrl;
+        payload.panNumber = panNumber.trim().toUpperCase();
+        payload.panUrl = panUrl;
+      }
+      await api.patch('/api/rider/profile', payload);
       await updateAuthUser({
         name: name.trim(),
         phone: phone.trim(),
@@ -935,20 +1038,13 @@ export const RiderProfileScreen: React.FC = () => {
                   })}
                 </View>
 
-                <Text style={styles.fieldLbl}>Service Radius (km)</Text>
-                <View style={styles.radiusRow}>
-                  {RADIUS_CHOICES.map((r) => (
-                    <TouchableOpacity
-                      key={r}
-                      onPress={() => setRadius(r)}
-                      style={[styles.radPill, radius === r && styles.radPillActive]}
-                    >
-                      <Text style={[styles.radText, radius === r && { color: COLORS.white }]}>
-                        {r} km
-                      </Text>
-                    </TouchableOpacity>
-                  ))}
+                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 10, marginBottom: 4 }}>
+                  <Text style={[styles.fieldLbl, { marginTop: 0, marginBottom: 0 }]}>Operating Service Radius</Text>
+                  <Text style={{ fontSize: 13, fontWeight: '900', color: COLORS.quickOrange, backgroundColor: '#FFF7ED', paddingHorizontal: 10, paddingVertical: 3, borderRadius: 8, overflow: 'hidden' }}>
+                    {radius} km
+                  </Text>
                 </View>
+                <RadiusRangeSlider value={radius} min={5} max={100} step={5} onChange={setRadius} />
 
                 <Text style={styles.fieldLbl}>Experience (Years)</Text>
                 <TextInput

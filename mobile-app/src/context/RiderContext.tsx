@@ -627,6 +627,98 @@ export const RiderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     activeDelivery?.status,
   ]);
 
+  // Dynamic idle GPS watcher: when partner is online & waiting for orders,
+  // auto-sync currentLat/currentLng to PostgreSQL whenever they move >= 300m.
+  const lastIdleSyncRef = useRef<{ lat: number; lng: number; ts: number } | null>(null);
+  useEffect(() => {
+    if (activePortal !== 'rider' || !isOnline || activeDelivery || !locationGranted) {
+      return;
+    }
+
+    let sub: Location.LocationSubscription | null = null;
+    let cancelled = false;
+
+    (async () => {
+      try {
+        const perm = await Location.getForegroundPermissionsAsync();
+        if (!perm.granted || cancelled) return;
+
+        sub = await Location.watchPositionAsync(
+          {
+            accuracy: Location.Accuracy.Balanced,
+            timeInterval: 60000,
+            distanceInterval: 300,
+          },
+          async (pos) => {
+            if (cancelled) return;
+            const lat = pos.coords.latitude;
+            const lng = pos.coords.longitude;
+            if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+
+            const now = Date.now();
+            const prev = lastIdleSyncRef.current;
+            const needsInitial = profile?.currentLat == null || profile?.currentLng == null;
+            if (prev && !needsInitial) {
+              const movedM = approxDistanceMeters(prev.lat, prev.lng, lat, lng);
+              if (movedM < 300 || now - prev.ts < 45000) return;
+            }
+            lastIdleSyncRef.current = { lat, lng, ts: now };
+
+            const nextCoord = {
+              lat,
+              lng,
+              heading: lastCoordsRef.current?.heading ?? 0,
+              speed: pos.coords.speed && pos.coords.speed > 0 ? Math.round(pos.coords.speed * 3.6) : 0,
+            };
+            lastCoordsRef.current = nextCoord;
+            setCurrentCoords(nextCoord);
+
+            let formattedAddr = '';
+            try {
+              const rev = await Location.reverseGeocodeAsync({ latitude: lat, longitude: lng });
+              if (rev && rev[0]) {
+                const r = rev[0];
+                formattedAddr = [r.name, r.street, r.district || r.subregion, r.city, r.region, r.postalCode]
+                  .filter(Boolean)
+                  .join(', ');
+              }
+            } catch {}
+
+            try {
+              await api.patch('/api/rider/profile/status', {
+                currentLat: lat,
+                currentLng: lng,
+                ...(formattedAddr ? { address: formattedAddr } : {}),
+              });
+              if (!cancelled) {
+                setProfile((p: any) =>
+                  p
+                    ? {
+                        ...p,
+                        currentLat: lat,
+                        currentLng: lng,
+                        ...(formattedAddr ? { address: formattedAddr } : {}),
+                      }
+                    : p
+                );
+                refreshData();
+              }
+            } catch {
+              // non-blocking
+            }
+          }
+        );
+      } catch {
+        // non-blocking
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      sub?.remove();
+    };
+  }, [activePortal, isOnline, activeDelivery, locationGranted, profile?.currentLat, profile?.currentLng, refreshData]);
+
   const ensureBackgroundTrackingForNavigation = useCallback(async () => {
     const orderId = activeDelivery?.orderId || activeDelivery?.order?.id;
     if (!orderId || !activeDelivery?.id) return;

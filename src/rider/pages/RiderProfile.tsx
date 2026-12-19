@@ -186,19 +186,14 @@ export const RiderProfile: React.FC = () => {
     setSaveErrorMsg(null);
     setSaveSuccessMsg(null);
 
-    const payload = {
+    const isKycLocked = Boolean(
+      profile && (profile.isApproved || profile.aadhaarUrl || profile.rcUrl)
+    );
+
+    const payload: Record<string, unknown> = {
       name: name.trim(),
       phone: phone.trim(),
       address: address.trim(),
-      vehicleType,
-      vehicleNumber: vehicleNumber.trim().toUpperCase(),
-      rcUrl,
-      licenseNumber: licenseNumber.trim().toUpperCase(),
-      licenseUrl,
-      aadhaarNumber: aadhaarNumber.trim(),
-      aadhaarUrl,
-      panNumber: panNumber.trim().toUpperCase(),
-      panUrl,
       photoUrl: photoUrl || null,
       avatar: photoUrl || null,
       upiId: upiId.trim(),
@@ -212,14 +207,26 @@ export const RiderProfile: React.FC = () => {
       experienceYears,
     };
 
-    const success = await updatePartnerProfile(payload);
+    if (!isKycLocked) {
+      payload.vehicleType = vehicleType;
+      payload.vehicleNumber = vehicleNumber.trim().toUpperCase();
+      payload.rcUrl = rcUrl;
+      payload.licenseNumber = licenseNumber.trim().toUpperCase();
+      payload.licenseUrl = licenseUrl;
+      payload.aadhaarNumber = aadhaarNumber.trim();
+      payload.aadhaarUrl = aadhaarUrl;
+      payload.panNumber = panNumber.trim().toUpperCase();
+      payload.panUrl = panUrl;
+    }
+
+    const result = await updatePartnerProfile(payload);
     setIsSaving(false);
 
-    if (success) {
-      setSaveSuccessMsg('Profile and KYC details successfully updated in AWS!');
+    if (result === true) {
+      setSaveSuccessMsg('Profile & service radius successfully updated!');
       setTimeout(() => setSaveSuccessMsg(null), 4000);
     } else {
-      setSaveErrorMsg('Failed to update details. Please check your network and try again.');
+      setSaveErrorMsg(typeof result === 'string' && result ? result : 'Failed to update details. Please check your network and try again.');
     }
   };
 
@@ -911,7 +918,7 @@ export const RiderProfile: React.FC = () => {
             <div className="py-2">
               <input
                 type="range"
-                min="10"
+                min="5"
                 max="100"
                 step="5"
                 value={radius}
@@ -919,7 +926,7 @@ export const RiderProfile: React.FC = () => {
                 className="w-full accent-orange-500 cursor-pointer h-2 bg-slate-100 rounded-lg"
               />
               <div className="flex justify-between text-[11px] text-slate-400 font-mono mt-2">
-                <span>10 km (Hyper-local)</span>
+                <span>5 km (Local)</span>
                 <span>50 km (Citywide)</span>
                 <span>100 km (Regional)</span>
               </div>

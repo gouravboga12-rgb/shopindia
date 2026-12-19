@@ -194,16 +194,18 @@ router.patch('/', async (req, res) => {
       existingProfile && (existingProfile.isApproved || existingProfile.aadhaarUrl || existingProfile.rcUrl)
     );
 
+    const normUpper = (v) => String(v || '').trim().toUpperCase();
+    const normStr = (v) => String(v || '').trim();
     const kycChanged =
       isKycLocked &&
-      ((vehicleNumber !== undefined && vehicleNumber.trim().toUpperCase() !== (existingProfile.vehicleNumber || '')) ||
-        (licenseNumber !== undefined && licenseNumber.trim().toUpperCase() !== (existingProfile.licenseNumber || '')) ||
-        (licenseUrl !== undefined && licenseUrl !== existingProfile.licenseUrl) ||
-        (aadhaarNumber !== undefined && aadhaarNumber.trim() !== (existingProfile.aadhaarNumber || '')) ||
-        (aadhaarUrl !== undefined && aadhaarUrl !== existingProfile.aadhaarUrl) ||
-        (panNumber !== undefined && panNumber.trim().toUpperCase() !== (existingProfile.panNumber || '')) ||
-        (panUrl !== undefined && panUrl !== existingProfile.panUrl) ||
-        (rcUrl !== undefined && rcUrl !== existingProfile.rcUrl));
+      ((vehicleNumber !== undefined && normUpper(vehicleNumber) !== normUpper(existingProfile.vehicleNumber)) ||
+        (licenseNumber !== undefined && normUpper(licenseNumber) !== normUpper(existingProfile.licenseNumber)) ||
+        (licenseUrl !== undefined && normStr(licenseUrl) !== normStr(existingProfile.licenseUrl)) ||
+        (aadhaarNumber !== undefined && normStr(aadhaarNumber) !== normStr(existingProfile.aadhaarNumber)) ||
+        (aadhaarUrl !== undefined && normStr(aadhaarUrl) !== normStr(existingProfile.aadhaarUrl)) ||
+        (panNumber !== undefined && normUpper(panNumber) !== normUpper(existingProfile.panNumber)) ||
+        (panUrl !== undefined && normStr(panUrl) !== normStr(existingProfile.panUrl)) ||
+        (rcUrl !== undefined && normStr(rcUrl) !== normStr(existingProfile.rcUrl)));
 
     if (kycChanged) {
       return res.status(403).json({
@@ -276,11 +278,12 @@ router.patch('/', async (req, res) => {
  */
 router.patch('/status', async (req, res) => {
   try {
-    const { isOnline, currentLat, currentLng } = req.body;
+    const { isOnline, currentLat, currentLng, address } = req.body;
     const data = {};
     if (isOnline !== undefined) data.isOnline = Boolean(isOnline);
-    if (currentLat !== undefined) data.currentLat = parseFloat(currentLat);
-    if (currentLng !== undefined) data.currentLng = parseFloat(currentLng);
+    if (currentLat !== undefined && Number.isFinite(parseFloat(currentLat))) data.currentLat = parseFloat(currentLat);
+    if (currentLng !== undefined && Number.isFinite(parseFloat(currentLng))) data.currentLng = parseFloat(currentLng);
+    if (address !== undefined && typeof address === 'string' && address.trim()) data.address = address.trim();
 
     const updated = await prisma.riderProfile.update({
       where: { userId: req.user.userId },
@@ -292,6 +295,7 @@ router.patch('/status', async (req, res) => {
       isOnline: updated.isOnline,
       currentLat: updated.currentLat,
       currentLng: updated.currentLng,
+      address: updated.address,
     });
   } catch (err) {
     console.error('Toggle rider status error:', err);

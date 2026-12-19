@@ -104,7 +104,7 @@ interface RiderContextType {
   isOnline: boolean;
   toggleOnline: () => Promise<void>;
   updateRadius: (radiusKm: number) => Promise<void>;
-  updatePartnerProfile: (data: Partial<RiderProfileData> & { name?: string; phone?: string; avatar?: string | null }) => Promise<boolean>;
+  updatePartnerProfile: (data: Partial<RiderProfileData> & { name?: string; phone?: string; avatar?: string | null }) => Promise<boolean | string>;
   uploadRiderDoc: (file: File, docType: string) => Promise<{ success: boolean; url?: string; error?: string }>;
   activeDelivery: ActiveDeliveryData | null;
   incomingBroadcast: BroadcastDelivery | null;
@@ -283,24 +283,24 @@ export const RiderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const updatePartnerProfile = async (
     updateData: Partial<RiderProfileData> & { name?: string; phone?: string; avatar?: string | null }
-  ): Promise<boolean> => {
-    if (!token) return false;
+  ): Promise<boolean | string> => {
+    if (!token) return 'Unauthorized — please sign in again.';
     try {
       const res = await fetch('/api/rider/profile', {
         method: 'PATCH',
         headers: authHeaders(),
         body: JSON.stringify(updateData),
       });
+      const json = await res.json().catch(() => ({}));
       if (res.ok) {
-        const json = await res.json();
         setProfile((prev) => prev ? { ...prev, ...(json.profile || updateData) } : null);
         await refreshData();
         return true;
       }
-      return false;
+      return json?.error || json?.message || `Update failed (${res.status}).`;
     } catch (err) {
       console.error('Failed to update partner profile:', err);
-      return false;
+      return err instanceof Error ? err.message : 'Network error updating profile.';
     }
   };
 
@@ -390,6 +390,64 @@ export const RiderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   useEffect(() => {
     pollBroadcasts();
   }, [pollBroadcasts]);
+
+  // Dynamic idle GPS sync while online so moving partners automatically update their service/delivery center
+  const lastIdleSyncRef = useRef<{ lat: number; lng: number; ts: number } | null>(null);
+  useEffect(() => {
+    if (!isOnline || activeDelivery || !token || typeof navigator === 'undefined' || !navigator.geolocation) {
+      return;
+    }
+
+    const distMeters = (lat1: number, lng1: number, lat2: number, lng2: number) => {
+      const R = 6371000;
+      const dLat = ((lat2 - lat1) * Math.PI) / 180;
+      const dLng = ((lng2 - lng1) * Math.PI) / 180;
+      const a =
+        Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+        Math.cos((lat1 * Math.PI) / 180) *
+          Math.cos((lat2 * Math.PI) / 180) *
+          Math.sin(dLng / 2) *
+          Math.sin(dLng / 2);
+      return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    };
+
+    const watchId = navigator.geolocation.watchPosition(
+      async (pos) => {
+        const lat = pos.coords.latitude;
+        const lng = pos.coords.longitude;
+        if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+
+        const now = Date.now();
+        const prev = lastIdleSyncRef.current;
+        const needsInitial = profile?.currentLat == null || profile?.currentLng == null;
+        if (prev && !needsInitial) {
+          const moved = distMeters(prev.lat, prev.lng, lat, lng);
+          if (moved < 300 || now - prev.ts < 45000) return;
+        }
+        lastIdleSyncRef.current = { lat, lng, ts: now };
+
+        try {
+          const res = await fetch('/api/rider/profile/status', {
+            method: 'PATCH',
+            headers: authHeaders(),
+            body: JSON.stringify({ currentLat: lat, currentLng: lng }),
+          });
+          if (res.ok) {
+            setProfile((p) => (p ? { ...p, currentLat: lat, currentLng: lng } : null));
+            pollBroadcasts();
+          }
+        } catch {
+          // non-blocking
+        }
+      },
+      () => {},
+      { enableHighAccuracy: false, maximumAge: 30000, timeout: 15000 }
+    );
+
+    return () => {
+      navigator.geolocation.clearWatch(watchId);
+    };
+  }, [isOnline, activeDelivery, token, profile?.currentLat, profile?.currentLng, authHeaders, pollBroadcasts]);
 
   // Real-time WebSocket triggers (0ms latency, zero background polling)
   useSocketEvent('radar:new_dispatch', (data?: { deliveryId?: string }) => {
