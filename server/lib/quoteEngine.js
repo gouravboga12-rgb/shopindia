@@ -22,6 +22,7 @@ const {
 } = require('./riderEligibility');
 
 const MAX_QUICK_RADIUS_KM = 6;
+const UNAVAILABLE_MSG = 'Currently not available at this address. Please change your delivery address or location.';
 
 const SERVICE_SKILL_KEYWORDS = {
   plumbing: ['plumb', 'plumber', 'pipe', 'leak', 'tap', 'sink', 'drain', 'sanitary', 'faucet', 'motor', 'geyser', 'flush', 'water'],
@@ -296,7 +297,7 @@ async function buildAuthoritativeQuote({
         pincodeRequired = true;
       } else {
         allServiceable = false;
-        unserviceableMessage = `Delivery pincode "${ctx.deliveryPincode}" is not valid or not serviceable for courier shipping.`;
+        unserviceableMessage = UNAVAILABLE_MSG;
       }
       const tradSub = traditionalItems.reduce((s, r) => s + r.price * r.quantity, 0);
       const tradEligible = couponEval.valid && doesCouponMatchVertical(appliedCouponVertical, 'shop');
@@ -316,8 +317,7 @@ async function buildAuthoritativeQuote({
 
       if (!routing.allServiceable) {
         allServiceable = false;
-        const bad = routing.groups.find((g) => !g.shiprocket.serviceable);
-        unserviceableMessage = bad?.shiprocket?.reason || `Courier delivery is unavailable to pincode ${ctx.deliveryPincode}.`;
+        unserviceableMessage = UNAVAILABLE_MSG;
       }
 
       const tradOrderSubtotal = traditionalItems.reduce((s, r) => s + r.price * r.quantity, 0);
@@ -596,14 +596,13 @@ async function buildAuthoritativeQuote({
             if (!riderAvailable) {
               allServiceable = false;
               serviceabilityStatus = 'NO_RIDER_AVAILABLE';
-              const noRiderMsg = 'No delivery partners are currently online near this delivery address. Please try another address or try again shortly.';
+              const noRiderMsg = UNAVAILABLE_MSG;
               unserviceableMessage = unserviceableMessage || noRiderMsg;
               unavailableItems.push({
                 productId: chosenProd.id,
                 name: qItem.name,
                 reason: 'NO_RIDER_AVAILABLE',
-                message: noRiderMsg,
-                distanceKm: chosenDist,
+                message: 'Not available at this address',
               });
               quickGroupMeta.set(chosenProd.vendorId, {
                 vendorName: chosenProd.vendor.businessName || 'Local Quick Store',
@@ -650,18 +649,13 @@ async function buildAuthoritativeQuote({
             allServiceable = false;
             const errCode = chosenReason || 'OUT_OF_RANGE';
             serviceabilityStatus = errCode;
-            const distNote = origDist !== null ? ` (${origDist} km away, max ${MAX_QUICK_RADIUS_KM} km)` : '';
-            const msg = errCode === 'STORE_OFFLINE'
-              ? `"${qItem.name}" store is currently offline. Please change delivery address or try again later.`
-              : `Quick delivery is not available for "${qItem.name}" at this address${distNote}. Please change your delivery address or location.`;
+            const msg = UNAVAILABLE_MSG;
             unserviceableMessage = unserviceableMessage || msg;
             unavailableItems.push({
               productId: qItem.productId,
               name: qItem.name,
               reason: errCode,
-              message: msg,
-              distanceKm: origDist,
-              maxRadiusKm: MAX_QUICK_RADIUS_KM,
+              message: 'Not available at this address',
             });
             const vKey = origVendor?.id || qItem.vendorId || 'platform_direct';
             quickGroupMeta.set(vKey, {
@@ -778,13 +772,13 @@ async function buildAuthoritativeQuote({
               groupServiceable = false;
               allServiceable = false;
               serviceabilityStatus = 'SERVICE_UNAVAILABLE';
-              groupReason = 'Currently unavailable at this address — Coming Soon to your area.';
+              groupReason = UNAVAILABLE_MSG;
               unserviceableMessage = unserviceableMessage || groupReason;
               unavailableItems.push({
                 productId: srvItem.productId,
                 name: srvItem.name,
                 reason: 'SERVICE_UNAVAILABLE',
-                message: groupReason,
+                message: 'Not available at this address',
               });
             }
           }

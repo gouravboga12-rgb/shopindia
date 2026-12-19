@@ -131,6 +131,7 @@ export const CheckoutDrawer: React.FC<CheckoutDrawerProps> = ({ isOpen, onClose,
   const [addrSearchResults, setAddrSearchResults] = useState<GeocodedAddress[]>([]);
   const [addrSearching, setAddrSearching] = useState(false);
   const [showLocModal, setShowLocModal] = useState(false);
+  const [showCharges, setShowCharges] = useState(false);
   const addrSectionRef = React.useRef<HTMLDivElement>(null);
 
   // Sync selected address to the current default address whenever drawer opens or default changes
@@ -823,13 +824,13 @@ export const CheckoutDrawer: React.FC<CheckoutDrawerProps> = ({ isOpen, onClose,
                     <div className="min-w-0 flex-1 space-y-1">
                       <p className="text-xs font-black text-red-800">Not Deliverable at Selected Address</p>
                       <p className="text-[11px] font-semibold text-red-700 leading-relaxed">
-                        {liveQuote.unserviceableMessage || 'One or more items cannot be delivered to this address. Please choose another location.'}
+                        Currently not available at this address. Please change your delivery address or location.
                       </p>
                       {Array.isArray(liveQuote.unavailableItems) && liveQuote.unavailableItems.length > 0 && (
                         <ul className="list-disc list-inside text-[10.5px] font-semibold text-red-700 pt-0.5 space-y-0.5">
                           {liveQuote.unavailableItems.slice(0, 4).map((ui, idx) => (
                             <li key={`${ui.productId || idx}`}>
-                              {ui.name || 'Item'}{ui.distanceKm != null ? ` (${ui.distanceKm} km away)` : ''}
+                              {ui.name || 'Item'}
                             </li>
                           ))}
                         </ul>
@@ -921,9 +922,14 @@ export const CheckoutDrawer: React.FC<CheckoutDrawerProps> = ({ isOpen, onClose,
                                     </span>
                                   )}
                                 </div>
-                                <span className={`font-black font-numbers shrink-0 ${st.serviceable && st.shippingFee === 0 ? 'text-emerald-700' : 'text-brand-graphite'}`}>
-                                  {st.serviceable ? (st.shippingFee === 0 ? 'FREE' : `₹${st.shippingFee}`) : '—'}
-                                </span>
+                                {!st.serviceable && (
+                                  <span className="font-black text-red-600 shrink-0 text-[11px]">Unavailable</span>
+                                )}
+                                {showCharges && st.serviceable && (
+                                  <span className={`font-black font-numbers shrink-0 ${st.shippingFee === 0 ? 'text-emerald-700' : 'text-brand-graphite'}`}>
+                                    {st.shippingFee === 0 ? 'FREE' : `₹${st.shippingFee}`}
+                                  </span>
+                                )}
                               </div>
                               {isTrad && (
                                 <div className="flex items-center justify-between gap-2 text-[10.5px] text-slate-500 font-semibold">
@@ -1069,43 +1075,55 @@ export const CheckoutDrawer: React.FC<CheckoutDrawerProps> = ({ isOpen, onClose,
 
             {/* Footer Summary */}
             <div className="bg-white border-t border-brand-border p-5 pb-safe">
-              <div className="flex flex-col gap-2 mb-4 font-numbers text-xs text-brand-slate font-bold">
-                <div className="flex justify-between">
-                  <span>1. Product Charge ({cart.length} items)</span>
-                  <span className="text-brand-graphite">₹{effectiveSubtotal.toLocaleString('en-IN')}</span>
-                </div>
-                {effectiveDiscount > 0 && (
-                  <div className="flex justify-between text-brand-green">
-                    <span>Discount applied</span>
-                    <span>- ₹{effectiveDiscount.toLocaleString('en-IN')}</span>
+              {!isCheckoutBlockedByServiceability && (
+                <button
+                  type="button"
+                  onClick={() => setShowCharges((v) => !v)}
+                  className="w-full flex items-center justify-between text-xs font-extrabold text-brand-blue mb-2.5 cursor-pointer hover:underline"
+                >
+                  <span>{showCharges ? 'Hide charges' : 'View all charges'}</span>
+                  {showCharges ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+                </button>
+              )}
+
+              {showCharges && !isCheckoutBlockedByServiceability && (
+                <div className="flex flex-col gap-2 mb-3 font-numbers text-xs text-brand-slate font-bold border-b border-brand-border pb-3">
+                  <div className="flex justify-between">
+                    <span>1. Product Charge ({cart.length} items)</span>
+                    <span className="text-brand-graphite">₹{effectiveSubtotal.toLocaleString('en-IN')}</span>
                   </div>
-                )}
-                <div className="flex justify-between">
-                  <span>2. Platform Charge</span>
-                  <span className="text-brand-graphite">
-                    {quoteLoading && isShopVertical ? 'Calculating...' : `₹${(effectivePlatformFee || 0).toLocaleString('en-IN')}`}
-                  </span>
+                  {effectiveDiscount > 0 && (
+                    <div className="flex justify-between text-brand-green">
+                      <span>Discount applied</span>
+                      <span>- ₹{effectiveDiscount.toLocaleString('en-IN')}</span>
+                    </div>
+                  )}
+                  <div className="flex justify-between">
+                    <span>2. Platform Charge</span>
+                    <span className="text-brand-graphite">
+                      {quoteLoading && isShopVertical ? 'Calculating...' : `₹${(effectivePlatformFee || 0).toLocaleString('en-IN')}`}
+                    </span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span>3. {isShopVertical ? 'Shipping Charge' : 'Delivery Fee'}</span>
+                    <span className={effectiveDelivery === 0 ? 'text-brand-green' : 'text-brand-graphite'}>
+                      {quoteLoading
+                        ? 'Calculating...'
+                        : effectiveDelivery === 0
+                        ? 'FREE'
+                        : `₹${effectiveDelivery.toLocaleString('en-IN')}`}
+                    </span>
+                  </div>
+                  <div className="flex justify-between text-[11px] text-gray-400 font-normal">
+                    <span>Taxes (GST Included)</span>
+                    <span>Included</span>
+                  </div>
                 </div>
-                <div className="flex justify-between">
-                  <span>3. {isShopVertical ? 'Shipping Charge' : 'Delivery Fee'}</span>
-                  <span className={!isCheckoutBlockedByServiceability && effectiveDelivery === 0 ? 'text-brand-green' : 'text-brand-graphite'}>
-                    {quoteLoading
-                      ? 'Calculating...'
-                      : isCheckoutBlockedByServiceability
-                      ? '—'
-                      : effectiveDelivery === 0
-                      ? 'FREE'
-                      : `₹${effectiveDelivery.toLocaleString('en-IN')}`}
-                  </span>
-                </div>
-                <div className="flex justify-between border-b border-brand-border pb-3 text-[11px] text-gray-400 font-normal">
-                  <span>Taxes (GST Included)</span>
-                  <span>Included</span>
-                </div>
-                <div className="flex justify-between pt-1 text-sm font-black text-brand-graphite">
-                  <span>Total Payable</span>
-                  <span>₹{effectiveTotal.toLocaleString('en-IN')}</span>
-                </div>
+              )}
+
+              <div className="flex justify-between mb-4 text-sm font-black text-brand-graphite font-numbers">
+                <span>Total Payable</span>
+                <span>₹{effectiveTotal.toLocaleString('en-IN')}</span>
               </div>
 
               <button

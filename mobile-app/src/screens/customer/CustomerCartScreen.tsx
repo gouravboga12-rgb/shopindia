@@ -30,6 +30,8 @@ import {
   Clock,
   Store,
   Search,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react-native';
 import { API_BASE, api } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
@@ -80,6 +82,7 @@ export const CustomerCartScreen: React.FC = () => {
   const [addrSearchQuery, setAddrSearchQuery] = useState('');
   const [addrSearchResults, setAddrSearchResults] = useState<any[]>([]);
   const [addrSearching, setAddrSearching] = useState(false);
+  const [showCharges, setShowCharges] = useState(false);
   const scrollRef = useRef<ScrollView>(null);
   const lastDefaultIdRef = useRef<string | null>(null);
   const addrSectionYRef = useRef<number>(0);
@@ -1077,14 +1080,13 @@ export const CustomerCartScreen: React.FC = () => {
                   Not Deliverable at Selected Address
                 </Text>
                 <Text style={{ fontSize: 11.5, fontWeight: '600', color: '#B91C1C', lineHeight: 16 }}>
-                  {quote?.unserviceableMessage ||
-                    'One or more items cannot be delivered to this address. Please choose another location.'}
+                  Currently not available at this address. Please change your delivery address or location.
                 </Text>
                 {Array.isArray(quote?.unavailableItems) && quote.unavailableItems.length > 0 && (
                   <View style={{ marginTop: 4, gap: 2 }}>
                     {quote.unavailableItems.slice(0, 4).map((ui: any, idx: number) => (
                       <Text key={`${ui.productId || idx}`} style={{ fontSize: 11, fontWeight: '700', color: '#B91C1C' }}>
-                        • {ui.name || 'Item'}{ui.distanceKm != null ? ` (${ui.distanceKm} km away)` : ''}
+                        • {ui.name || 'Item'}
                       </Text>
                     ))}
                   </View>
@@ -1350,76 +1352,95 @@ export const CustomerCartScreen: React.FC = () => {
         <View style={styles.sectionCard}>
           {Array.isArray(quote?.storeBreakdown) && quote.storeBreakdown.length > 0 && (
             <View style={styles.breakdownBox}>
-              {quote.storeBreakdown.map((sb: any, idx: number) => (
-                <View key={`sb-${idx}`} style={styles.sbRow}>
-                  <Store size={12} color={COLORS.slate} />
-                  <Text style={styles.sbText} numberOfLines={2}>
-                    {sb.vendorName || 'ShopIndia'}
-                    {sb.reRouted ? ' (Nearest Store)' : ''}
-                    {sb.originCity
-                      ? ` • From ${sb.originCity}${city ? ` → ${city}` : ''}`
-                      : ''}
-                    {sb.distanceKm != null && sb.channel === 'quick_commerce'
-                      ? ` • ${sb.distanceKm} km`
-                      : ''}
-                    {sb.courierName ? ` (${sb.courierName})` : ''}
-                    {sb.estimatedDeliveryDays && sb.serviceable !== false ? ` • ${sb.estimatedDeliveryDays}d` : ''}
+              {quote.storeBreakdown.map((sb: any, idx: number) => {
+                const etaText =
+                  sb.serviceable === false
+                    ? 'Not Available'
+                    : sb.channel === 'quick_commerce'
+                    ? '10-20 mins'
+                    : sb.channel === 'hvac_service'
+                    ? 'As scheduled'
+                    : sb.estimatedDeliveryDays
+                    ? /min|day|scheduled/i.test(String(sb.estimatedDeliveryDays))
+                      ? String(sb.estimatedDeliveryDays)
+                      : `${sb.estimatedDeliveryDays} days`
+                    : '';
+                return (
+                  <View key={`sb-${idx}`} style={styles.sbRow}>
+                    <Store size={12} color={COLORS.slate} />
+                    <Text style={styles.sbText} numberOfLines={2}>
+                      {sb.vendorName || 'ShopIndia'}
+                      {sb.reRouted ? ' (Nearest Store)' : ''}
+                      {sb.originCity
+                        ? ` • From ${sb.originCity}${city ? ` → ${city}` : ''}`
+                        : ''}
+                      {sb.courierName ? ` (${sb.courierName})` : ''}
+                      {etaText ? ` • ${etaText}` : ''}
+                    </Text>
+                    {sb.serviceable === false && (
+                      <Text style={[styles.sbFeeTxt, { color: COLORS.danger }]}>Unavailable</Text>
+                    )}
+                  </View>
+                );
+              })}
+            </View>
+          )}
+
+          {/* Collapsible Charges Breakdown — hidden until user taps "View all charges"; Delivery fee LAST */}
+          {!unserviceable && (
+            <TouchableOpacity
+              activeOpacity={0.75}
+              onPress={() => setShowCharges((v) => !v)}
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                paddingVertical: 6,
+                marginBottom: showCharges ? 4 : 0,
+              }}
+            >
+              <Text style={{ fontSize: 12, fontWeight: '800', color: COLORS.shopBlue }}>
+                {showCharges ? 'Hide charges' : 'View all charges'}
+              </Text>
+              {showCharges ? (
+                <ChevronUp size={15} color={COLORS.shopBlue} />
+              ) : (
+                <ChevronDown size={15} color={COLORS.shopBlue} />
+              )}
+            </TouchableOpacity>
+          )}
+
+          {showCharges && !unserviceable && (
+            <View style={{ paddingBottom: 4 }}>
+              <View style={styles.summaryRow}>
+                <Text style={styles.summaryLabel}>Item Subtotal</Text>
+                <Text style={styles.summaryVal}>₹{subtotal.toLocaleString('en-IN')}</Text>
+              </View>
+              {discountAmt > 0 && (
+                <View style={styles.summaryRow}>
+                  <Text style={[styles.summaryLabel, { color: COLORS.quickGreen }]}>
+                    Coupon Discount
                   </Text>
-                  <Text
-                    style={[
-                      styles.sbFeeTxt,
-                      sb.serviceable !== false && Number(sb.shippingFee) === 0 && { color: COLORS.quickGreen },
-                      sb.serviceable === false && { color: COLORS.danger },
-                    ]}
-                  >
-                    {sb.serviceable === false
-                      ? '—'
-                      : sb.shippingFee !== undefined && sb.shippingFee !== null
-                      ? Number(sb.shippingFee) === 0
-                        ? 'FREE'
-                        : `₹${sb.shippingFee}`
-                      : '—'}
+                  <Text style={[styles.summaryVal, { color: COLORS.quickGreen }]}>
+                    -₹{discountAmt.toLocaleString('en-IN')}
                   </Text>
                 </View>
-              ))}
+              )}
+              {platformFee > 0 && (
+                <View style={styles.summaryRow}>
+                  <Text style={styles.summaryLabel}>Platform & Handling Fee</Text>
+                  <Text style={styles.summaryVal}>₹{platformFee}</Text>
+                </View>
+              )}
+              <View style={styles.summaryRow}>
+                <Text style={styles.summaryLabel}>Delivery & Shipping Fee</Text>
+                <Text style={[styles.summaryVal, deliveryFee === 0 && { color: COLORS.quickGreen }]}>
+                  {quoting ? '...' : deliveryFee > 0 ? `₹${deliveryFee}` : 'FREE'}
+                </Text>
+              </View>
             </View>
           )}
 
-          {unserviceable && (
-            <View style={styles.errBanner}>
-              <AlertTriangle size={15} color={COLORS.danger} />
-              <Text style={styles.errText}>
-                {quote?.unserviceableMessage || 'Delivery pincode is not serviceable.'}
-              </Text>
-            </View>
-          )}
-
-          <View style={styles.summaryRow}>
-            <Text style={styles.summaryLabel}>Item Subtotal</Text>
-            <Text style={styles.summaryVal}>₹{subtotal.toLocaleString('en-IN')}</Text>
-          </View>
-          <View style={styles.summaryRow}>
-            <Text style={styles.summaryLabel}>Delivery & Shipping Fee</Text>
-            <Text style={styles.summaryVal}>
-              {quoting ? '...' : unserviceable ? '—' : deliveryFee > 0 ? `₹${deliveryFee}` : 'FREE'}
-            </Text>
-          </View>
-          {platformFee > 0 && (
-            <View style={styles.summaryRow}>
-              <Text style={styles.summaryLabel}>Platform & Handling Fee</Text>
-              <Text style={styles.summaryVal}>₹{platformFee}</Text>
-            </View>
-          )}
-          {discountAmt > 0 && (
-            <View style={styles.summaryRow}>
-              <Text style={[styles.summaryLabel, { color: COLORS.quickGreen }]}>
-                Coupon Discount
-              </Text>
-              <Text style={[styles.summaryVal, { color: COLORS.quickGreen }]}>
-                -₹{discountAmt.toLocaleString('en-IN')}
-              </Text>
-            </View>
-          )}
           <View style={[styles.summaryRow, styles.totalRow]}>
             <Text style={styles.totalLabel}>Total Payable</Text>
             <Text style={styles.totalVal}>₹{Number(grandTotal).toLocaleString('en-IN')}</Text>

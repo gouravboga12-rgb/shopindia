@@ -474,16 +474,16 @@ export const IncomingRadarModal: React.FC<IncomingRadarModalProps> = ({ onNaviga
 
           {/* Package Contents Overview (No internal prices exposed) */}
           <div className="bg-amber-50/60 border border-amber-200/80 rounded-2xl p-3 sm:p-3.5 text-xs text-slate-700 space-y-1.5">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-1.5">
               <span className="font-bold text-amber-900 flex items-center gap-1.5 text-xs">
-                <Package className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-600" />
+                <Package className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-600 shrink-0" />
                 <span>Package Contents {totalItemQty > 0 ? `(${totalItemQty} items)` : ''}</span>
               </span>
-              <div className="flex items-center gap-1.5">
-                <span className="px-1.5 py-0.5 bg-orange-200/80 text-orange-950 font-black rounded-md text-[10px] font-mono border border-orange-300">
+              <div className="flex items-center gap-1.5 max-w-full">
+                <span className="px-1.5 py-0.5 bg-orange-200/80 text-orange-950 font-black rounded-md text-[10px] font-mono border border-orange-300 shrink-0">
                   Token: #{(incomingBroadcast.order?.orderNumber || '').replace(/^OD-/, '').slice(-4) || '9786'}
                 </span>
-                <span className="text-[10px] text-amber-800 font-medium font-mono hidden sm:inline">
+                <span className="text-[10px] text-amber-800 font-medium font-mono hidden sm:inline truncate max-w-[140px]">
                   (#{incomingBroadcast.order?.orderNumber || 'QUICK'})
                 </span>
               </div>

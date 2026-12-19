@@ -641,16 +641,24 @@ export const IncomingRadarModal: React.FC = () => {
 
             {/* Package Contents & Token Card */}
             <View style={styles.pkgCard}>
-              <View style={styles.rowBetween}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+              <View
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  flexWrap: 'wrap',
+                  gap: 6,
+                }}
+              >
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 1 }}>
                   <Package size={14} color="#B45309" />
-                  <Text style={styles.pkgTitle}>
+                  <Text style={styles.pkgTitle} numberOfLines={1}>
                     Package Contents {totalQty > 0 ? `(${totalQty} items)` : ''}
                   </Text>
                 </View>
-                <View style={styles.tokenPill}>
-                  <Text style={styles.tokenText}>
-                    Order #{ordNo} • Token #{shortToken}
+                <View style={[styles.tokenPill, { maxWidth: '100%', flexShrink: 1 }]}>
+                  <Text style={styles.tokenText} numberOfLines={1} ellipsizeMode="middle">
+                    Token #{shortToken} • #{ordNo}
                   </Text>
                 </View>
               </View>
