@@ -6,6 +6,9 @@ import {
   ScrollView,
   Image,
   Animated,
+  Dimensions,
+  Modal,
+  TextInput,
   StyleSheet,
 } from 'react-native';
 import {
@@ -21,6 +24,8 @@ import {
   Award,
   RotateCcw,
   ShieldCheck,
+  Search,
+  X,
 } from 'lucide-react-native';
 import { COLORS } from '../../constants/theme';
 import { resolveImageUrl } from '../../components/ProductDetailModal';
@@ -107,16 +112,12 @@ export const VerticalShopView: React.FC<Props> = ({
 }) => {
   const [currentSlide, setCurrentSlide] = useState(0);
   const [timeLeft, setTimeLeft] = useState({ days: 0, hours: 0, minutes: 0, seconds: 0 });
-  const bannerFade = useRef(new Animated.Value(1)).current;
-
-  useEffect(() => {
-    bannerFade.setValue(0.45);
-    Animated.timing(bannerFade, {
-      toValue: 1,
-      duration: 500,
-      useNativeDriver: true,
-    }).start();
-  }, [currentSlide, bannerFade]);
+  const [bannerWidth, setBannerWidth] = useState(Math.max(280, Dimensions.get('window').width - 28));
+  const [allBrandsModalOpen, setAllBrandsModalOpen] = useState(false);
+  const [brandFilter, setBrandFilter] = useState('');
+  const bannerScrollRef = useRef<any>(null);
+  const bannerScrollX = useRef(new Animated.Value(0)).current;
+  const isBannerDraggingRef = useRef(false);
 
   const bannerParallaxStyle = scrollY
     ? {
@@ -139,17 +140,22 @@ export const VerticalShopView: React.FC<Props> = ({
       }
     : undefined;
 
-  // Autoplay hero banner carousel every 5s matching VerticalShopMobile.tsx
+  // Autoplay horizontal animated banner carousel every 4.5s (pauses while dragging)
   useEffect(() => {
     if (!banners || banners.length <= 1) {
       setCurrentSlide(0);
       return;
     }
     const timer = setInterval(() => {
-      setCurrentSlide((prev) => (prev + 1) % banners.length);
-    }, 5000);
+      if (isBannerDraggingRef.current) return;
+      setCurrentSlide((prev) => {
+        const next = (prev + 1) % banners.length;
+        bannerScrollRef.current?.scrollTo({ x: next * bannerWidth, animated: true });
+        return next;
+      });
+    }, 4500);
     return () => clearInterval(timer);
-  }, [banners]);
+  }, [banners, bannerWidth]);
 
   // Countdown timer for Deals of the Day
   useEffect(() => {
@@ -244,8 +250,14 @@ export const VerticalShopView: React.FC<Props> = ({
   }, [shopCategories]);
 
   // Explore Top Brands: synced from /api/brands -> live ShopIndia products -> fallback defaults
-  const topBrands = useMemo(() => {
-    const result: Array<{ name: string; logo?: string | null }> = [];
+  const allBrands = useMemo(() => {
+    const countMap = new Map<string, number>();
+    for (const p of shopProducts) {
+      const k = normalizeBrand(p.brand || p.brandName || '');
+      if (k) countMap.set(k, (countMap.get(k) || 0) + 1);
+    }
+
+    const result: Array<{ name: string; logo?: string | null; count: number }> = [];
     const seen = new Set<string>();
 
     for (const b of brands) {
@@ -253,7 +265,7 @@ export const VerticalShopView: React.FC<Props> = ({
       const key = normalizeBrand(b.name);
       if (key && !seen.has(key)) {
         seen.add(key);
-        result.push({ name: b.name, logo: b.logo || null });
+        result.push({ name: b.name, logo: b.logo || null, count: countMap.get(key) || 0 });
       }
     }
 
@@ -263,7 +275,7 @@ export const VerticalShopView: React.FC<Props> = ({
       const key = normalizeBrand(bName);
       if (key && !seen.has(key)) {
         seen.add(key);
-        result.push({ name: bName, logo: null });
+        result.push({ name: bName, logo: null, count: countMap.get(key) || 0 });
       }
     }
 
@@ -272,12 +284,20 @@ export const VerticalShopView: React.FC<Props> = ({
       const key = normalizeBrand(fb);
       if (!seen.has(key)) {
         seen.add(key);
-        result.push({ name: fb, logo: null });
+        result.push({ name: fb, logo: null, count: countMap.get(key) || 0 });
       }
     }
 
-    return result.slice(0, 8);
+    return result;
   }, [brands, shopProducts]);
+
+  const topBrands = useMemo(() => allBrands.slice(0, 10), [allBrands]);
+
+  const filteredModalBrands = useMemo(() => {
+    const q = brandFilter.trim().toLowerCase();
+    if (!q) return allBrands;
+    return allBrands.filter((b) => b.name.toLowerCase().includes(q));
+  }, [allBrands, brandFilter]);
 
   // Curated Deals of the Day matching Super Admin config strictly (hides if toggled OFF)
   const dealsProducts = useMemo(() => {
@@ -503,49 +523,141 @@ export const VerticalShopView: React.FC<Props> = ({
         </View>
       </View>
 
-      {/* 2. Full-Bleed Auto-Playing Hero Banner Carousel matching VerticalShopMobile.tsx */}
-      {activeBanner ? (
-        <TouchableOpacity
-          activeOpacity={0.92}
-          onPress={onBrowseAllCategories}
-          style={styles.bannerCard}
+      {/* 2. Animated Swipeable & Auto-Scrolling Hero Banner Carousel */}
+      {banners.length > 0 ? (
+        <View
+          onLayout={(e) => {
+            const w = Math.round(e.nativeEvent.layout.width);
+            if (w > 0 && Math.abs(w - bannerWidth) > 2) setBannerWidth(w);
+          }}
+          style={{ position: 'relative' }}
         >
-          <Animated.Image
-            source={{ uri: resolveImageUrl(activeBanner.image) }}
-            style={[styles.bannerImg, { opacity: bannerFade }, bannerParallaxStyle]}
-            resizeMode="cover"
-          />
-          <View style={styles.bannerOverlay} />
-          <View style={styles.bannerContent}>
-            <View style={styles.superDealPill}>
-              <Text style={styles.superDealText}>SUPER DEAL</Text>
-            </View>
-            <Text style={styles.bannerTitle} numberOfLines={2}>
-              {activeBanner.title}
-            </Text>
-            {activeBanner.subtitle ? (
-              <Text style={styles.bannerSub} numberOfLines={1}>
-                {activeBanner.subtitle}
-              </Text>
-            ) : null}
-          </View>
+          <Animated.ScrollView
+            ref={bannerScrollRef}
+            horizontal
+            pagingEnabled
+            decelerationRate="fast"
+            showsHorizontalScrollIndicator={false}
+            scrollEventThrottle={16}
+            onScrollBeginDrag={() => {
+              isBannerDraggingRef.current = true;
+            }}
+            onMomentumScrollEnd={(e) => {
+              isBannerDraggingRef.current = false;
+              const idx = Math.round((e.nativeEvent.contentOffset.x || 0) / bannerWidth);
+              setCurrentSlide(Math.max(0, Math.min(banners.length - 1, idx)));
+            }}
+            onScrollEndDrag={() => {
+              setTimeout(() => {
+                isBannerDraggingRef.current = false;
+              }, 1200);
+            }}
+            onScroll={Animated.event(
+              [{ nativeEvent: { contentOffset: { x: bannerScrollX } } }],
+              { useNativeDriver: false }
+            )}
+          >
+            {banners.map((b, idx) => {
+              const inputRange = [
+                (idx - 1) * bannerWidth,
+                idx * bannerWidth,
+                (idx + 1) * bannerWidth,
+              ];
+              const cardScale = bannerScrollX.interpolate({
+                inputRange,
+                outputRange: [0.94, 1, 0.94],
+                extrapolate: 'clamp',
+              });
+              const cardOpacity = bannerScrollX.interpolate({
+                inputRange,
+                outputRange: [0.72, 1, 0.72],
+                extrapolate: 'clamp',
+              });
+              const imgShiftX = bannerScrollX.interpolate({
+                inputRange,
+                outputRange: [-24, 0, 24],
+                extrapolate: 'clamp',
+              });
+              return (
+                <Animated.View
+                  key={b.id || `banner-${idx}`}
+                  style={{
+                    width: bannerWidth,
+                    opacity: cardOpacity,
+                    transform: [{ scale: cardScale }],
+                  }}
+                >
+                  <TouchableOpacity
+                    activeOpacity={0.92}
+                    onPress={onBrowseAllCategories}
+                    style={styles.bannerCard}
+                  >
+                    <Animated.Image
+                      source={{ uri: resolveImageUrl(b.image) }}
+                      style={[
+                        styles.bannerImg,
+                        bannerParallaxStyle,
+                        { transform: [...(bannerParallaxStyle?.transform || []), { translateX: imgShiftX }] },
+                      ]}
+                      resizeMode="cover"
+                    />
+                    <View style={styles.bannerOverlay} />
+                    <View style={styles.bannerContent}>
+                      <View style={styles.superDealPill}>
+                        <Text style={styles.superDealText}>SUPER DEAL</Text>
+                      </View>
+                      <Text style={styles.bannerTitle} numberOfLines={2}>
+                        {b.title}
+                      </Text>
+                      {b.subtitle ? (
+                        <Text style={styles.bannerSub} numberOfLines={1}>
+                          {b.subtitle}
+                        </Text>
+                      ) : null}
+                    </View>
+                  </TouchableOpacity>
+                </Animated.View>
+              );
+            })}
+          </Animated.ScrollView>
           {banners.length > 1 && (
             <View style={styles.bannerDots}>
-              {banners.map((_, idx) => (
-                <TouchableOpacity
-                  key={`bd-${idx}`}
-                  onPress={() => setCurrentSlide(idx)}
-                  style={[
-                    styles.bannerDot,
-                    currentSlide % banners.length === idx
-                      ? styles.bannerDotActive
-                      : styles.bannerDotInactive,
-                  ]}
-                />
-              ))}
+              {banners.map((_, idx) => {
+                const inputRange = [
+                  (idx - 1) * bannerWidth,
+                  idx * bannerWidth,
+                  (idx + 1) * bannerWidth,
+                ];
+                const dotWidth = bannerScrollX.interpolate({
+                  inputRange,
+                  outputRange: [6, 18, 6],
+                  extrapolate: 'clamp',
+                });
+                const dotOpacity = bannerScrollX.interpolate({
+                  inputRange,
+                  outputRange: [0.45, 1, 0.45],
+                  extrapolate: 'clamp',
+                });
+                return (
+                  <TouchableOpacity
+                    key={`bd-${idx}`}
+                    onPress={() => {
+                      setCurrentSlide(idx);
+                      bannerScrollRef.current?.scrollTo({ x: idx * bannerWidth, animated: true });
+                    }}
+                  >
+                    <Animated.View
+                      style={[
+                        styles.bannerDot,
+                        { width: dotWidth, opacity: dotOpacity, backgroundColor: COLORS.white },
+                      ]}
+                    />
+                  </TouchableOpacity>
+                );
+              })}
             </View>
           )}
-        </TouchableOpacity>
+        </View>
       ) : spotlight ? (
         <TouchableOpacity
           activeOpacity={0.92}
@@ -586,7 +698,7 @@ export const VerticalShopView: React.FC<Props> = ({
               <View style={styles.accentBar} />
               <Text style={styles.sectionTitle}>EXPLORE TOP BRANDS</Text>
             </View>
-            <TouchableOpacity onPress={() => onSearchBrand('')} style={styles.seeAllRow}>
+            <TouchableOpacity onPress={() => setAllBrandsModalOpen(true)} style={styles.seeAllRow}>
               <Text style={styles.seeAllTxt}>View All</Text>
               <ChevronRight size={12} color={COLORS.shopBlue} />
             </TouchableOpacity>
@@ -843,6 +955,113 @@ export const VerticalShopView: React.FC<Props> = ({
           </View>
         );
       })()}
+
+      {/* All Top Brands Modal (opened by Explore Top Brands → View All) */}
+      <Modal
+        visible={allBrandsModalOpen}
+        animationType="slide"
+        transparent
+        onRequestClose={() => setAllBrandsModalOpen(false)}
+      >
+        <View style={{ flex: 1, backgroundColor: 'rgba(15,23,42,0.5)', justifyContent: 'flex-end' }}>
+          <View
+            style={{
+              backgroundColor: COLORS.white,
+              borderTopLeftRadius: 24,
+              borderTopRightRadius: 24,
+              maxHeight: '82%',
+              paddingHorizontal: 16,
+              paddingTop: 16,
+              paddingBottom: 24,
+            }}
+          >
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
+              <Text style={{ fontSize: 16, fontWeight: '900', color: COLORS.graphite }}>
+                All Top Brands ({allBrands.length})
+              </Text>
+              <TouchableOpacity
+                onPress={() => {
+                  setAllBrandsModalOpen(false);
+                  setBrandFilter('');
+                }}
+                style={{ padding: 6, borderRadius: 99, backgroundColor: '#F1F5F9' }}
+              >
+                <X size={18} color={COLORS.graphite} />
+              </TouchableOpacity>
+            </View>
+
+            <View
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 8,
+                borderWidth: 1,
+                borderColor: COLORS.border,
+                borderRadius: 12,
+                paddingHorizontal: 12,
+                backgroundColor: '#F8FAFC',
+                marginBottom: 14,
+              }}
+            >
+              <Search size={15} color={COLORS.slate} />
+              <TextInput
+                value={brandFilter}
+                onChangeText={setBrandFilter}
+                placeholder="Search brands..."
+                style={{ flex: 1, paddingVertical: 9, fontSize: 13.5, color: COLORS.graphite }}
+              />
+              {brandFilter.length > 0 && (
+                <TouchableOpacity onPress={() => setBrandFilter('')}>
+                  <X size={14} color={COLORS.slate} />
+                </TouchableOpacity>
+              )}
+            </View>
+
+            <ScrollView showsVerticalScrollIndicator={false}>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
+                {filteredModalBrands.map((b) => {
+                  const bKey = normalizeBrand(b.name);
+                  const badgeColor = BRAND_COLORS[bKey] || COLORS.navy;
+                  return (
+                    <TouchableOpacity
+                      key={`mbrand-${b.name}`}
+                      activeOpacity={0.85}
+                      onPress={() => {
+                        setAllBrandsModalOpen(false);
+                        setBrandFilter('');
+                        onSearchBrand(b.name);
+                      }}
+                      style={{
+                        width: '30.5%',
+                        alignItems: 'center',
+                        paddingVertical: 12,
+                        paddingHorizontal: 6,
+                        borderRadius: 14,
+                        borderWidth: 1,
+                        borderColor: COLORS.border,
+                        backgroundColor: '#F8FAFC',
+                        gap: 6,
+                      }}
+                    >
+                      <View style={styles.brandLogoFrame}>
+                        <BrandLogo name={b.name} logo={b.logo} color={badgeColor} />
+                      </View>
+                      <Text style={{ fontSize: 11.5, fontWeight: '800', color: COLORS.graphite }} numberOfLines={1}>
+                        {b.name}
+                      </Text>
+                      {b.count > 0 && (
+                        <Text style={{ fontSize: 9.5, fontWeight: '700', color: COLORS.slate }}>
+                          {b.count} item{b.count === 1 ? '' : 's'}
+                        </Text>
+                      )}
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 };
