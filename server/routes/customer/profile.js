@@ -2,6 +2,7 @@ const express = require('express');
 const bcrypt = require('bcryptjs');
 const prisma = require('../../lib/prisma');
 const customerAuth = require('../../middleware/customerAuth');
+const { uploadToS3 } = require('../../lib/s3');
 
 const router = express.Router();
 
@@ -40,9 +41,31 @@ router.get('/', async (req, res) => {
 router.put('/', async (req, res) => {
   try {
     const { name, phone, avatar } = req.body || {};
+    let resolvedAvatar = avatar || undefined;
+
+    if (typeof avatar === 'string' && avatar.startsWith('data:image/')) {
+      const m = avatar.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
+      if (m) {
+        try {
+          const mime = m[1];
+          const ext = (mime.split('/')[1] || 'jpg').replace('jpeg', 'jpg');
+          const buf = Buffer.from(m[2], 'base64');
+          const uploaded = await uploadToS3({
+            key: `customers/avatars/${req.user.userId}_${Date.now()}.${ext}`,
+            body: buf,
+            contentType: mime,
+            isPrivate: false,
+          });
+          if (uploaded?.url) resolvedAvatar = uploaded.url;
+        } catch (s3Err) {
+          console.warn('[CustomerProfile] S3 avatar upload warning:', s3Err.message);
+        }
+      }
+    }
+
     const user = await prisma.user.update({
       where: { id: req.user.userId },
-      data: { name: name || undefined, phone: phone || undefined, avatar: avatar || undefined },
+      data: { name: name || undefined, phone: phone || undefined, avatar: resolvedAvatar },
       select: PUBLIC_FIELDS,
     });
     res.json({ user });

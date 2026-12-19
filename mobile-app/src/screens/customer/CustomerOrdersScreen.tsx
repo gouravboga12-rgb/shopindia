@@ -24,6 +24,7 @@ import {
   X,
   Phone,
   Bike,
+  ChevronLeft,
   ChevronRight,
   Store,
   Receipt,
@@ -64,6 +65,12 @@ export const CustomerOrdersScreen: React.FC = () => {
   const [selectedOrder, setSelectedOrder] = useState<any | null>(null);
   const [detailProduct, setDetailProduct] = useState<Product | null>(null);
   const [loadingProductId, setLoadingProductId] = useState<string | null>(null);
+
+  useEffect(() => {
+    setSelectedOrder(null);
+    setTrackingOrder(null);
+    setOrders([]);
+  }, [user?.id]);
 
   const [trackingOrder, setTrackingOrder] = useState<any | null>(null);
   const [trackData, setTrackData] = useState<any | null>(null);
@@ -344,6 +351,222 @@ export const CustomerOrdersScreen: React.FC = () => {
       ['assigned', 'arrived_pickup', 'picked_up', 'in_transit', 'out_for_delivery', 'arrived_customer', 'arrived'].includes(
         normalizedStage
       ));
+
+  if (selectedOrder) {
+    return (
+      <SafeAreaView style={styles.safe} edges={['top']}>
+        <View style={styles.detailPageHeader}>
+          <TouchableOpacity
+            onPress={() => setSelectedOrder(null)}
+            style={styles.detailBackBtn}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          >
+            <ChevronLeft size={20} color={COLORS.graphite} />
+            <Text style={styles.detailBackTxt}>Orders</Text>
+          </TouchableOpacity>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.modalTitle} numberOfLines={1}>
+              Order #{selectedOrder.orderNumber}
+            </Text>
+            {selectedOrder.createdAt && (
+              <Text style={{ fontSize: 11, color: COLORS.slate, marginTop: 1 }}>
+                Placed {new Date(selectedOrder.createdAt).toLocaleString()}
+              </Text>
+            )}
+          </View>
+        </View>
+
+        <ScrollView
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: 32 }}
+        >
+          <View style={styles.badgesWrap}>
+            <View
+              style={[
+                styles.statusPill,
+                isOrderTerminal(selectedOrder.status)
+                  ? String(selectedOrder.status).toLowerCase() === 'delivered'
+                    ? { backgroundColor: '#DCFCE7' }
+                    : { backgroundColor: '#FEE2E2' }
+                  : { backgroundColor: '#EFF6FF' },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.statusText,
+                  String(selectedOrder.status).toLowerCase() === 'delivered'
+                    ? { color: COLORS.success }
+                    : isOrderTerminal(selectedOrder.status)
+                    ? { color: COLORS.danger }
+                    : { color: COLORS.shopBlue },
+                ]}
+              >
+                {String(selectedOrder.status || 'placed').replace(/_/g, ' ').toUpperCase()}
+              </Text>
+            </View>
+            <View style={[styles.statusPill, { backgroundColor: '#F1F5F9' }]}>
+              <Text style={[styles.statusText, { color: COLORS.graphite }]}>
+                {String(selectedOrder.paymentStatus || '').toLowerCase() === 'paid' ? 'PAID' : 'COD'} •{' '}
+                {String(selectedOrder.paymentMethod || 'COD').toUpperCase()}
+              </Text>
+            </View>
+          </View>
+
+          <View style={styles.detailBox}>
+            <Text style={styles.detailBoxTitle}>Ordered Items ({(selectedOrder.items || []).length})</Text>
+            {(selectedOrder.items || []).map((it: any, idx: number) => {
+              const img =
+                it.product?.image || it.product?.images?.[0]?.url || it.image || '';
+              const pid = it.product?.id || it.productId;
+              return (
+                <TouchableOpacity
+                  key={it.id || pid || `od-${idx}`}
+                  activeOpacity={0.75}
+                  onPress={() => handleOpenOrderedProduct(it)}
+                  style={styles.detailItemRow}
+                >
+                  <SafeImage
+                    uri={img}
+                    fallbackType={selectedOrder.vertical === 'services' ? 'service' : selectedOrder.vertical === 'quick' ? 'quick' : 'shop'}
+                    style={styles.detailItemImg}
+                    resizeMode="cover"
+                  />
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.detailItemTitle} numberOfLines={2}>
+                      {it.title || it.product?.title || it.name || 'Item'}
+                    </Text>
+                    <Text style={styles.detailItemSub}>
+                      Qty {it.quantity} × ₹{Number(it.price || 0).toLocaleString('en-IN')}
+                    </Text>
+                  </View>
+                  <View style={{ alignItems: 'flex-end', gap: 4 }}>
+                    <Text style={styles.detailItemPrice}>
+                      ₹{Number((it.price || 0) * (it.quantity || 1)).toLocaleString('en-IN')}
+                    </Text>
+                    {loadingProductId === pid ? (
+                      <ActivityIndicator size="small" color={COLORS.navy} />
+                    ) : pid ? (
+                      <Text style={{ fontSize: 10, fontWeight: '800', color: COLORS.shopBlue }}>
+                        View Item ›
+                      </Text>
+                    ) : null}
+                  </View>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+
+          {selectedOrder.vendor?.businessName && (
+            <View style={styles.detailBox}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                <Store size={14} color={COLORS.navy} />
+                <Text style={styles.detailBoxTitle}>Seller / Service Store</Text>
+              </View>
+              <Text style={styles.detailMetaTxt}>
+                {selectedOrder.vendor.businessName}
+                {selectedOrder.vendor.city ? ` • ${selectedOrder.vendor.city}` : ''}
+              </Text>
+            </View>
+          )}
+
+          {selectedOrder.deliveryAddress && (
+            <View style={styles.detailBox}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                <MapPin size={14} color={COLORS.quickGreen} />
+                <Text style={styles.detailBoxTitle}>Delivery Address</Text>
+              </View>
+              <Text style={styles.detailMetaTxt}>
+                {[
+                  selectedOrder.deliveryAddress.street,
+                  selectedOrder.deliveryAddress.city,
+                  selectedOrder.deliveryAddress.state,
+                  selectedOrder.deliveryAddress.postalCode,
+                ]
+                  .filter(Boolean)
+                  .join(', ')}
+              </Text>
+            </View>
+          )}
+
+          <View style={styles.detailBox}>
+            <Text style={styles.detailBoxTitle}>Payment Summary</Text>
+            <View style={styles.sumRow}>
+              <Text style={styles.sumLbl}>Items Subtotal</Text>
+              <Text style={styles.sumVal}>₹{Number(selectedOrder.subtotal ?? selectedOrder.total ?? 0).toLocaleString('en-IN')}</Text>
+            </View>
+            {Number(selectedOrder.deliveryFee ?? selectedOrder.shippingFee ?? 0) > 0 && (
+              <View style={styles.sumRow}>
+                <Text style={styles.sumLbl}>Shipping / Delivery Fee</Text>
+                <Text style={styles.sumVal}>₹{Number(selectedOrder.deliveryFee ?? selectedOrder.shippingFee).toLocaleString('en-IN')}</Text>
+              </View>
+            )}
+            {Number(selectedOrder.platformFee || 0) > 0 && (
+              <View style={styles.sumRow}>
+                <Text style={styles.sumLbl}>Platform Fee</Text>
+                <Text style={styles.sumVal}>₹{Number(selectedOrder.platformFee).toLocaleString('en-IN')}</Text>
+              </View>
+            )}
+            {Number(selectedOrder.discount || 0) > 0 && (
+              <View style={styles.sumRow}>
+                <Text style={[styles.sumLbl, { color: COLORS.quickGreen }]}>Discount</Text>
+                <Text style={[styles.sumVal, { color: COLORS.quickGreen }]}>-₹{Number(selectedOrder.discount).toLocaleString('en-IN')}</Text>
+              </View>
+            )}
+            <View style={[styles.sumRow, { borderTopWidth: 1, borderTopColor: COLORS.border, paddingTop: 6, marginTop: 2 }]}>
+              <Text style={[styles.sumLbl, { fontWeight: '900', color: COLORS.graphite }]}>Order Total</Text>
+              <Text style={[styles.sumVal, { fontWeight: '900', fontSize: 15, color: COLORS.navy }]}>
+                ₹{Number(selectedOrder.total || 0).toLocaleString('en-IN')}
+              </Text>
+            </View>
+          </View>
+
+          {selectedOrder.delivery?.deliveryOtp && !isOrderTerminal(selectedOrder.status) && (
+            <View style={styles.otpBanner}>
+              <Text style={styles.otpText}>
+                Delivery Verification OTP: {selectedOrder.delivery.deliveryOtp}
+              </Text>
+            </View>
+          )}
+
+          <View style={{ flexDirection: 'row', gap: 10 }}>
+            <TouchableOpacity
+              onPress={() => handleShareReceipt(selectedOrder)}
+              style={[styles.detailsModalBtn, { backgroundColor: '#F1F5F9', flex: 1 }]}
+            >
+              <Share2 size={14} color={COLORS.graphite} />
+              <Text style={[styles.detailsModalBtnTxt, { color: COLORS.graphite }]}>Share Receipt</Text>
+            </TouchableOpacity>
+            {!isOrderTerminal(selectedOrder.status) && (
+              <TouchableOpacity
+                onPress={() => {
+                  const ord = selectedOrder;
+                  setSelectedOrder(null);
+                  setTrackingOrder(ord);
+                }}
+                style={[styles.detailsModalBtn, { backgroundColor: COLORS.navy, flex: 1 }]}
+              >
+                <MapPin size={14} color={COLORS.white} />
+                <Text style={[styles.detailsModalBtnTxt, { color: COLORS.white }]}>Track Live</Text>
+              </TouchableOpacity>
+            )}
+          </View>
+        </ScrollView>
+
+        <ProductDetailModal
+          product={detailProduct}
+          visible={Boolean(detailProduct)}
+          qtyInCart={detailProduct ? getItemQty(detailProduct.id) : 0}
+          onClose={() => setDetailProduct(null)}
+          onAddToCart={(p) => addToCart(p, 1)}
+          onUpdateQty={updateQty}
+          onBuyNow={(p) => {
+            if (getItemQty(p.id) === 0) addToCart(p, 1);
+            setDetailProduct(null);
+          }}
+        />
+      </SafeAreaView>
+    );
+  }
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
@@ -696,207 +919,6 @@ export const CustomerOrdersScreen: React.FC = () => {
         </View>
       </Modal>
 
-      {/* Full Order Details Modal (Opens when tapping Ordered Items or Order Details button) */}
-      <Modal
-        visible={Boolean(selectedOrder)}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setSelectedOrder(null)}
-      >
-        <View style={styles.modalBackdrop}>
-          <View style={styles.modalCard}>
-            <View style={styles.modalTop}>
-              <View>
-                <Text style={styles.modalTitle}>Order #{selectedOrder?.orderNumber}</Text>
-                {selectedOrder?.createdAt && (
-                  <Text style={{ fontSize: 11, color: COLORS.slate, marginTop: 2 }}>
-                    Placed {new Date(selectedOrder.createdAt).toLocaleString()}
-                  </Text>
-                )}
-              </View>
-              <TouchableOpacity onPress={() => setSelectedOrder(null)}>
-                <X size={20} color={COLORS.graphite} />
-              </TouchableOpacity>
-            </View>
-
-            {selectedOrder && (
-              <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ gap: 12, paddingBottom: 10 }}>
-                <View style={styles.badgesWrap}>
-                  <View
-                    style={[
-                      styles.statusPill,
-                      isOrderTerminal(selectedOrder.status)
-                        ? String(selectedOrder.status).toLowerCase() === 'delivered'
-                          ? { backgroundColor: '#DCFCE7' }
-                          : { backgroundColor: '#FEE2E2' }
-                        : { backgroundColor: '#EFF6FF' },
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.statusText,
-                        String(selectedOrder.status).toLowerCase() === 'delivered'
-                          ? { color: COLORS.success }
-                          : isOrderTerminal(selectedOrder.status)
-                          ? { color: COLORS.danger }
-                          : { color: COLORS.shopBlue },
-                      ]}
-                    >
-                      {String(selectedOrder.status || 'placed').replace(/_/g, ' ').toUpperCase()}
-                    </Text>
-                  </View>
-                  <View style={[styles.statusPill, { backgroundColor: '#F1F5F9' }]}>
-                    <Text style={[styles.statusText, { color: COLORS.graphite }]}>
-                      {String(selectedOrder.paymentStatus || '').toLowerCase() === 'paid' ? 'PAID' : 'COD'} •{' '}
-                      {String(selectedOrder.paymentMethod || 'COD').toUpperCase()}
-                    </Text>
-                  </View>
-                </View>
-
-                <View style={styles.detailBox}>
-                  <Text style={styles.detailBoxTitle}>Ordered Items ({(selectedOrder.items || []).length})</Text>
-                  {(selectedOrder.items || []).map((it: any, idx: number) => {
-                    const img =
-                      it.product?.image || it.product?.images?.[0]?.url || it.image || '';
-                    const pid = it.product?.id || it.productId;
-                    return (
-                      <TouchableOpacity
-                        key={it.id || pid || `od-${idx}`}
-                        activeOpacity={0.75}
-                        onPress={() => handleOpenOrderedProduct(it)}
-                        style={styles.detailItemRow}
-                      >
-                        <SafeImage
-                          uri={img}
-                          fallbackType={selectedOrder.vertical === 'services' ? 'service' : selectedOrder.vertical === 'quick' ? 'quick' : 'shop'}
-                          style={styles.detailItemImg}
-                          resizeMode="cover"
-                        />
-                        <View style={{ flex: 1 }}>
-                          <Text style={styles.detailItemTitle} numberOfLines={2}>
-                            {it.title || it.product?.title || it.name || 'Item'}
-                          </Text>
-                          <Text style={styles.detailItemSub}>
-                            Qty {it.quantity} × ₹{Number(it.price || 0).toLocaleString('en-IN')}
-                          </Text>
-                        </View>
-                        <View style={{ alignItems: 'flex-end', gap: 4 }}>
-                          <Text style={styles.detailItemPrice}>
-                            ₹{Number((it.price || 0) * (it.quantity || 1)).toLocaleString('en-IN')}
-                          </Text>
-                          {loadingProductId === pid ? (
-                            <ActivityIndicator size="small" color={COLORS.navy} />
-                          ) : pid ? (
-                            <Text style={{ fontSize: 10, fontWeight: '800', color: COLORS.shopBlue }}>
-                              View Item ›
-                            </Text>
-                          ) : null}
-                        </View>
-                      </TouchableOpacity>
-                    );
-                  })}
-                </View>
-
-                {selectedOrder.vendor?.businessName && (
-                  <View style={styles.detailBox}>
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                      <Store size={14} color={COLORS.navy} />
-                      <Text style={styles.detailBoxTitle}>Seller / Service Store</Text>
-                    </View>
-                    <Text style={styles.detailMetaTxt}>
-                      {selectedOrder.vendor.businessName}
-                      {selectedOrder.vendor.city ? ` • ${selectedOrder.vendor.city}` : ''}
-                    </Text>
-                  </View>
-                )}
-
-                {selectedOrder.deliveryAddress && (
-                  <View style={styles.detailBox}>
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                      <MapPin size={14} color={COLORS.quickGreen} />
-                      <Text style={styles.detailBoxTitle}>Delivery Address</Text>
-                    </View>
-                    <Text style={styles.detailMetaTxt}>
-                      {[
-                        selectedOrder.deliveryAddress.street,
-                        selectedOrder.deliveryAddress.city,
-                        selectedOrder.deliveryAddress.state,
-                        selectedOrder.deliveryAddress.postalCode,
-                      ]
-                        .filter(Boolean)
-                        .join(', ')}
-                    </Text>
-                  </View>
-                )}
-
-                <View style={styles.detailBox}>
-                  <Text style={styles.detailBoxTitle}>Payment Summary</Text>
-                  <View style={styles.sumRow}>
-                    <Text style={styles.sumLbl}>Items Subtotal</Text>
-                    <Text style={styles.sumVal}>₹{Number(selectedOrder.subtotal ?? selectedOrder.total ?? 0).toLocaleString('en-IN')}</Text>
-                  </View>
-                  {Number(selectedOrder.deliveryFee ?? selectedOrder.shippingFee ?? 0) > 0 && (
-                    <View style={styles.sumRow}>
-                      <Text style={styles.sumLbl}>Shipping / Delivery Fee</Text>
-                      <Text style={styles.sumVal}>₹{Number(selectedOrder.deliveryFee ?? selectedOrder.shippingFee).toLocaleString('en-IN')}</Text>
-                    </View>
-                  )}
-                  {Number(selectedOrder.platformFee || 0) > 0 && (
-                    <View style={styles.sumRow}>
-                      <Text style={styles.sumLbl}>Platform Fee</Text>
-                      <Text style={styles.sumVal}>₹{Number(selectedOrder.platformFee).toLocaleString('en-IN')}</Text>
-                    </View>
-                  )}
-                  {Number(selectedOrder.discount || 0) > 0 && (
-                    <View style={styles.sumRow}>
-                      <Text style={[styles.sumLbl, { color: COLORS.quickGreen }]}>Discount</Text>
-                      <Text style={[styles.sumVal, { color: COLORS.quickGreen }]}>-₹{Number(selectedOrder.discount).toLocaleString('en-IN')}</Text>
-                    </View>
-                  )}
-                  <View style={[styles.sumRow, { borderTopWidth: 1, borderTopColor: COLORS.border, paddingTop: 6, marginTop: 2 }]}>
-                    <Text style={[styles.sumLbl, { fontWeight: '900', color: COLORS.graphite }]}>Order Total</Text>
-                    <Text style={[styles.sumVal, { fontWeight: '900', fontSize: 15, color: COLORS.navy }]}>
-                      ₹{Number(selectedOrder.total || 0).toLocaleString('en-IN')}
-                    </Text>
-                  </View>
-                </View>
-
-                {selectedOrder.delivery?.deliveryOtp && !isOrderTerminal(selectedOrder.status) && (
-                  <View style={styles.otpBanner}>
-                    <Text style={styles.otpText}>
-                      Delivery Verification OTP: {selectedOrder.delivery.deliveryOtp}
-                    </Text>
-                  </View>
-                )}
-
-                <View style={{ flexDirection: 'row', gap: 10 }}>
-                  <TouchableOpacity
-                    onPress={() => handleShareReceipt(selectedOrder)}
-                    style={[styles.detailsModalBtn, { backgroundColor: '#F1F5F9', flex: 1 }]}
-                  >
-                    <Share2 size={14} color={COLORS.graphite} />
-                    <Text style={[styles.detailsModalBtnTxt, { color: COLORS.graphite }]}>Share Receipt</Text>
-                  </TouchableOpacity>
-                  {!isOrderTerminal(selectedOrder.status) && (
-                    <TouchableOpacity
-                      onPress={() => {
-                        const ord = selectedOrder;
-                        setSelectedOrder(null);
-                        setTrackingOrder(ord);
-                      }}
-                      style={[styles.detailsModalBtn, { backgroundColor: COLORS.navy, flex: 1 }]}
-                    >
-                      <MapPin size={14} color={COLORS.white} />
-                      <Text style={[styles.detailsModalBtnTxt, { color: COLORS.white }]}>Track Live</Text>
-                    </TouchableOpacity>
-                  )}
-                </View>
-              </ScrollView>
-            )}
-          </View>
-        </View>
-      </Modal>
-
       <ProductDetailModal
         product={detailProduct}
         visible={Boolean(detailProduct)}
@@ -915,6 +937,24 @@ export const CustomerOrdersScreen: React.FC = () => {
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: COLORS.bg },
+  detailPageHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: COLORS.white,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.border,
+  },
+  detailBackBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+    paddingVertical: 4,
+    paddingRight: 8,
+  },
+  detailBackTxt: { fontSize: 13.5, fontWeight: '700', color: COLORS.graphite },
   header: {
     backgroundColor: COLORS.white,
     paddingHorizontal: 16,

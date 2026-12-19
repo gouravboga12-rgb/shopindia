@@ -3,6 +3,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Alert } from 'react-native';
 import * as Location from 'expo-location';
 import { api } from '../api/client';
+import { useAuth } from './AuthContext';
 import type { CartItem, Product, VerticalType } from '../types';
 
 const CART_STORAGE_KEY = 'shopindia_cart_v1';
@@ -47,16 +48,19 @@ const DEFAULT_LOCATION: SelectedLocation = {
 const CartContext = createContext<CartContextValue | null>(null);
 
 export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { user } = useAuth();
+  const cartStorageKey = `${CART_STORAGE_KEY}_${user?.id || 'guest'}`;
   const [items, setItems] = useState<CartItem[]>([]);
   const [activeVertical, setActiveVertical] = useState<VerticalType>('shop');
   const [selectedLocation, setSelectedLocationState] = useState<SelectedLocation>(DEFAULT_LOCATION);
   const [pendingProductId, setPendingProductId] = useState<string | null>(null);
 
   useEffect(() => {
+    setItems([]);
     (async () => {
       try {
         const [rawCart, rawLoc] = await Promise.all([
-          AsyncStorage.getItem(CART_STORAGE_KEY),
+          AsyncStorage.getItem(cartStorageKey),
           AsyncStorage.getItem(LOCATION_STORAGE_KEY),
         ]);
         if (rawCart) {
@@ -80,11 +84,14 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
         // Ignore storage read errors
       }
     })();
-  }, []);
+  }, [cartStorageKey]);
 
-  const persistCart = useCallback((next: CartItem[]) => {
-    AsyncStorage.setItem(CART_STORAGE_KEY, JSON.stringify(next)).catch(() => {});
-  }, []);
+  const persistCart = useCallback(
+    (next: CartItem[]) => {
+      AsyncStorage.setItem(cartStorageKey, JSON.stringify(next)).catch(() => {});
+    },
+    [cartStorageKey]
+  );
 
   const setSelectedLocation = useCallback((loc: SelectedLocation) => {
     setSelectedLocationState(loc);
@@ -288,8 +295,8 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const clearCart = useCallback(() => {
     setItems([]);
-    AsyncStorage.removeItem(CART_STORAGE_KEY).catch(() => {});
-  }, []);
+    AsyncStorage.removeItem(cartStorageKey).catch(() => {});
+  }, [cartStorageKey]);
 
   const getItemQty = useCallback(
     (productIdOrKey: string) =>

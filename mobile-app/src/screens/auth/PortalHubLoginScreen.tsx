@@ -530,7 +530,15 @@ export const PortalHubLoginScreen: React.FC = () => {
           <View style={styles.welcomeCtaGroup}>
             <TouchableOpacity
               activeOpacity={0.88}
-              onPress={continueAsGuest}
+              onPress={() => {
+                setShowCustomerWelcome(false);
+                setIsCustomerSignup(false);
+                setCustomerSignupStep('form');
+                setForgotMode('none');
+                setPendingGoogleSignup(null);
+                setError(null);
+                setSuccessNotice(null);
+              }}
               style={styles.welcomePrimaryBtn}
             >
               <Text style={styles.welcomePrimaryText}>Get Started</Text>
@@ -541,13 +549,16 @@ export const PortalHubLoginScreen: React.FC = () => {
               activeOpacity={0.85}
               onPress={() => {
                 setShowCustomerWelcome(false);
-                setIsCustomerSignup(false);
+                setIsCustomerSignup(true);
+                setCustomerSignupStep('form');
                 setForgotMode('none');
+                setPendingGoogleSignup(null);
                 setError(null);
+                setSuccessNotice(null);
               }}
               style={styles.welcomeSecondaryBtn}
             >
-              <Text style={styles.welcomeSecondaryText}>Sign In</Text>
+              <Text style={styles.welcomeSecondaryText}>Sign Up</Text>
             </TouchableOpacity>
           </View>
         </ScrollView>

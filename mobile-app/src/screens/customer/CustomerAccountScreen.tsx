@@ -125,6 +125,17 @@ export const CustomerAccountScreen: React.FC = () => {
   const [sendingTicket, setSendingTicket] = useState(false);
 
   useEffect(() => {
+    setProfAvatar('');
+    setProfName('');
+    setProfPhone('');
+    setAddresses([]);
+    setWishlist([]);
+    setServerNotifs([]);
+    setTickets([]);
+    setActiveTicket(null);
+  }, [user?.id]);
+
+  useEffect(() => {
     if (route.params?.initialSection) {
       setSection(route.params.initialSection);
     }
@@ -184,30 +195,48 @@ export const CustomerAccountScreen: React.FC = () => {
     loadAccount();
   }, [loadAccount]);
 
-  const handlePickAvatar = async () => {
+  const launchAvatarPicker = async (source: 'camera' | 'gallery') => {
     if (isGuest || !isAuthenticated) return;
-    const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (!perm.granted) {
-      Alert.alert('Permission Needed', 'Allow gallery access to update your profile photo.');
-      return;
+    if (source === 'camera') {
+      const perm = await ImagePicker.requestCameraPermissionsAsync();
+      if (!perm.granted) {
+        Alert.alert('Permission Needed', 'Allow camera access to take a profile photo.');
+        return;
+      }
     }
-    const pick = await ImagePicker.launchImageLibraryAsync({
+    const pickerOpts: ImagePicker.ImagePickerOptions = {
       mediaTypes: ['images'],
       allowsEditing: true,
       aspect: [1, 1],
-      quality: 0.55,
+      quality: 0.45,
       base64: true,
-    });
+    };
+    const pick =
+      source === 'camera'
+        ? await ImagePicker.launchCameraAsync(pickerOpts)
+        : await ImagePicker.launchImageLibraryAsync(pickerOpts);
     if (pick.canceled || !pick.assets?.[0]?.base64) return;
     const asset = pick.assets[0];
     const dataUri = `data:${asset.mimeType || 'image/jpeg'};base64,${asset.base64}`;
+    const prevAvatar = profAvatar;
     setProfAvatar(dataUri);
     try {
-      await api.put('/api/customer/profile', { avatar: dataUri });
+      const res = await api.put<{ user?: { avatar?: string } }>('/api/customer/profile', { avatar: dataUri });
+      if (res?.user?.avatar) setProfAvatar(res.user.avatar);
       showInAppBanner({ title: 'Avatar Updated', body: 'Your profile photo has been saved.' });
     } catch (err: any) {
+      setProfAvatar(prevAvatar);
       Alert.alert('Upload Error', err?.message || 'Could not update profile photo.');
     }
+  };
+
+  const handlePickAvatar = () => {
+    if (isGuest || !isAuthenticated) return;
+    Alert.alert('Update Profile Photo', 'Choose photo source:', [
+      { text: 'Take Photo (Camera)', onPress: () => void launchAvatarPicker('camera') },
+      { text: 'Choose from Gallery', onPress: () => void launchAvatarPicker('gallery') },
+      { text: 'Cancel', style: 'cancel' },
+    ]);
   };
 
   const handleMarkAllRead = async () => {
