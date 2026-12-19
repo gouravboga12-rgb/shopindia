@@ -4,6 +4,8 @@ const jwt     = require('jsonwebtoken');
 const multer  = require('multer');
 const prisma  = require('../../lib/prisma');
 const { uploadToS3 } = require('../../lib/s3');
+const { geocodeIndianAddress } = require('../../lib/geocode');
+const { isValidCoordPair } = require('../../lib/riderEligibility');
 const loginRateLimiter = require('../../middleware/loginRateLimiter');
 const {
   sendRegistrationOtp,
@@ -139,8 +141,18 @@ router.post('/register', async (req, res) => {
     const city = req.body.city || (address ? address.city : undefined);
     const state = req.body.state || (address ? address.state : undefined);
     const pincode = req.body.pincode || (address ? address.pincode : undefined);
-    const lat = req.body.lat !== undefined && req.body.lat !== null && req.body.lat !== '' ? parseFloat(req.body.lat) : null;
-    const lng = req.body.lng !== undefined && req.body.lng !== null && req.body.lng !== '' ? parseFloat(req.body.lng) : null;
+    let lat = req.body.lat !== undefined && req.body.lat !== null && req.body.lat !== '' ? parseFloat(req.body.lat) : null;
+    let lng = req.body.lng !== undefined && req.body.lng !== null && req.body.lng !== '' ? parseFloat(req.body.lng) : null;
+    if (!isValidCoordPair(lat, lng) && (street || city || pincode)) {
+      const geo = await geocodeIndianAddress({ line1: street, city, state, pincode }).catch(() => null);
+      if (geo) {
+        lat = Math.round(geo.lat * 1000000) / 1000000;
+        lng = Math.round(geo.lng * 1000000) / 1000000;
+      } else {
+        lat = null;
+        lng = null;
+      }
+    }
     // Default delivery radius to 6 km (max 6 km across vendor panels)
     const rawRadius = req.body.deliveryRadiusKm !== undefined && req.body.deliveryRadiusKm !== null ? parseFloat(req.body.deliveryRadiusKm) : 6;
     const deliveryRadiusKm = isNaN(rawRadius) || rawRadius <= 0 ? 6 : Math.min(6, Math.max(5, rawRadius));

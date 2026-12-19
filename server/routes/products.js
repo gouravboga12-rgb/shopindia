@@ -10,6 +10,11 @@
 
 const express = require('express');
 const prisma = require('../lib/prisma');
+const {
+  doesRiderMatchServiceSkills,
+  calcHaversineKm,
+  normalizeServiceRadiusKm,
+} = require('../lib/riderEligibility');
 
 const router = express.Router();
 
@@ -31,19 +36,35 @@ function haversineDistanceKm(lat1, lon1, lat2, lon2) {
 }
 
 /**
- * Normalizes service categories/tags into canonical technician skill tags
+ * Single-source-of-truth technician availability check for storefront Services.
+ * Shares skill matching (Category UUID, slug, name, keyword synonyms) and
+ * strict radius validation with rider dispatch (server/lib/riderEligibility.js).
  */
-function getServiceSkillTag(category, tags, name) {
-  const text = `${category || ''} ${(tags || []).join(' ')} ${name || ''}`.toLowerCase();
-  if (text.includes('ac ') || text.includes('air condition') || text.includes('hvac')) return 'ac_service';
-  if (text.includes('electric') || text.includes('wiring') || text.includes('switch') || text.includes('fan')) return 'electrician';
-  if (text.includes('plumb') || text.includes('pipe') || text.includes('tap') || text.includes('leak') || text.includes('geyser')) return 'plumbing';
-  if (text.includes('clean') || text.includes('sanitize') || text.includes('wash') || text.includes('pest')) return 'cleaning';
-  if (text.includes('salon') || text.includes('groom') || text.includes('spa') || text.includes('facial') || text.includes('haircut')) return 'salon';
-  if (text.includes('car') || text.includes('bike') || text.includes('vehicle') || text.includes('mechanic') || text.includes('towing') || text.includes('battery')) return 'vehicle_service';
-  if (text.includes('paint')) return 'painting';
-  if (text.includes('carpent')) return 'carpentry';
-  return 'general_service';
+function isTechnicianAvailableForService({ tech, product, customerLat, customerLng, customerCity }) {
+  const hasSkill = doesRiderMatchServiceSkills(tech.skills, {
+    items: [
+      {
+        name: product.name,
+        categoryId: product.categoryId || product.category?.id || null,
+        categorySlug: product.category?.slug || null,
+        categoryName: product.category?.name || null,
+        tags: product.tags || [],
+      },
+    ],
+    pickupName: product.name,
+  });
+  if (!hasSkill) return false;
+
+  if (customerLat !== null && customerLng !== null) {
+    const techDist = calcHaversineKm(customerLat, customerLng, tech.currentLat, tech.currentLng);
+    return techDist !== null && techDist <= normalizeServiceRadiusKm(tech.serviceRadiusKm);
+  }
+
+  if (customerCity && tech.address) {
+    return tech.address.toLowerCase().includes(customerCity);
+  }
+
+  return false;
 }
 
 /**
@@ -234,7 +255,8 @@ router.get('/vertical-availability', async (req, res) => {
           name: true,
           tags: true,
           fulfillmentType: true,
-          category: { select: { name: true } },
+          categoryId: true,
+          category: { select: { id: true, name: true, slug: true } },
           vendor: {
             select: {
               isActive: true,
@@ -314,24 +336,9 @@ router.get('/vertical-availability', async (req, res) => {
           services = true;
           continue;
         }
-        const requiredSkill = getServiceSkillTag(p.category?.name, p.tags, p.name);
-        const hasTech = technicians.some((tech) => {
-          const hasSkill =
-            !tech.skills ||
-            tech.skills.length === 0 ||
-            tech.skills.some((s) => {
-              const sl = s.toLowerCase();
-              return sl.includes(requiredSkill) || requiredSkill.includes(sl) || sl === 'all';
-            });
-          if (!hasSkill) return false;
-          if (customerLat !== null && customerLng !== null && tech.currentLat != null && tech.currentLng != null) {
-            return haversineDistanceKm(customerLat, customerLng, tech.currentLat, tech.currentLng) <= (tech.serviceRadiusKm || 25);
-          }
-          if (customerCity && tech.address) {
-            return tech.address.toLowerCase().includes(customerCity);
-          }
-          return false;
-        });
+        const hasTech = technicians.some((tech) =>
+          isTechnicianAvailableForService({ tech, product: p, customerLat, customerLng, customerCity })
+        );
         if (hasTech) services = true;
       }
     }
@@ -468,34 +475,10 @@ router.get('/', async (req, res) => {
       let nearbyTechniciansCount = 0;
 
       if (vertical === 'services') {
-        const requiredSkill = getServiceSkillTag(p.category?.name, p.tags, p.name);
-
         if ((customerLat !== null && customerLng !== null) || customerCity || customerPincode) {
-          const matchingTechnicians = technicians.filter((tech) => {
-            // Check skill coverage
-            const hasSkill =
-              !tech.skills ||
-              tech.skills.length === 0 ||
-              tech.skills.some((s) => {
-                const sl = s.toLowerCase();
-                return sl.includes(requiredSkill) || requiredSkill.includes(sl) || sl === 'all';
-              });
-            if (!hasSkill) return false;
-
-            // Check geographical radius coverage
-            if (customerLat !== null && customerLng !== null && tech.currentLat != null && tech.currentLng != null) {
-              const techDist = haversineDistanceKm(customerLat, customerLng, tech.currentLat, tech.currentLng);
-              const techRadius = tech.serviceRadiusKm || 25;
-              return techDist <= techRadius;
-            }
-
-            // Fallback: match address/city string
-            if (customerCity && tech.address) {
-              return tech.address.toLowerCase().includes(customerCity);
-            }
-
-            return false;
-          });
+          const matchingTechnicians = technicians.filter((tech) =>
+            isTechnicianAvailableForService({ tech, product: p, customerLat, customerLng, customerCity })
+          );
 
           nearbyTechniciansCount = matchingTechnicians.length;
           isServiceAvailable = matchingTechnicians.length > 0;

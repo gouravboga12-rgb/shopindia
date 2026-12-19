@@ -13,6 +13,8 @@ const { notifyNewOrder, notifyOrderStatus, broadcastCaptainLocation } = require(
 const { uploadToS3 } = require('../lib/s3');
 const { buildAuthoritativeQuote } = require('../lib/quoteEngine');
 const { cancelShiprocketOrder } = require('../lib/shiprocket');
+const { geocodeIndianAddress } = require('../lib/geocode');
+const { isValidCoordPair } = require('../lib/riderEligibility');
 
 const router = express.Router();
 
@@ -804,8 +806,24 @@ router.post('/', async (req, res) => {
 
       // Auto-create Delivery record and broadcast to nearby riders ONLY for Quick Shopping
       if (groupIsQuickOrder && gVendorId && vendorRecord) {
-        const pickupLat = vendorRecord.lat ?? null;
-        const pickupLng = vendorRecord.lng ?? null;
+        let pickupLat = vendorRecord.lat ?? null;
+        let pickupLng = vendorRecord.lng ?? null;
+        if (!isValidCoordPair(pickupLat, pickupLng)) {
+          const vendorGeo = await geocodeIndianAddress({
+            line1: vendorRecord.street,
+            city: vendorRecord.city,
+            state: vendorRecord.state,
+            pincode: vendorRecord.pincode,
+          }).catch(() => null);
+          if (vendorGeo) {
+            pickupLat = Math.round(vendorGeo.lat * 1000000) / 1000000;
+            pickupLng = Math.round(vendorGeo.lng * 1000000) / 1000000;
+            prisma.vendor.update({
+              where: { id: gVendorId },
+              data: { lat: pickupLat, lng: pickupLng },
+            }).catch(() => {});
+          }
+        }
         const dropoffLat = orderLat ?? null;
         const dropoffLng = orderLng ?? null;
         const pickupAddress = [vendorRecord.street, vendorRecord.city, vendorRecord.state, vendorRecord.pincode].filter(Boolean).join(', ') || 'Merchant Store Address';

@@ -109,6 +109,11 @@ router.post('/check-rate', async (req, res) => {
  */
 router.post('/create-shipment', verifyToken, async (req, res) => {
   try {
+    const allowedRoles = new Set(['vendor', 'super_admin', 'regional_admin', 'branch_manager']);
+    if (!req.user?.role || !allowedRoles.has(req.user.role)) {
+      return res.status(403).json({ error: 'Forbidden: insufficient permissions to create shipments.' });
+    }
+
     const { orderId } = req.body;
     if (!orderId) {
       return res.status(400).json({ error: 'Order ID is required.' });
@@ -137,6 +142,11 @@ router.post('/create-shipment', verifyToken, async (req, res) => {
 
     if (!order) {
       return res.status(404).json({ error: 'Order not found.' });
+    }
+
+    // Strict vendor isolation: vendors may only book shipments for their own orders
+    if (req.user.role === 'vendor' && order.vendorId !== req.user.vendorId) {
+      return res.status(403).json({ error: 'Forbidden: you can only create shipments for your own store orders.' });
     }
 
     if (order.shiprocketShipment?.awbCode) {

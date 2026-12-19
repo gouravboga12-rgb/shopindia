@@ -464,7 +464,7 @@ const CustomerHomeContent: React.FC = () => {
           {/* Card 1: ShopIndia Logo */}
           {(() => {
             const available = verticalAvailability.shop;
-            const active = available && activeVertical === 'shop';
+            const active = activeVertical === 'shop';
             return (
               <TouchableOpacity
                 activeOpacity={0.85}
@@ -472,18 +472,18 @@ const CustomerHomeContent: React.FC = () => {
                 style={[
                   styles.modePill,
                   styles.modePillCenter,
-                  !available
-                    ? styles.modePillDisabled
-                    : active
-                      ? {
-                          backgroundColor: '#000000',
-                          borderColor: '#27272A',
-                          borderWidth: 1.5,
-                          shadowColor: '#000000',
-                          shadowOpacity: 0.25,
-                          shadowRadius: 6,
-                          elevation: 3,
-                        }
+                  active
+                    ? {
+                        backgroundColor: '#000000',
+                        borderColor: '#27272A',
+                        borderWidth: 1.5,
+                        shadowColor: '#000000',
+                        shadowOpacity: 0.25,
+                        shadowRadius: 6,
+                        elevation: 3,
+                      }
+                    : !available
+                      ? styles.modePillDisabled
                       : {
                           backgroundColor: COLORS.white,
                           borderColor: '#E2E8F0',
@@ -491,7 +491,7 @@ const CustomerHomeContent: React.FC = () => {
                 ]}
               >
                 <View style={styles.modeColumnWrap}>
-                  <View style={[styles.shopWordmarkWrap, !available && { opacity: 0.65 }]}>
+                  <View style={[styles.shopWordmarkWrap, !available && !active && { opacity: 0.65 }]}>
                     <Svg width={90} height={available ? 32 : 24} viewBox="0 0 120 38">
                       <SvgText
                         x="60"
@@ -500,24 +500,24 @@ const CustomerHomeContent: React.FC = () => {
                         fontSize="18.5"
                         fontWeight="900"
                         letterSpacing="-0.3"
-                        fill={!available ? '#64748B' : active ? '#FFFFFF' : '#000000'}
+                        fill={active ? '#FFFFFF' : !available ? '#64748B' : '#000000'}
                       >
                         ShopIndia
                       </SvgText>
                       <Path
                         d="M34 26 C48 34, 72 34, 86 26 C72 31, 48 31, 34 26 Z"
-                        fill={!available ? '#94A3B8' : active ? '#FBBF24' : '#EA580C'}
+                        fill={active ? '#FBBF24' : !available ? '#94A3B8' : '#EA580C'}
                       />
                       <Path
                         d="M32 28.5 Q34 25 37.5 26"
-                        stroke={!available ? '#94A3B8' : active ? '#FBBF24' : '#EA580C'}
+                        stroke={active ? '#FBBF24' : !available ? '#94A3B8' : '#EA580C'}
                         strokeWidth="1.8"
                         strokeLinecap="round"
                         fill="none"
                       />
                       <Path
                         d="M88 28.5 Q86 25 82.5 26"
-                        stroke={!available ? '#94A3B8' : active ? '#FBBF24' : '#EA580C'}
+                        stroke={active ? '#FBBF24' : !available ? '#94A3B8' : '#EA580C'}
                         strokeWidth="1.8"
                         strokeLinecap="round"
                         fill="none"
@@ -525,8 +525,15 @@ const CustomerHomeContent: React.FC = () => {
                     </Svg>
                   </View>
                   {!available && (
-                    <View style={styles.comingSoonBadge}>
-                      <Text style={styles.comingSoonText}>Coming Soon</Text>
+                    <View
+                      style={[
+                        styles.comingSoonBadge,
+                        active && { backgroundColor: 'rgba(255,255,255,0.22)' },
+                      ]}
+                    >
+                      <Text style={[styles.comingSoonText, active && { color: COLORS.white }]}>
+                        Coming Soon
+                      </Text>
                     </View>
                   )}
                 </View>
@@ -538,25 +545,26 @@ const CustomerHomeContent: React.FC = () => {
           {/* Card 2: Quick Delivery */}
           {(() => {
             const available = verticalAvailability.quick;
-            const active = available && activeVertical === 'quick';
+            const active = activeVertical === 'quick';
             return (
               <TouchableOpacity
                 activeOpacity={0.85}
                 onPress={() => switchVertical('quick')}
                 style={[
                   styles.modePill,
-                  !available
-                    ? [styles.modePillDisabled, styles.modePillCenter]
-                    : active
-                      ? {
-                          backgroundColor: '#FF5500',
-                          borderColor: '#FDBA74',
-                          borderWidth: 1.5,
-                          shadowColor: '#F97316',
-                          shadowOpacity: 0.3,
-                          shadowRadius: 6,
-                          elevation: 3,
-                        }
+                  !available && styles.modePillCenter,
+                  active
+                    ? {
+                        backgroundColor: '#FF5500',
+                        borderColor: '#FDBA74',
+                        borderWidth: 1.5,
+                        shadowColor: '#F97316',
+                        shadowOpacity: 0.3,
+                        shadowRadius: 6,
+                        elevation: 3,
+                      }
+                    : !available
+                      ? styles.modePillDisabled
                       : {
                           backgroundColor: '#FFF7ED',
                           borderColor: '#FED7AA',
@@ -566,13 +574,27 @@ const CustomerHomeContent: React.FC = () => {
                 {!available ? (
                   <View style={styles.modeColumnWrap}>
                     <View style={styles.disabledTopRow}>
-                      <Zap size={13} color="#94A3B8" fill="#94A3B8" />
-                      <Text style={styles.modeTitleDisabled} numberOfLines={1}>
+                      <Zap
+                        size={13}
+                        color={active ? COLORS.white : '#94A3B8'}
+                        fill={active ? COLORS.white : '#94A3B8'}
+                      />
+                      <Text
+                        style={[styles.modeTitleDisabled, active && { color: COLORS.white }]}
+                        numberOfLines={1}
+                      >
                         Quick
                       </Text>
                     </View>
-                    <View style={styles.comingSoonBadge}>
-                      <Text style={styles.comingSoonText}>Coming Soon</Text>
+                    <View
+                      style={[
+                        styles.comingSoonBadge,
+                        active && { backgroundColor: 'rgba(255,255,255,0.25)' },
+                      ]}
+                    >
+                      <Text style={[styles.comingSoonText, active && { color: COLORS.white }]}>
+                        Coming Soon
+                      </Text>
                     </View>
                   </View>
                 ) : (
@@ -616,25 +638,26 @@ const CustomerHomeContent: React.FC = () => {
           {/* Card 3: Services Repairs */}
           {(() => {
             const available = verticalAvailability.services;
-            const active = available && activeVertical === 'services';
+            const active = activeVertical === 'services';
             return (
               <TouchableOpacity
                 activeOpacity={0.85}
                 onPress={() => switchVertical('services')}
                 style={[
                   styles.modePill,
-                  !available
-                    ? [styles.modePillDisabled, styles.modePillCenter]
-                    : active
-                      ? {
-                          backgroundColor: '#0D9488',
-                          borderColor: '#5EEAD4',
-                          borderWidth: 1.5,
-                          shadowColor: '#0D9488',
-                          shadowOpacity: 0.3,
-                          shadowRadius: 6,
-                          elevation: 3,
-                        }
+                  !available && styles.modePillCenter,
+                  active
+                    ? {
+                        backgroundColor: '#0D9488',
+                        borderColor: '#5EEAD4',
+                        borderWidth: 1.5,
+                        shadowColor: '#0D9488',
+                        shadowOpacity: 0.3,
+                        shadowRadius: 6,
+                        elevation: 3,
+                      }
+                    : !available
+                      ? styles.modePillDisabled
                       : {
                           backgroundColor: '#F0FDFA',
                           borderColor: '#99F6E4',
@@ -644,13 +667,23 @@ const CustomerHomeContent: React.FC = () => {
                 {!available ? (
                   <View style={styles.modeColumnWrap}>
                     <View style={styles.disabledTopRow}>
-                      <Wrench size={13} color="#94A3B8" />
-                      <Text style={styles.modeTitleDisabled} numberOfLines={1}>
+                      <Wrench size={13} color={active ? COLORS.white : '#94A3B8'} />
+                      <Text
+                        style={[styles.modeTitleDisabled, active && { color: COLORS.white }]}
+                        numberOfLines={1}
+                      >
                         Services
                       </Text>
                     </View>
-                    <View style={styles.comingSoonBadge}>
-                      <Text style={styles.comingSoonText}>Coming Soon</Text>
+                    <View
+                      style={[
+                        styles.comingSoonBadge,
+                        active && { backgroundColor: 'rgba(255,255,255,0.25)' },
+                      ]}
+                    >
+                      <Text style={[styles.comingSoonText, active && { color: COLORS.white }]}>
+                        Coming Soon
+                      </Text>
                     </View>
                   </View>
                 ) : (

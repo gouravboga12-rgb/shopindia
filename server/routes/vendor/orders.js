@@ -6,6 +6,7 @@ const { recordVendorCredit } = require('../../lib/ledger');
 const { settleTraditionalOrderDelivery } = require('../../lib/settlement');
 const { cancelShiprocketOrder, generateShiprocketLabel } = require('../../lib/shiprocket');
 const { geocodeIndianAddress } = require('../../lib/geocode');
+const { isValidCoordPair } = require('../../lib/riderEligibility');
 
 const router = express.Router();
 router.use(verifyToken, requireRole('vendor'));
@@ -300,8 +301,24 @@ router.post('/:id/broadcast', async (req, res) => {
     const otp = Math.floor(1000 + Math.random() * 9000).toString();
 
     const shipping = order.shippingAddress || {};
-    const pickupLat = order.vendor.lat || 17.3732;
-    const pickupLng = order.vendor.lng || 78.5385;
+    let pickupLat = order.vendor.lat ?? null;
+    let pickupLng = order.vendor.lng ?? null;
+    if (!isValidCoordPair(pickupLat, pickupLng)) {
+      const vendorGeo = await geocodeIndianAddress({
+        line1: order.vendor.street,
+        city: order.vendor.city,
+        state: order.vendor.state,
+        pincode: order.vendor.pincode,
+      }).catch(() => null);
+      if (vendorGeo) {
+        pickupLat = Math.round(vendorGeo.lat * 1000000) / 1000000;
+        pickupLng = Math.round(vendorGeo.lng * 1000000) / 1000000;
+        prisma.vendor.update({
+          where: { id: order.vendor.id },
+          data: { lat: pickupLat, lng: pickupLng },
+        }).catch(() => {});
+      }
+    }
 
     // Build clean dropoff address without empty comma patterns
     const rawParts = [
@@ -353,7 +370,7 @@ router.post('/:id/broadcast', async (req, res) => {
 
     const pickupAddress = [order.vendor.street, order.vendor.city, order.vendor.state, order.vendor.pincode]
       .filter(p => typeof p === 'string' && p.trim() && p.trim() !== ',')
-      .join(', ') || 'Vendor Store, Hyderabad';
+      .join(', ') || 'Merchant Store Address';
 
     // Calculate accurate dynamic distance between store and customer doorstep
     let calculatedDist = 3.5;

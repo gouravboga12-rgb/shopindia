@@ -363,20 +363,60 @@ async function getShiprocketRates({
   }
 }
 
+function invalidateRateCacheForPincode(pincode) {
+  if (!pincode) return;
+  const cleanPin = String(pincode).trim();
+  if (!cleanPin) return;
+  const prefix = `${cleanPin}:`;
+  for (const key of _rateCache.keys()) {
+    if (key.startsWith(prefix)) {
+      _rateCache.delete(key);
+    }
+  }
+}
+
 /**
- * Build deterministic 36-char sanitized pickup nickname and sync to Shiprocket
+ * Build deterministic 36-char sanitized pickup nickname and sync to Shiprocket.
+ * When forceNew=true (vendor changed name, phone, address, or pincode), rotates
+ * to a fresh versioned nickname because Shiprocket's addpickup API does not overwrite
+ * existing pickup nicknames in place.
  */
-async function ensureVendorPickupLocation(vendor) {
+async function ensureVendorPickupLocation(vendor, { forceNew = false } = {}) {
   if (!vendor || !vendor.id) return 'Store_Default';
   const cleanId = vendor.id.replace(/[^a-zA-Z0-9]/g, '').slice(0, 8).toUpperCase();
-  const nickname = (vendor.shiprocketPickupLocation || `SI_VND_${cleanId}`).slice(0, 36);
+  const suffix = Date.now().toString(36).slice(-5).toUpperCase();
+  const nickname = forceNew
+    ? `SI_VND_${cleanId}_${suffix}`.slice(0, 36)
+    : (vendor.shiprocketPickupLocation || `SI_VND_${cleanId}`).slice(0, 36);
 
-  if (!isLiveConfigured() || vendor.shiprocketPickupSynced) {
+  if (!forceNew && vendor.shiprocketPickupSynced) {
+    return nickname;
+  }
+
+  if (!isLiveConfigured()) {
+    if (forceNew) {
+      await prisma.vendor.update({
+        where: { id: vendor.id },
+        data: {
+          shiprocketPickupLocation: nickname,
+          shiprocketPickupSynced: false,
+        },
+      }).catch(() => {});
+    }
     return nickname;
   }
 
   const token = await getShiprocketToken();
   if (token === 'mock_shiprocket_jwt_token') {
+    if (forceNew) {
+      await prisma.vendor.update({
+        where: { id: vendor.id },
+        data: {
+          shiprocketPickupLocation: nickname,
+          shiprocketPickupSynced: false,
+        },
+      }).catch(() => {});
+    }
     return nickname;
   }
 
@@ -412,16 +452,33 @@ async function ensureVendorPickupLocation(vendor) {
           shiprocketPickupSynced: true,
         },
       }).catch(() => {});
+    } else if (forceNew) {
+      await prisma.vendor.update({
+        where: { id: vendor.id },
+        data: {
+          shiprocketPickupLocation: nickname,
+          shiprocketPickupSynced: false,
+        },
+      }).catch(() => {});
     }
     return nickname;
   } catch (err) {
     console.warn('[Shiprocket] ensureVendorPickupLocation error:', err.message);
+    if (forceNew) {
+      await prisma.vendor.update({
+        where: { id: vendor.id },
+        data: {
+          shiprocketPickupLocation: nickname,
+          shiprocketPickupSynced: false,
+        },
+      }).catch(() => {});
+    }
     return nickname;
   }
 }
 
-async function registerPickupLocation(vendor) {
-  const nickname = await ensureVendorPickupLocation(vendor);
+async function registerPickupLocation(vendor, options = {}) {
+  const nickname = await ensureVendorPickupLocation(vendor, options);
   return { success: true, pickup_location: nickname };
 }
 
@@ -677,6 +734,7 @@ module.exports = {
   getShiprocketRates,
   ensureVendorPickupLocation,
   registerPickupLocation,
+  invalidateRateCacheForPincode,
   createShiprocketOrder,
   cancelShiprocketOrder,
   trackAwb,

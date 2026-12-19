@@ -11,7 +11,10 @@ const multer = require('multer');
 const prisma = require('../../lib/prisma');
 const { verifyToken } = require('../../middleware/auth');
 const { requireRole } = require('../../middleware/rbac');
-const { registerPickupLocation } = require('../../lib/shiprocket');
+const { registerPickupLocation, invalidateRateCacheForPincode } = require('../../lib/shiprocket');
+const { geocodeIndianAddress } = require('../../lib/geocode');
+const { isValidCoordPair } = require('../../lib/riderEligibility');
+const { getIo } = require('../../lib/socket');
 const { uploadToS3 } = require('../../lib/s3');
 
 const upload = multer({
@@ -117,6 +120,27 @@ router.put('/', async (req, res) => {
 
     const currentVendor = await prisma.vendor.findUnique({
       where: { id: vendorId },
+      select: {
+        id: true,
+        userId: true,
+        businessName: true,
+        contactName: true,
+        email: true,
+        phone: true,
+        street: true,
+        city: true,
+        state: true,
+        pincode: true,
+        lat: true,
+        lng: true,
+        shiprocketPickupLocation: true,
+        shiprocketPickupSynced: true,
+        accountHolder: true,
+        accountNumber: true,
+        ifsc: true,
+        bankName: true,
+        upiId: true,
+      },
     });
 
     if (!currentVendor) {
@@ -191,22 +215,131 @@ router.put('/', async (req, res) => {
     if (bankName !== undefined) updateData.bankName = bankName?.trim() || null;
     if (upiId !== undefined) updateData.upiId = upiId?.trim().toLowerCase() || null;
 
+    // Detect exact field diffs strictly for this vendor
+    const normStr = (v) => (v == null ? '' : String(v).trim());
+    const addressChanged =
+      (street !== undefined && normStr(street) !== normStr(currentVendor.street)) ||
+      (city !== undefined && normStr(city) !== normStr(currentVendor.city)) ||
+      (state !== undefined && normStr(state) !== normStr(currentVendor.state)) ||
+      (pincode !== undefined && normStr(pincode) !== normStr(currentVendor.pincode));
+    const phoneChanged = phone !== undefined && normStr(phone) !== normStr(currentVendor.phone);
+    const nameChanged =
+      (businessName !== undefined && normStr(businessName) !== normStr(currentVendor.businessName)) ||
+      (contactName !== undefined && normStr(contactName) !== normStr(currentVendor.contactName));
+    const pickupChanged = addressChanged || phoneChanged || nameChanged;
+    const pincodeChanged = pincode !== undefined && normStr(pincode) !== normStr(currentVendor.pincode);
+
+    const parsedIncomingLat = lat !== undefined && lat !== null && lat !== '' ? parseFloat(lat) : undefined;
+    const parsedIncomingLng = lng !== undefined && lng !== null && lng !== '' ? parseFloat(lng) : undefined;
+    const coordsExplicitlyChanged =
+      parsedIncomingLat !== undefined &&
+      parsedIncomingLng !== undefined &&
+      isValidCoordPair(parsedIncomingLat, parsedIncomingLng) &&
+      (parsedIncomingLat !== currentVendor.lat || parsedIncomingLng !== currentVendor.lng);
+
+    const effectiveStreet = updateData.street !== undefined ? updateData.street : currentVendor.street;
+    const effectiveCity = updateData.city !== undefined ? updateData.city : currentVendor.city;
+    const effectiveState = updateData.state !== undefined ? updateData.state : currentVendor.state;
+    const effectivePincode = updateData.pincode !== undefined ? updateData.pincode : currentVendor.pincode;
+    const effectiveLat = updateData.lat !== undefined ? updateData.lat : currentVendor.lat;
+    const effectiveLng = updateData.lng !== undefined ? updateData.lng : currentVendor.lng;
+
+    // Auto-geocode only when address text changed without fresh GPS or coordinates are still missing
+    if (
+      (addressChanged && !coordsExplicitlyChanged) ||
+      (!isValidCoordPair(effectiveLat, effectiveLng) && (effectiveStreet || effectiveCity || effectivePincode))
+    ) {
+      const geo = await geocodeIndianAddress({
+        line1: effectiveStreet,
+        city: effectiveCity,
+        state: effectiveState,
+        pincode: effectivePincode,
+      }).catch(() => null);
+      if (geo) {
+        updateData.lat = Math.round(geo.lat * 1000000) / 1000000;
+        updateData.lng = Math.round(geo.lng * 1000000) / 1000000;
+      }
+    }
+
+    // Mark Shiprocket pickup location for fresh versioned re-sync if pickup identity/address/phone changed
+    if (pickupChanged) {
+      updateData.shiprocketPickupSynced = false;
+      if (pincodeChanged) {
+        invalidateRateCacheForPincode(currentVendor.pincode);
+        invalidateRateCacheForPincode(updateData.pincode);
+      }
+    }
+
     const updatedVendor = await prisma.vendor.update({
       where: { id: vendorId },
       data: updateData,
     });
 
-    if (logo !== undefined && currentVendor.userId) {
+    // Combined single user.update for logo and/or phone sync
+    const userUpdate = {};
+    if (logo !== undefined) userUpdate.avatar = updateData.logo;
+    if (phoneChanged && updateData.phone) userUpdate.phone = updateData.phone;
+    if (Object.keys(userUpdate).length > 0 && currentVendor.userId) {
       await prisma.user.update({
         where: { id: currentVendor.userId },
-        data: { avatar: updateData.logo },
+        data: userUpdate,
       }).catch(() => {});
     }
 
-    // Auto-sync vendor store address as Shiprocket 3PL pickup location
-    if (updatedVendor.street && updatedVendor.city && updatedVendor.pincode) {
-      registerPickupLocation(updatedVendor).catch(err =>
+    // Auto-sync vendor store address as versioned Shiprocket 3PL pickup location in background
+    if (
+      (pickupChanged || !updatedVendor.shiprocketPickupSynced) &&
+      updatedVendor.street &&
+      updatedVendor.city &&
+      updatedVendor.pincode
+    ) {
+      registerPickupLocation(updatedVendor, { forceNew: pickupChanged }).catch(err =>
         console.warn('[VendorSettings] Background Shiprocket pickup registration warning:', err.message)
+      );
+    }
+
+    // Single batched update for any open, not-yet-picked-up Quick deliveries belonging ONLY to this vendor
+    const coordsUpdated =
+      coordsExplicitlyChanged ||
+      (updateData.lat != null && updateData.lng != null && (updateData.lat !== currentVendor.lat || updateData.lng !== currentVendor.lng));
+    if (pickupChanged || coordsUpdated) {
+      const newPickupAddress = [
+        updatedVendor.street,
+        updatedVendor.city,
+        updatedVendor.state,
+        updatedVendor.pincode,
+      ].filter(Boolean).join(', ') || 'Merchant Store Address';
+
+      const delData = {
+        pickupName: updatedVendor.businessName || 'Merchant Store',
+        pickupAddress: newPickupAddress,
+        pickupPhone: updatedVendor.phone || null,
+      };
+      if (isValidCoordPair(updatedVendor.lat, updatedVendor.lng)) {
+        delData.pickupLat = updatedVendor.lat;
+        delData.pickupLng = updatedVendor.lng;
+      }
+
+      prisma.delivery.updateMany({
+        where: {
+          status: { in: ['broadcasted', 'assigned', 'arrived_pickup'] },
+          order: { vendorId, type: 'quick_commerce' },
+        },
+        data: delData,
+      }).then((resUpd) => {
+        if (resUpd?.count > 0) {
+          try {
+            const io = getIo ? getIo() : null;
+            if (io) {
+              io.to('panel:riders').emit('order:updated', {
+                vendorId,
+                reason: 'vendor_pickup_updated',
+              });
+            }
+          } catch {}
+        }
+      }).catch(err =>
+        console.warn('[VendorSettings] Open Quick delivery pickup sync warning:', err.message)
       );
     }
 

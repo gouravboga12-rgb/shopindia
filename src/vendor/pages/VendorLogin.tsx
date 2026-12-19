@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { api } from '../../lib/api';
 import { detectCurrentLocationWithMapbox } from '../../lib/mapbox';
-import { Store, Eye, EyeOff, Loader2, MapPin, Navigation, Upload, CheckCircle2, ShieldCheck, ArrowLeft, ArrowRight, Camera } from 'lucide-react';
+import { Store, Eye, EyeOff, Loader2, MapPin, Navigation, Upload, CheckCircle2, ShieldCheck, ArrowLeft, ArrowRight, Camera, Search } from 'lucide-react';
 import { ForgotPasswordModal } from '../../components/auth/ForgotPasswordModal';
 
 export const VendorLogin: React.FC<{ initialRegister?: boolean }> = ({ initialRegister = false }) => {
@@ -32,6 +32,9 @@ export const VendorLogin: React.FC<{ initialRegister?: boolean }> = ({ initialRe
   const [supportsQuick] = useState<boolean>(true);
   const [category, setCategory] = useState<string>('grocery');
   const [detectingGps, setDetectingGps] = useState(false);
+  const [addressQuery, setAddressQuery] = useState('');
+  const [addressResults, setAddressResults] = useState<any[]>([]);
+  const [searchingAddress, setSearchingAddress] = useState(false);
 
   // KYC Document states
   const [aadhaarUrl, setAadhaarUrl] = useState('');
@@ -123,6 +126,36 @@ export const VendorLogin: React.FC<{ initialRegister?: boolean }> = ({ initialRe
     } finally {
       setDetectingGps(false);
     }
+  };
+
+  const handleSearchAddress = async (queryText: string) => {
+    setAddressQuery(queryText);
+    if (queryText.trim().length < 3) {
+      setAddressResults([]);
+      return;
+    }
+    setSearchingAddress(true);
+    try {
+      const res: any = await api.get(`/api/tracking/search-address?q=${encodeURIComponent(queryText.trim())}`);
+      setAddressResults(Array.isArray(res?.results) ? res.results : []);
+    } catch {
+      setAddressResults([]);
+    } finally {
+      setSearchingAddress(false);
+    }
+  };
+
+  const handleSelectSearchAddress = (item: any) => {
+    if (item.latitude != null) setLat(Math.round(Number(item.latitude) * 1000000) / 1000000);
+    if (item.longitude != null) setLng(Math.round(Number(item.longitude) * 1000000) / 1000000);
+    const streetText = [item.line1, item.line2].filter(Boolean).join(', ') || item.formattedAddress || '';
+    if (streetText) setStreet(streetText);
+    if (item.city || item.district) setCity(item.city || item.district || '');
+    if (item.state) setState(item.state);
+    if (item.pincode) setPincode(item.pincode);
+    setAddressResults([]);
+    setAddressQuery(item.formattedAddress || streetText);
+    setError('');
   };
 
   const validateStepOne = (): boolean => {
@@ -501,6 +534,42 @@ export const VendorLogin: React.FC<{ initialRegister?: boolean }> = ({ initialRe
                       <Navigation className={`w-3 h-3 ${detectingGps ? 'animate-spin' : ''}`} />
                       <span>{detectingGps ? 'Locating...' : 'Auto-Detect GPS'}</span>
                     </button>
+                  </div>
+
+                  <div className="relative">
+                    <label className="block text-[11px] font-semibold text-gray-600 mb-1">Search Store Address / Area</label>
+                    <div className="relative">
+                      <Search className="w-3.5 h-3.5 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <input
+                        type="text"
+                        value={addressQuery}
+                        onChange={e => handleSearchAddress(e.target.value)}
+                        placeholder="Search area, street, landmark, or pincode..."
+                        className="w-full pl-8 pr-8 py-2 border rounded-xl text-xs bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-400"
+                      />
+                      {searchingAddress && (
+                        <Loader2 className="w-3.5 h-3.5 text-emerald-600 animate-spin absolute right-3 top-1/2 -translate-y-1/2" />
+                      )}
+                    </div>
+                    {addressResults.length > 0 && (
+                      <div className="absolute z-20 left-0 right-0 mt-1 bg-white border border-gray-200 rounded-xl shadow-lg max-h-48 overflow-y-auto divide-y divide-gray-100">
+                        {addressResults.map((item, idx) => (
+                          <button
+                            key={`${item.latitude}-${item.longitude}-${idx}`}
+                            type="button"
+                            onClick={() => handleSelectSearchAddress(item)}
+                            className="w-full text-left px-3 py-2 hover:bg-emerald-50 transition-colors cursor-pointer"
+                          >
+                            <div className="text-xs font-semibold text-gray-800 truncate">
+                              {item.area || item.line1 || item.city || item.formattedAddress}
+                            </div>
+                            <div className="text-[10.5px] text-gray-500 truncate">
+                              {item.formattedAddress || [item.city, item.state, item.pincode].filter(Boolean).join(', ')}
+                            </div>
+                          </button>
+                        ))}
+                      </div>
+                    )}
                   </div>
 
                   <div>
