@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { api } from '../../lib/api';
 import { detectCurrentLocationWithMapbox, searchAddressesMapbox, type GeocodedAddress } from '../../lib/mapbox';
@@ -125,24 +125,46 @@ export const RegionalDashboard: React.FC = () => {
     }
   };
 
-  const handleSearchAddress = async (q: string) => {
+  const handleSearchAddress = (q: string) => {
     setSearchQuery(q);
-    if (!q || q.length < 2) {
+    if (!q || q.trim().length < 2) {
       setSearchResults([]);
-      return;
-    }
-    setIsSearching(true);
-    try {
-      const results = await searchAddressesMapbox(q);
-      setSearchResults(results);
-    } catch (e) {
-      console.error(e);
-    } finally {
       setIsSearching(false);
     }
   };
 
+  const skipNextSearchRef = useRef(false);
+  useEffect(() => {
+    if (skipNextSearchRef.current) {
+      skipNextSearchRef.current = false;
+      return;
+    }
+    const q = searchQuery.trim();
+    if (q.length < 2) {
+      setSearchResults([]);
+      setIsSearching(false);
+      return;
+    }
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      setIsSearching(true);
+      try {
+        const results = await searchAddressesMapbox(q);
+        if (!cancelled) setSearchResults(results);
+      } catch (e) {
+        if (!cancelled) console.error(e);
+      } finally {
+        if (!cancelled) setIsSearching(false);
+      }
+    }, 350);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [searchQuery]);
+
   const handleSelectSearchResult = async (item: GeocodedAddress) => {
+    skipNextSearchRef.current = true;
     setLocating(true);
     setLocFeedback(null);
     setShowSearchBox(false);

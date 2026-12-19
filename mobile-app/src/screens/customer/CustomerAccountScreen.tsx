@@ -121,15 +121,17 @@ export const CustomerAccountScreen: React.FC = () => {
       return;
     }
     let cancelled = false;
+    const controller = new AbortController();
     const t = setTimeout(async () => {
       setAddrSearching(true);
       try {
         const res = await api.get<{ results?: any[] }>(
-          `/api/tracking/search-address?q=${encodeURIComponent(addrSearchQuery.trim())}`
+          `/api/tracking/search-address?q=${encodeURIComponent(addrSearchQuery.trim())}`,
+          { signal: controller.signal }
         );
         if (!cancelled) setAddrSearchResults(Array.isArray(res?.results) ? res.results : []);
-      } catch {
-        if (!cancelled) setAddrSearchResults([]);
+      } catch (err: any) {
+        if (!cancelled && err?.name !== 'AbortError') setAddrSearchResults([]);
       } finally {
         if (!cancelled) setAddrSearching(false);
       }
@@ -137,6 +139,7 @@ export const CustomerAccountScreen: React.FC = () => {
     return () => {
       cancelled = true;
       clearTimeout(t);
+      controller.abort();
     };
   }, [addrModal, addrSearchQuery]);
 

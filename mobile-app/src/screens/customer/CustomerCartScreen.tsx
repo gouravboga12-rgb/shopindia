@@ -93,15 +93,17 @@ export const CustomerCartScreen: React.FC = () => {
       return;
     }
     let cancelled = false;
+    const controller = new AbortController();
     const t = setTimeout(async () => {
       setAddrSearching(true);
       try {
         const res = await api.get<{ results?: any[] }>(
-          `/api/tracking/search-address?q=${encodeURIComponent(addrSearchQuery.trim())}`
+          `/api/tracking/search-address?q=${encodeURIComponent(addrSearchQuery.trim())}`,
+          { signal: controller.signal }
         );
         if (!cancelled) setAddrSearchResults(Array.isArray(res?.results) ? res.results : []);
-      } catch {
-        if (!cancelled) setAddrSearchResults([]);
+      } catch (err: any) {
+        if (!cancelled && err?.name !== 'AbortError') setAddrSearchResults([]);
       } finally {
         if (!cancelled) setAddrSearching(false);
       }
@@ -109,6 +111,7 @@ export const CustomerCartScreen: React.FC = () => {
     return () => {
       cancelled = true;
       clearTimeout(t);
+      controller.abort();
     };
   }, [isAddingAddress, addrSearchQuery]);
 
@@ -247,22 +250,35 @@ export const CustomerCartScreen: React.FC = () => {
     }, [loadAddresses])
   );
 
-  // Load Admin-created Active Coupons for current cart verticals
+  // Load Admin-created Active Coupons only when cart verticals change (not on every +/- qty tap)
+  const cartVerticalsKey = useMemo(
+    () => Array.from(new Set(items.map((it) => it.product.vertical || 'shop'))).sort().join(','),
+    [items]
+  );
+
   useEffect(() => {
-    if (items.length === 0) {
+    if (!cartVerticalsKey) {
       setAvailableCoupons([]);
       return;
     }
-    const verticals = Array.from(
-      new Set(items.map((it) => it.product.vertical || 'shop'))
-    ).join(',');
+    let cancelled = false;
+    const controller = new AbortController();
     api
       .get<{ coupons?: any[] }>(
-        `/api/customer/coupons/available?verticals=${encodeURIComponent(verticals)}`
+        `/api/customer/coupons/available?verticals=${encodeURIComponent(cartVerticalsKey)}`,
+        { signal: controller.signal }
       )
-      .then((res) => setAvailableCoupons(res?.coupons || []))
-      .catch(() => setAvailableCoupons([]));
-  }, [items]);
+      .then((res) => {
+        if (!cancelled) setAvailableCoupons(res?.coupons || []);
+      })
+      .catch((err: any) => {
+        if (!cancelled && err?.name !== 'AbortError') setAvailableCoupons([]);
+      });
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [cartVerticalsKey]);
 
   const validateAndApplyCoupon = useCallback(
     async (rawCode: string, isAutoRevalidate = false) => {
@@ -319,7 +335,10 @@ export const CustomerCartScreen: React.FC = () => {
 
   useEffect(() => {
     if (couponApplied && appliedCouponData?.code && items.length > 0) {
-      validateAndApplyCoupon(appliedCouponData.code, true);
+      const t = setTimeout(() => {
+        validateAndApplyCoupon(appliedCouponData.code, true);
+      }, 350);
+      return () => clearTimeout(t);
     } else if (items.length === 0 && couponApplied) {
       setCouponApplied(false);
       setAppliedCouponData(null);
@@ -335,8 +354,8 @@ export const CustomerCartScreen: React.FC = () => {
     setCouponMsg(null);
   };
 
-  // Authoritative Live Quote parsing res.quote cleanly
-  const fetchQuote = useCallback(async () => {
+  // Authoritative Live Quote parsing res.quote cleanly (debounced + AbortController)
+  const fetchQuote = useCallback(async (signal?: AbortSignal) => {
     const cleanPin = pincode.replace(/\D/g, '');
     if (items.length === 0 || cleanPin.length !== 6) {
       setQuote(null);
@@ -353,31 +372,41 @@ export const CustomerCartScreen: React.FC = () => {
 
     setQuoting(true);
     try {
-      const res = await api.post<any>('/api/orders/quote', {
-        items: items.map((it) => ({
-          productId: it.product.id,
-          variantId: it.product.variantId,
-          variantName: it.product.variantName,
-          vendorId: it.product.vendorId,
-          categoryId: it.product.categoryId,
-          price: it.product.price,
-          quantity: it.quantity,
-          deliveryTime: it.product.deliveryTime,
-        })),
-        addressId: isAddingAddress ? undefined : (selAddr?.id || undefined),
-        deliveryPincode: cleanPin,
-        // Strictly use the booking address's own coordinates — never leak stale GPS
-        latitude: isAddingAddress ? (pinnedCoords?.lat ?? undefined) : (selAddr?.latitude ?? undefined),
-        longitude: isAddingAddress ? (pinnedCoords?.lng ?? undefined) : (selAddr?.longitude ?? undefined),
-        couponCode: couponApplied && appliedCouponData?.code ? appliedCouponData.code : undefined,
-        location: [addressLine, city, cleanPin].filter(Boolean).join(', '),
-        vertical: verticalChannel,
-      });
-      setQuote(res?.quote || res || null);
-    } catch {
-      setQuote(null);
+      const res = await api.post<any>(
+        '/api/orders/quote',
+        {
+          items: items.map((it) => ({
+            productId: it.product.id,
+            variantId: it.product.variantId,
+            variantName: it.product.variantName,
+            vendorId: it.product.vendorId,
+            categoryId: it.product.categoryId,
+            price: it.product.price,
+            quantity: it.quantity,
+            deliveryTime: it.product.deliveryTime,
+          })),
+          addressId: isAddingAddress ? undefined : (selAddr?.id || undefined),
+          deliveryPincode: cleanPin,
+          // Strictly use the booking address's own coordinates — never leak stale GPS
+          latitude: isAddingAddress ? (pinnedCoords?.lat ?? undefined) : (selAddr?.latitude ?? undefined),
+          longitude: isAddingAddress ? (pinnedCoords?.lng ?? undefined) : (selAddr?.longitude ?? undefined),
+          couponCode: couponApplied && appliedCouponData?.code ? appliedCouponData.code : undefined,
+          location: [addressLine, city, cleanPin].filter(Boolean).join(', '),
+          vertical: verticalChannel,
+        },
+        signal ? { signal } : undefined
+      );
+      if (!signal?.aborted) {
+        setQuote(res?.quote || res || null);
+      }
+    } catch (err: any) {
+      if (!signal?.aborted && err?.name !== 'AbortError') {
+        setQuote(null);
+      }
     } finally {
-      setQuoting(false);
+      if (!signal?.aborted) {
+        setQuoting(false);
+      }
     }
   }, [
     items,
@@ -394,7 +423,14 @@ export const CustomerCartScreen: React.FC = () => {
   ]);
 
   useEffect(() => {
-    fetchQuote();
+    const controller = new AbortController();
+    const t = setTimeout(() => {
+      fetchQuote(controller.signal);
+    }, 350);
+    return () => {
+      clearTimeout(t);
+      controller.abort();
+    };
   }, [fetchQuote]);
 
   const handleSelectSavedAddress = (addr: any) => {

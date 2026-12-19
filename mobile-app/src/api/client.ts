@@ -26,7 +26,7 @@ export async function setStoredToken(token: string | null): Promise<void> {
   }
 }
 
-async function request<T>(method: string, path: string, body?: any): Promise<T> {
+async function request<T>(method: string, path: string, body?: any, options?: { signal?: AbortSignal }): Promise<T> {
   const token = await getStoredToken();
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
@@ -39,6 +39,7 @@ async function request<T>(method: string, path: string, body?: any): Promise<T> 
     method,
     headers,
     body: body !== undefined ? JSON.stringify(body) : undefined,
+    signal: options?.signal,
   });
 
   const data = await res.json().catch(() => ({}));
@@ -52,8 +53,8 @@ async function request<T>(method: string, path: string, body?: any): Promise<T> 
 }
 
 export const api = {
-  get: <T>(path: string) => request<T>('GET', path),
-  post: <T>(path: string, body?: any) => request<T>('POST', path, body),
+  get: <T>(path: string, options?: { signal?: AbortSignal }) => request<T>('GET', path, undefined, options),
+  post: <T>(path: string, body?: any, options?: { signal?: AbortSignal }) => request<T>('POST', path, body, options),
   put: <T>(path: string, body?: any) => request<T>('PUT', path, body),
   patch: <T>(path: string, body?: any) => request<T>('PATCH', path, body),
   delete: <T>(path: string) => request<T>('DELETE', path),

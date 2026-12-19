@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { api } from '../../lib/api';
 import { detectCurrentLocationWithMapbox } from '../../lib/mapbox';
@@ -35,6 +35,7 @@ export const VendorLogin: React.FC<{ initialRegister?: boolean }> = ({ initialRe
   const [addressQuery, setAddressQuery] = useState('');
   const [addressResults, setAddressResults] = useState<any[]>([]);
   const [searchingAddress, setSearchingAddress] = useState(false);
+  const skipNextSearchRef = useRef(false);
 
   // KYC Document states
   const [aadhaarUrl, setAadhaarUrl] = useState('');
@@ -128,22 +129,51 @@ export const VendorLogin: React.FC<{ initialRegister?: boolean }> = ({ initialRe
     }
   };
 
-  const handleSearchAddress = async (queryText: string) => {
+  const handleSearchAddress = (queryText: string) => {
     setAddressQuery(queryText);
     if (queryText.trim().length < 3) {
       setAddressResults([]);
-      return;
-    }
-    setSearchingAddress(true);
-    try {
-      const res: any = await api.get(`/api/tracking/search-address?q=${encodeURIComponent(queryText.trim())}`);
-      setAddressResults(Array.isArray(res?.results) ? res.results : []);
-    } catch {
-      setAddressResults([]);
-    } finally {
       setSearchingAddress(false);
     }
   };
+
+  useEffect(() => {
+    if (skipNextSearchRef.current) {
+      skipNextSearchRef.current = false;
+      return;
+    }
+    const q = addressQuery.trim();
+    if (q.length < 3) {
+      setAddressResults([]);
+      setSearchingAddress(false);
+      return;
+    }
+    let cancelled = false;
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      setSearchingAddress(true);
+      try {
+        const res: any = await api.get(
+          `/api/tracking/search-address?q=${encodeURIComponent(q)}`,
+          { signal: controller.signal }
+        );
+        if (!cancelled) {
+          setAddressResults(Array.isArray(res?.results) ? res.results : []);
+        }
+      } catch (err: any) {
+        if (!cancelled && err?.name !== 'AbortError') {
+          setAddressResults([]);
+        }
+      } finally {
+        if (!cancelled) setSearchingAddress(false);
+      }
+    }, 350);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [addressQuery]);
 
   const handleSelectSearchAddress = (item: any) => {
     if (item.latitude != null) setLat(Math.round(Number(item.latitude) * 1000000) / 1000000);
@@ -153,6 +183,7 @@ export const VendorLogin: React.FC<{ initialRegister?: boolean }> = ({ initialRe
     if (item.city || item.district) setCity(item.city || item.district || '');
     if (item.state) setState(item.state);
     if (item.pincode) setPincode(item.pincode);
+    skipNextSearchRef.current = true;
     setAddressResults([]);
     setAddressQuery(item.formattedAddress || streetText);
     setError('');

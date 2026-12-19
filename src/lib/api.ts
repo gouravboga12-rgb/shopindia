@@ -67,8 +67,10 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
 }
 
 export const api = {
-  get:    <T>(path: string) => request<T>(path),
-  post:   <T>(path: string, body: unknown) => request<T>(path, { method: 'POST',  body: body instanceof FormData ? body : JSON.stringify(body) }),
+  get:    <T>(path: string, options?: { signal?: AbortSignal }) =>
+    request<T>(path, options?.signal ? { signal: options.signal } : {}),
+  post:   <T>(path: string, body: unknown, options?: { signal?: AbortSignal }) =>
+    request<T>(path, { method: 'POST',  body: body instanceof FormData ? body : JSON.stringify(body), signal: options?.signal }),
   put:    <T>(path: string, body: unknown) => request<T>(path, { method: 'PUT',   body: body instanceof FormData ? body : JSON.stringify(body) }),
   patch:  <T>(path: string, body: unknown) => request<T>(path, { method: 'PATCH', body: body instanceof FormData ? body : JSON.stringify(body) }),
   delete: <T>(path: string) => request<T>(path, { method: 'DELETE' }),

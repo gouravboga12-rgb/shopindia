@@ -211,45 +211,54 @@ export const CheckoutDrawer: React.FC<CheckoutDrawerProps> = ({ isOpen, onClose,
     if (!addrObj?.id && !targetPin) return;
 
     let cancelled = false;
+    const controller = new AbortController();
     setQuoteLoading(true);
     setQuoteError(null);
 
-    api.post<{ success?: boolean; quote?: LiveCheckoutQuote }>('/api/orders/quote', {
-      items: cart.map(item => ({
-        productId: item.product.id,
-        variantId: item.product.variantId,
-        variantName: item.product.variantName,
-        vendorId: item.product.vendorId,
-        categoryId: item.product.categoryId,
-        price: item.product.price,
-        quantity: item.quantity,
-      })),
-      addressId: isAddingAddress ? undefined : addrObj?.id,
-      deliveryPincode: isAddingAddress
-        ? (newAddr.pincode.replace(/\D/g, '').length === 6 ? newAddr.pincode.replace(/\D/g, '') : undefined)
-        : addrObj?.pincode,
-      location: isAddingAddress
-        ? [newAddr.line1, newAddr.city, newAddr.state, newAddr.pincode].filter(Boolean).join(', ')
-        : undefined,
-      // Strictly use the booking address's own coords — NEVER leak browser GPS into a saved address
-      latitude: isAddingAddress ? detectedCoords?.latitude : (addrObj?.latitude ?? undefined),
-      longitude: isAddingAddress ? detectedCoords?.longitude : (addrObj?.longitude ?? undefined),
-      couponCode: couponCode || undefined,
-      vertical: currentVertical === 'quick' ? 'quick_commerce' : (currentVertical === 'services' ? 'hvac_service' : 'traditional'),
-    })
-      .then(res => {
-        if (!cancelled && res?.success && res.quote) {
-          setLiveQuote(res.quote);
-        }
-      })
-      .catch((err: any) => {
-        if (!cancelled) setQuoteError(err?.message || 'Unable to fetch shipping quote.');
-      })
-      .finally(() => {
-        if (!cancelled) setQuoteLoading(false);
-      });
+    const timer = setTimeout(() => {
+      api.post<{ success?: boolean; quote?: LiveCheckoutQuote }>('/api/orders/quote', {
+        items: cart.map(item => ({
+          productId: item.product.id,
+          variantId: item.product.variantId,
+          variantName: item.product.variantName,
+          vendorId: item.product.vendorId,
+          categoryId: item.product.categoryId,
+          price: item.product.price,
+          quantity: item.quantity,
+        })),
+        addressId: isAddingAddress ? undefined : addrObj?.id,
+        deliveryPincode: isAddingAddress
+          ? (newAddr.pincode.replace(/\D/g, '').length === 6 ? newAddr.pincode.replace(/\D/g, '') : undefined)
+          : addrObj?.pincode,
+        location: isAddingAddress
+          ? [newAddr.line1, newAddr.city, newAddr.state, newAddr.pincode].filter(Boolean).join(', ')
+          : undefined,
+        // Strictly use the booking address's own coords — NEVER leak browser GPS into a saved address
+        latitude: isAddingAddress ? detectedCoords?.latitude : (addrObj?.latitude ?? undefined),
+        longitude: isAddingAddress ? detectedCoords?.longitude : (addrObj?.longitude ?? undefined),
+        couponCode: couponCode || undefined,
+        vertical: currentVertical === 'quick' ? 'quick_commerce' : (currentVertical === 'services' ? 'hvac_service' : 'traditional'),
+      }, { signal: controller.signal })
+        .then(res => {
+          if (!cancelled && res?.success && res.quote) {
+            setLiveQuote(res.quote);
+          }
+        })
+        .catch((err: any) => {
+          if (!cancelled && err?.name !== 'AbortError') {
+            setQuoteError(err?.message || 'Unable to fetch shipping quote.');
+          }
+        })
+        .finally(() => {
+          if (!cancelled) setQuoteLoading(false);
+        });
+    }, 350);
 
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+      controller.abort();
+    };
   }, [isOpen, selectedAddress, addresses, cart, couponCode, currentVertical, isAddingAddress, newAddr.pincode, detectedCoords]);
 
   const effectiveSubtotal = liveQuote?.subtotal ?? subtotal;

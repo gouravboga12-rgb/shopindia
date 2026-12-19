@@ -33,6 +33,7 @@ import {
 } from 'lucide-react-native';
 import Svg, { Text as SvgText, Path } from 'react-native-svg';
 import { api } from '../../api/client';
+import { useDebouncedValue } from '../../hooks/useDebouncedValue';
 import { useAuth } from '../../context/AuthContext';
 import { useCart } from '../../context/CartContext';
 import { useNotifications } from '../../context/NotificationContext';
@@ -195,18 +196,20 @@ const CustomerHomeContent: React.FC = () => {
       return;
     }
     let cancelled = false;
+    const controller = new AbortController();
     const timer = setTimeout(async () => {
       setLocSearching(true);
       setLocError(null);
       try {
         const res = await api.get<{ results?: any[] }>(
-          `/api/tracking/search-address?q=${encodeURIComponent(q)}`
+          `/api/tracking/search-address?q=${encodeURIComponent(q)}`,
+          { signal: controller.signal }
         );
         if (!cancelled) {
           setLocResults(Array.isArray(res?.results) ? res.results : []);
         }
-      } catch {
-        if (!cancelled) setLocResults([]);
+      } catch (err: any) {
+        if (!cancelled && err?.name !== 'AbortError') setLocResults([]);
       } finally {
         if (!cancelled) setLocSearching(false);
       }
@@ -214,6 +217,7 @@ const CustomerHomeContent: React.FC = () => {
     return () => {
       cancelled = true;
       clearTimeout(timer);
+      controller.abort();
     };
   }, [locQuery, locModalOpen]);
 
@@ -326,6 +330,8 @@ const CustomerHomeContent: React.FC = () => {
     }
   };
 
+  const debouncedSearchQuery = useDebouncedValue(searchQuery, 150);
+
   const searchedProducts = useMemo(() => {
     const clean = (s?: string | null) =>
       String(s || '')
@@ -334,7 +340,7 @@ const CustomerHomeContent: React.FC = () => {
         .replace(/[^a-z0-9\s]/g, '')
         .replace(/\s+/g, ' ')
         .trim();
-    const qStripped = clean(searchQuery);
+    const qStripped = clean(debouncedSearchQuery);
     if (!qStripped) return products;
     const tokens = qStripped.split(' ').filter(Boolean);
     return products.filter((p: any) => {
@@ -353,7 +359,7 @@ const CustomerHomeContent: React.FC = () => {
       );
       return haystack.includes(qStripped) || tokens.every((tok) => haystack.includes(tok));
     });
-  }, [products, searchQuery]);
+  }, [products, debouncedSearchQuery]);
 
   const handleSelectLocSuggestion = (geo: any) => {
     applyAddressLocation({

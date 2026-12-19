@@ -116,49 +116,78 @@ export const CartPage: React.FC = () => {
   const hasTraditionalOnly = cart.length > 0 && cart.every(i => isShopItem(i.product));
   const hasAnyTraditional = cart.some(i => isShopItem(i.product));
 
+  const cartVerticalsKey = useMemo(
+    () =>
+      Array.from(
+        new Set(cart.map(i => (isServiceProduct(i.product) ? 'services' : (i.product.vertical || 'shop'))))
+      )
+        .sort()
+        .join(','),
+    [cart]
+  );
+
   useEffect(() => {
-    if (cart.length === 0) {
+    if (!cartVerticalsKey) {
       setAvailableCoupons([]);
       return;
     }
-    const verticals = Array.from(
-      new Set(cart.map(i => (isServiceProduct(i.product) ? 'services' : (i.product.vertical || 'shop'))))
-    ).join(',');
-    api.get<{ coupons?: any[] }>(`/api/customer/coupons/available?verticals=${encodeURIComponent(verticals)}`)
-      .then(res => setAvailableCoupons(res?.coupons || []))
-      .catch(() => setAvailableCoupons([]));
-  }, [cart]);
+    let cancelled = false;
+    const controller = new AbortController();
+    api.get<{ coupons?: any[] }>(
+      `/api/customer/coupons/available?verticals=${encodeURIComponent(cartVerticalsKey)}`,
+      { signal: controller.signal }
+    )
+      .then(res => {
+        if (!cancelled) setAvailableCoupons(res?.coupons || []);
+      })
+      .catch(() => {
+        if (!cancelled) setAvailableCoupons([]);
+      });
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [cartVerticalsKey]);
 
   useEffect(() => {
     if (cart.length === 0 || hasTraditionalOnly) {
       setPricingQuote(null);
       return;
     }
-    const payload = {
-      items: cart.map(i => ({
-        productId: i.product.id,
-        variantId: i.product.variantId,
-        variantName: i.product.variantName,
-        vendorId: i.product.vendorId,
-        categoryId: i.product.categoryId,
-        price: i.product.price,
-        quantity: i.quantity
-      })),
-      vertical: currentVertical === 'quick' ? 'quick_commerce' : (currentVertical === 'services' ? 'hvac_service' : 'traditional'),
-      couponCode: couponApplied && couponCode ? couponCode.trim().toUpperCase() : undefined,
+    let cancelled = false;
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      const payload = {
+        items: cart.map(i => ({
+          productId: i.product.id,
+          variantId: i.product.variantId,
+          variantName: i.product.variantName,
+          vendorId: i.product.vendorId,
+          categoryId: i.product.categoryId,
+          price: i.product.price,
+          quantity: i.quantity
+        })),
+        vertical: currentVertical === 'quick' ? 'quick_commerce' : (currentVertical === 'services' ? 'hvac_service' : 'traditional'),
+        couponCode: couponApplied && couponCode ? couponCode.trim().toUpperCase() : undefined,
+      };
+      api.post<{ success?: boolean; quote?: any }>('/api/orders/quote', payload, { signal: controller.signal })
+        .then(data => {
+          if (!cancelled && data?.success && data.quote) {
+            setPricingQuote({
+              deliveryFee: data.quote.deliveryFee,
+              platformFee: data.quote.platformFee,
+              discount: data.quote.discount,
+              total: data.quote.total
+            });
+          }
+        })
+        .catch(() => {});
+    }, 350);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+      controller.abort();
     };
-    api.post<{ success?: boolean; quote?: any }>('/api/orders/quote', payload)
-      .then(data => {
-        if (data?.success && data.quote) {
-          setPricingQuote({
-            deliveryFee: data.quote.deliveryFee,
-            platformFee: data.quote.platformFee,
-            discount: data.quote.discount,
-            total: data.quote.total
-          });
-        }
-      })
-      .catch(() => {});
   }, [cart, currentVertical, hasTraditionalOnly, couponApplied, couponCode]);
 
   const cartTotal = getCartTotal();
