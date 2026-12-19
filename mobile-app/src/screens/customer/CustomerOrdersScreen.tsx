@@ -568,6 +568,205 @@ export const CustomerOrdersScreen: React.FC = () => {
     );
   }
 
+  if (trackingOrder) {
+    return (
+      <SafeAreaView style={styles.safe} edges={['top']}>
+        <View style={styles.detailPageHeader}>
+          <TouchableOpacity
+            onPress={() => {
+              setMapTouching(false);
+              setTrackingOrder(null);
+            }}
+            style={styles.detailBackBtn}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          >
+            <ChevronLeft size={20} color={COLORS.graphite} />
+            <Text style={styles.detailBackTxt}>Orders</Text>
+          </TouchableOpacity>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.modalTitle} numberOfLines={1}>
+              Live Tracking #{trackingOrder.orderNumber}
+            </Text>
+            <Text style={{ fontSize: 11, color: COLORS.slate, marginTop: 1 }}>
+              {isTrackingTerminal
+                ? 'Order Completed'
+                : String(normalizedStage || 'placed').replace(/_/g, ' ').toUpperCase()}
+            </Text>
+          </View>
+        </View>
+
+        <ScrollView
+          showsVerticalScrollIndicator={false}
+          scrollEnabled={!mapTouching}
+          contentContainerStyle={{ padding: 16, paddingBottom: 32 }}
+        >
+          {trackLoading ? (
+            <ActivityIndicator size="large" color={COLORS.navy} style={{ marginVertical: 30 }} />
+          ) : isTrackingTerminal ? (
+            <View style={styles.deliveredCard}>
+              <CheckCircle2 size={32} color={COLORS.quickGreen} />
+              <Text style={styles.deliveredTitle}>
+                {normalizedStage === 'cancelled' || normalizedStage === 'refunded'
+                  ? 'Order Cancelled'
+                  : 'Delivered Successfully! 🎉'}
+              </Text>
+              <Text style={styles.deliveredSub}>
+                {normalizedStage === 'cancelled' || normalizedStage === 'refunded'
+                  ? 'Live GPS tracking has stopped for this order.'
+                  : 'Order verified & completed. Live GPS tracking has stopped.'}
+              </Text>
+              <TouchableOpacity
+                onPress={() => {
+                  const ord = trackingOrder;
+                  setMapTouching(false);
+                  setTrackingOrder(null);
+                  if (ord) setSelectedOrder(ord);
+                }}
+                style={styles.viewDetailsFromTrackBtn}
+              >
+                <Text style={styles.viewDetailsFromTrackTxt}>View Full Order Details</Text>
+              </TouchableOpacity>
+            </View>
+          ) : canShowLiveMap ? (
+            <LiveTrackingMap
+              pickup={trackData.pickup}
+              dropoff={trackData.dropoff}
+              rider={{
+                lat: riderCoords?.lat,
+                lng: riderCoords?.lng,
+                bearing: riderCoords?.bearing,
+                speed: riderCoords?.speed,
+                name: trackData.rider?.name,
+              }}
+              currentStage={normalizedStage}
+              viewerRole="customer"
+              height={340}
+              onInteractionChange={setMapTouching}
+            />
+          ) : (
+            <View style={styles.awaitCard}>
+              <View style={styles.awaitIcon}>
+                <Bike size={24} color={COLORS.quickOrange} />
+              </View>
+              <Text style={styles.awaitTitle}>
+                {normalizedStage === 'assigned' || normalizedStage === 'arrived_pickup'
+                  ? trackingOrder?.type === 'hvac_service'
+                    ? 'Technician Assigned — Heading to Your Location'
+                    : 'Partner Assigned — Heading to Store'
+                  : trackingOrder?.type === 'hvac_service'
+                    ? 'Assigning Certified Technician'
+                    : 'Awaiting Captain Dispatch'}
+              </Text>
+              <Text style={styles.awaitSub}>
+                Live rotating bike tracking opens automatically once your partner picks up your order.
+              </Text>
+            </View>
+          )}
+
+          {trackData?.rider && !isTrackingTerminal && (
+            <View style={styles.riderStrip}>
+              {(trackData.rider.photoUrl || trackData.rider.avatar || trackData.rider.profilePhoto) ? (
+                <SafeImage
+                  uri={
+                    trackData.rider.photoUrl ||
+                    trackData.rider.avatar ||
+                    trackData.rider.profilePhoto
+                  }
+                  style={styles.riderAvatarImg}
+                  resizeMode="cover"
+                />
+              ) : (
+                <View style={styles.riderAvatarFallback}>
+                  <Text style={styles.riderAvatarInitial}>
+                    {String(trackData.rider.name || 'C').charAt(0).toUpperCase()}
+                  </Text>
+                </View>
+              )}
+              <View style={{ flex: 1 }}>
+                <Text style={styles.riderLabel}>Assigned Captain</Text>
+                <Text style={styles.riderName}>{trackData.rider.name}</Text>
+                {trackData.rider.vehicleNumber ? (
+                  <Text style={styles.riderVehicle}>{trackData.rider.vehicleNumber}</Text>
+                ) : null}
+              </View>
+              {trackData.rider.phone ? (
+                <TouchableOpacity
+                  onPress={() => callPhoneNumber(trackData.rider.phone, trackData.rider.name || 'Captain')}
+                  style={styles.callRiderBtn}
+                >
+                  <Phone size={15} color={COLORS.white} />
+                  <Text style={styles.callRiderText}>Call</Text>
+                </TouchableOpacity>
+              ) : null}
+            </View>
+          )}
+
+          <View style={styles.stageList}>
+            {TRACK_STAGES.map((st, idx) => {
+              const stageProgressMap: Record<string, number> = {
+                placed: 0,
+                confirmed: 1,
+                assigned: 1,
+                arrived_pickup: 1,
+                packed: 2,
+                ready_to_ship: 2,
+                picked_up: 3,
+                in_transit: 3,
+                shipped: 3,
+                out_for_delivery: 3,
+                arrived_customer: 3,
+                arrived: 3,
+                delivered: 4,
+                completed: 4,
+              };
+              const orderSt = String(trackingOrder?.status || 'placed').toLowerCase();
+              const curIdx = Math.max(
+                stageProgressMap[normalizedStage] ?? 0,
+                stageProgressMap[orderSt] ?? 0
+              );
+              const done = curIdx >= idx;
+              return (
+                <View key={st} style={styles.stageRow}>
+                  <CheckCircle2 size={17} color={done ? COLORS.quickGreen : '#CBD5E1'} />
+                  <Text
+                    style={[
+                      styles.stageLabel,
+                      done && { color: COLORS.graphite, fontWeight: '800' },
+                    ]}
+                  >
+                    {st.replace(/_/g, ' ').toUpperCase()}
+                  </Text>
+                </View>
+              );
+            })}
+          </View>
+
+          {(trackData?.deliveryOtp || trackingOrder?.delivery?.deliveryOtp) && !isTrackingTerminal && (
+            <View style={[styles.otpBanner, { marginTop: 14 }]}>
+              <Text style={styles.otpText}>
+                Share OTP {trackData?.deliveryOtp || trackingOrder.delivery.deliveryOtp} with
+                Captain on arrival
+              </Text>
+            </View>
+          )}
+
+          <TouchableOpacity
+            onPress={() => {
+              const ord = trackingOrder;
+              setMapTouching(false);
+              setTrackingOrder(null);
+              if (ord) setSelectedOrder(ord);
+            }}
+            style={[styles.detailsModalBtn, { backgroundColor: '#F1F5F9', marginTop: 16 }]}
+          >
+            <Receipt size={14} color={COLORS.graphite} />
+            <Text style={[styles.detailsModalBtnTxt, { color: COLORS.graphite }]}>View Full Order Details</Text>
+          </TouchableOpacity>
+        </ScrollView>
+      </SafeAreaView>
+    );
+  }
+
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
       <View style={styles.header}>
@@ -739,185 +938,6 @@ export const CustomerOrdersScreen: React.FC = () => {
           })
         )}
       </ScrollView>
-
-      {/* Live Tracking Modal */}
-      <Modal
-        visible={Boolean(trackingOrder)}
-        transparent
-        animationType="slide"
-        onRequestClose={() => {
-          setMapTouching(false);
-          setTrackingOrder(null);
-        }}
-      >
-        <View style={styles.modalBackdrop}>
-          <View style={styles.modalCard}>
-            <View style={styles.modalTop}>
-              <Text style={styles.modalTitle}>Live Tracking #{trackingOrder?.orderNumber}</Text>
-              <TouchableOpacity
-                onPress={() => {
-                  setMapTouching(false);
-                  setTrackingOrder(null);
-                }}
-              >
-                <X size={20} color={COLORS.graphite} />
-              </TouchableOpacity>
-            </View>
-
-            <ScrollView showsVerticalScrollIndicator={false} scrollEnabled={!mapTouching}>
-              {trackLoading ? (
-                <ActivityIndicator size="large" color={COLORS.navy} style={{ marginVertical: 30 }} />
-              ) : isTrackingTerminal ? (
-                <View style={styles.deliveredCard}>
-                  <CheckCircle2 size={32} color={COLORS.quickGreen} />
-                  <Text style={styles.deliveredTitle}>
-                    {normalizedStage === 'cancelled' || normalizedStage === 'refunded'
-                      ? 'Order Cancelled'
-                      : 'Delivered Successfully! 🎉'}
-                  </Text>
-                  <Text style={styles.deliveredSub}>
-                    {normalizedStage === 'cancelled' || normalizedStage === 'refunded'
-                      ? 'Live GPS tracking has stopped for this order.'
-                      : 'Order verified & completed. Live GPS tracking has stopped.'}
-                  </Text>
-                  <TouchableOpacity
-                    onPress={() => {
-                      const ord = trackingOrder;
-                      setMapTouching(false);
-                      setTrackingOrder(null);
-                      if (ord) setSelectedOrder(ord);
-                    }}
-                    style={styles.viewDetailsFromTrackBtn}
-                  >
-                    <Text style={styles.viewDetailsFromTrackTxt}>View Full Order Details</Text>
-                  </TouchableOpacity>
-                </View>
-              ) : canShowLiveMap ? (
-                <LiveTrackingMap
-                  pickup={trackData.pickup}
-                  dropoff={trackData.dropoff}
-                  rider={{
-                    lat: riderCoords?.lat,
-                    lng: riderCoords?.lng,
-                    bearing: riderCoords?.bearing,
-                    speed: riderCoords?.speed,
-                    name: trackData.rider?.name,
-                  }}
-                  currentStage={normalizedStage}
-                  viewerRole="customer"
-                  height={270}
-                  onInteractionChange={setMapTouching}
-                />
-              ) : (
-                <View style={styles.awaitCard}>
-                  <View style={styles.awaitIcon}>
-                    <Bike size={24} color={COLORS.quickOrange} />
-                  </View>
-                  <Text style={styles.awaitTitle}>
-                    {normalizedStage === 'assigned' || normalizedStage === 'arrived_pickup'
-                      ? trackingOrder?.type === 'hvac_service'
-                        ? 'Technician Assigned — Heading to Your Location'
-                        : 'Partner Assigned — Heading to Store'
-                      : trackingOrder?.type === 'hvac_service'
-                        ? 'Assigning Certified Technician'
-                        : 'Awaiting Captain Dispatch'}
-                  </Text>
-                  <Text style={styles.awaitSub}>
-                    Live rotating bike tracking opens automatically once your partner picks up your order.
-                  </Text>
-                </View>
-              )}
-
-              {trackData?.rider && !isTrackingTerminal && (
-                <View style={styles.riderStrip}>
-                  {(trackData.rider.photoUrl || trackData.rider.avatar || trackData.rider.profilePhoto) ? (
-                    <SafeImage
-                      uri={
-                        trackData.rider.photoUrl ||
-                        trackData.rider.avatar ||
-                        trackData.rider.profilePhoto
-                      }
-                      style={styles.riderAvatarImg}
-                      resizeMode="cover"
-                    />
-                  ) : (
-                    <View style={styles.riderAvatarFallback}>
-                      <Text style={styles.riderAvatarInitial}>
-                        {String(trackData.rider.name || 'C').charAt(0).toUpperCase()}
-                      </Text>
-                    </View>
-                  )}
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.riderLabel}>Assigned Captain</Text>
-                    <Text style={styles.riderName}>{trackData.rider.name}</Text>
-                    {trackData.rider.vehicleNumber ? (
-                      <Text style={styles.riderVehicle}>{trackData.rider.vehicleNumber}</Text>
-                    ) : null}
-                  </View>
-                  {trackData.rider.phone ? (
-                    <TouchableOpacity
-                      onPress={() => callPhoneNumber(trackData.rider.phone, trackData.rider.name || 'Captain')}
-                      style={styles.callRiderBtn}
-                    >
-                      <Phone size={15} color={COLORS.white} />
-                      <Text style={styles.callRiderText}>Call</Text>
-                    </TouchableOpacity>
-                  ) : null}
-                </View>
-              )}
-
-              <View style={styles.stageList}>
-                {TRACK_STAGES.map((st, idx) => {
-                  const stageProgressMap: Record<string, number> = {
-                    placed: 0,
-                    confirmed: 1,
-                    assigned: 1,
-                    arrived_pickup: 1,
-                    packed: 2,
-                    ready_to_ship: 2,
-                    picked_up: 3,
-                    in_transit: 3,
-                    shipped: 3,
-                    out_for_delivery: 3,
-                    arrived_customer: 3,
-                    arrived: 3,
-                    delivered: 4,
-                    completed: 4,
-                  };
-                  const orderSt = String(trackingOrder?.status || 'placed').toLowerCase();
-                  const curIdx = Math.max(
-                    stageProgressMap[normalizedStage] ?? 0,
-                    stageProgressMap[orderSt] ?? 0
-                  );
-                  const done = curIdx >= idx;
-                  return (
-                    <View key={st} style={styles.stageRow}>
-                      <CheckCircle2 size={17} color={done ? COLORS.quickGreen : '#CBD5E1'} />
-                      <Text
-                        style={[
-                          styles.stageLabel,
-                          done && { color: COLORS.graphite, fontWeight: '800' },
-                        ]}
-                      >
-                        {st.replace(/_/g, ' ').toUpperCase()}
-                      </Text>
-                    </View>
-                  );
-                })}
-              </View>
-
-              {(trackData?.deliveryOtp || trackingOrder?.delivery?.deliveryOtp) && !isTrackingTerminal && (
-                <View style={[styles.otpBanner, { marginTop: 14 }]}>
-                  <Text style={styles.otpText}>
-                    Share OTP {trackData?.deliveryOtp || trackingOrder.delivery.deliveryOtp} with
-                    Captain on arrival
-                  </Text>
-                </View>
-              )}
-            </ScrollView>
-          </View>
-        </View>
-      </Modal>
 
       <ProductDetailModal
         product={detailProduct}

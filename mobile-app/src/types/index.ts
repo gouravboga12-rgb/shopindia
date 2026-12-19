@@ -38,6 +38,7 @@ export interface Product {
   originalPrice: number;
   image: string;
   images?: string[];
+  videoUrl?: string | null;
   vertical: VerticalType;
   subVertical?: string;
   category?: string;

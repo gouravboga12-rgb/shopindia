@@ -12,9 +12,12 @@ import {
   Share,
   StyleSheet,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { WebView } from 'react-native-webview';
 import * as ImagePicker from 'expo-image-picker';
 import {
-  X,
+  ChevronLeft,
+  Play,
   Star,
   ShieldCheck,
   Clock,
@@ -174,8 +177,11 @@ export const ProductDetailModal: React.FC<Props> = ({
       .catch(() => {});
   }, [visible, product?.id, product?.vertical]);
 
+  const [activeMediaIdx, setActiveMediaIdx] = useState(0);
+
   useEffect(() => {
     if (!product) return;
+    setActiveMediaIdx(0);
     const rawSlots = (product as any).serviceSlots as string[] | undefined;
     setBookingMode('instant');
     setSelectedDay('Today');
@@ -218,6 +224,29 @@ export const ProductDetailModal: React.FC<Props> = ({
   const activeQtyInCart = rawVariants.length > 0 ? getItemQty(activeCartKey) : qtyInCart;
 
   const images = product.images && product.images.length > 0 ? product.images : [product.image];
+  const resolvedVideoUrl = product.videoUrl ? normalizeImageUri(product.videoUrl) : null;
+  const mediaItems: Array<{ type: 'image' | 'video'; uri: string }> = [
+    ...images.map((uri) => ({ type: 'image' as const, uri })),
+    ...(resolvedVideoUrl ? [{ type: 'video' as const, uri: resolvedVideoUrl }] : []),
+  ];
+  const safeMediaIdx = activeMediaIdx < mediaItems.length ? activeMediaIdx : 0;
+  const currentMedia = mediaItems[safeMediaIdx] || { type: 'image' as const, uri: product.image };
+
+  const buildVideoHtml = (rawUrl: string): string => {
+    const safeUrl = String(rawUrl)
+      .replace(/&/g, '&amp;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;');
+    const ytMatch = rawUrl.match(
+      /(?:youtube\.com\/(?:watch\?v=|embed\/|shorts\/)|youtu\.be\/)([A-Za-z0-9_-]{6,})/i
+    );
+    if (ytMatch?.[1]) {
+      return `<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"/></head><body style="margin:0;padding:0;background:#000;width:100vw;height:100vh;overflow:hidden;"><iframe width="100%" height="100%" src="https://www.youtube.com/embed/${ytMatch[1]}?playsinline=1&rel=0" frameborder="0" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe></body></html>`;
+    }
+    return `<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"/></head><body style="margin:0;padding:0;background:#000;display:flex;align-items:center;justify-content:center;width:100vw;height:100vh;overflow:hidden;"><video controls playsinline webkit-playsinline preload="metadata" style="width:100%;height:100%;object-fit:contain;background:#000" src="${safeUrl}"></video></body></html>`;
+  };
   const discount =
     effectiveProduct.originalPrice > effectiveProduct.price
       ? Math.round(((effectiveProduct.originalPrice - effectiveProduct.price) / effectiveProduct.originalPrice) * 100)
@@ -342,55 +371,107 @@ export const ProductDetailModal: React.FC<Props> = ({
   };
 
   return (
-    <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
-      <View style={styles.backdrop}>
-        <View style={styles.sheet}>
-          <View style={styles.topHandleRow}>
-            <Text style={styles.verticalTag}>
-              {product.vertical === 'quick'
-                ? '⚡ QUICK EXPRESS'
-                : isService
-                ? '🛠 DOORSTEP SERVICE'
-                : '🛍 SHOPINDIA'}
-            </Text>
-            <View style={styles.topActionRow}>
+    <Modal
+      visible={visible}
+      animationType="slide"
+      transparent={false}
+      presentationStyle="fullScreen"
+      onRequestClose={onClose}
+    >
+      <SafeAreaView style={styles.fullPageSafe} edges={['top', 'bottom']}>
+        <View style={styles.topHandleRow}>
+          <TouchableOpacity
+            onPress={onClose}
+            style={styles.backHeaderBtn}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          >
+            <ChevronLeft size={20} color={COLORS.graphite} />
+            <Text style={styles.backHeaderTxt}>Back</Text>
+          </TouchableOpacity>
+          <Text style={styles.verticalTag} numberOfLines={1}>
+            {product.vertical === 'quick'
+              ? '⚡ QUICK EXPRESS'
+              : isService
+              ? '🛠 DOORSTEP SERVICE'
+              : '🛍 SHOPINDIA'}
+          </Text>
+          <View style={styles.topActionRow}>
+            <TouchableOpacity
+              onPress={handleShareProduct}
+              accessibilityLabel="Share Product"
+              style={styles.closeBtn}
+            >
+              <Share2 size={17} color={COLORS.navy} />
+            </TouchableOpacity>
+            {onToggleWishlist && (
               <TouchableOpacity
-                onPress={handleShareProduct}
-                accessibilityLabel="Share Product"
+                onPress={() => onToggleWishlist(product.id)}
                 style={styles.closeBtn}
               >
-                <Share2 size={17} color={COLORS.navy} />
+                <Heart
+                  size={18}
+                  color={isWishlisted ? COLORS.danger : COLORS.slate}
+                  fill={isWishlisted ? COLORS.danger : 'transparent'}
+                />
               </TouchableOpacity>
-              {onToggleWishlist && (
-                <TouchableOpacity
-                  onPress={() => onToggleWishlist(product.id)}
-                  style={styles.closeBtn}
-                >
-                  <Heart
-                    size={18}
-                    color={isWishlisted ? COLORS.danger : COLORS.slate}
-                    fill={isWishlisted ? COLORS.danger : 'transparent'}
-                  />
-                </TouchableOpacity>
-              )}
-              <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
-                <X size={20} color={COLORS.graphite} />
-              </TouchableOpacity>
-            </View>
+            )}
+          </View>
+        </View>
+
+        <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollBody}>
+          <View style={styles.heroStage}>
+            {currentMedia.type === 'video' ? (
+              <WebView
+                source={{ html: buildVideoHtml(currentMedia.uri) }}
+                style={styles.heroWebView}
+                allowsInlineMediaPlayback
+                allowsFullscreenVideo
+                mediaPlaybackRequiresUserAction={false}
+                javaScriptEnabled
+                domStorageEnabled
+              />
+            ) : (
+              <SafeImage
+                uri={currentMedia.uri}
+                fallbackType={product.vertical === 'services' ? 'service' : product.vertical === 'quick' ? 'quick' : 'shop'}
+                style={styles.heroImageFull}
+                resizeMode="contain"
+              />
+            )}
           </View>
 
-          <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollBody}>
-            <ScrollView horizontal pagingEnabled showsHorizontalScrollIndicator={false}>
-              {images.map((uri, idx) => (
-                <SafeImage
-                  key={`${product.id}-img-${idx}`}
-                  uri={uri}
-                  fallbackType={product.vertical === 'services' ? 'service' : product.vertical === 'quick' ? 'quick' : 'shop'}
-                  style={styles.heroImage}
-                  resizeMode="contain"
-                />
-              ))}
+          {mediaItems.length > 1 && (
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.thumbStrip}
+            >
+              {mediaItems.map((m, idx) => {
+                const isSelected = idx === safeMediaIdx;
+                return (
+                  <TouchableOpacity
+                    key={`${product.id}-media-${idx}`}
+                    onPress={() => setActiveMediaIdx(idx)}
+                    style={[styles.thumbBox, isSelected && styles.thumbBoxActive]}
+                  >
+                    {m.type === 'video' ? (
+                      <View style={styles.videoThumbInner}>
+                        <Play size={16} color={COLORS.white} fill={COLORS.white} />
+                        <Text style={styles.videoThumbTxt}>Video</Text>
+                      </View>
+                    ) : (
+                      <SafeImage
+                        uri={m.uri}
+                        fallbackType={product.vertical === 'services' ? 'service' : product.vertical === 'quick' ? 'quick' : 'shop'}
+                        style={styles.thumbImg}
+                        resizeMode="cover"
+                      />
+                    )}
+                  </TouchableOpacity>
+                );
+              })}
             </ScrollView>
+          )}
 
             <Text style={styles.title}>{product.title}</Text>
 
@@ -768,15 +849,14 @@ export const ProductDetailModal: React.FC<Props> = ({
               </>
             )}
           </View>
-        </View>
-      </View>
 
-      <OperatingHoursModal
-        visible={operatingModalOpen}
-        onClose={() => setOperatingModalOpen(false)}
-        status={operatingStatus}
-        vertical={isService ? 'services' : 'quick'}
-      />
+          <OperatingHoursModal
+            visible={operatingModalOpen}
+            onClose={() => setOperatingModalOpen(false)}
+            status={operatingStatus}
+            vertical={isService ? 'services' : 'quick'}
+          />
+      </SafeAreaView>
     </Modal>
   );
 };
@@ -832,36 +912,91 @@ const styles = StyleSheet.create({
   variantChipTxtActive: {
     color: '#FFFFFF',
   },
-  sheet: {
+  fullPageSafe: {
+    flex: 1,
     backgroundColor: COLORS.white,
-    borderTopLeftRadius: 26,
-    borderTopRightRadius: 26,
-    maxHeight: '90%',
-    paddingTop: 14,
+  },
+  backHeaderBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+    paddingVertical: 4,
+    paddingRight: 8,
+  },
+  backHeaderTxt: {
+    fontSize: 13.5,
+    fontWeight: '700',
+    color: COLORS.graphite,
   },
   topHandleRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 18,
-    paddingBottom: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
     borderBottomWidth: 1,
     borderBottomColor: COLORS.border,
+    backgroundColor: COLORS.white,
   },
   topActionRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  verticalTag: { fontSize: 11, fontWeight: '800', color: COLORS.navy },
+  verticalTag: { fontSize: 11, fontWeight: '800', color: COLORS.navy, flex: 1, textAlign: 'center' },
   closeBtn: {
     padding: 6,
     borderRadius: 99,
     backgroundColor: '#F1F5F9',
   },
-  scrollBody: { padding: 18, paddingBottom: 24 },
-  heroImage: {
-    width: 310,
-    height: 220,
+  scrollBody: { padding: 16, paddingBottom: 24 },
+  heroStage: {
+    width: '100%',
+    height: 280,
     borderRadius: 16,
     backgroundColor: '#F8FAFC',
-    marginRight: 10,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    overflow: 'hidden',
+  },
+  heroImageFull: {
+    width: '100%',
+    height: '100%',
+  },
+  heroWebView: {
+    width: '100%',
+    height: '100%',
+    backgroundColor: '#000000',
+  },
+  thumbStrip: {
+    gap: 8,
+    paddingTop: 10,
+    paddingBottom: 2,
+  },
+  thumbBox: {
+    width: 58,
+    height: 58,
+    borderRadius: 10,
+    borderWidth: 1.5,
+    borderColor: '#CBD5E1',
+    overflow: 'hidden',
+    backgroundColor: '#F8FAFC',
+  },
+  thumbBoxActive: {
+    borderColor: COLORS.quickOrange,
+    borderWidth: 2,
+  },
+  thumbImg: {
+    width: '100%',
+    height: '100%',
+  },
+  videoThumbInner: {
+    flex: 1,
+    backgroundColor: '#0F172A',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 2,
+  },
+  videoThumbTxt: {
+    fontSize: 9.5,
+    fontWeight: '800',
+    color: COLORS.white,
   },
   title: { fontSize: 18, fontWeight: '900', color: COLORS.graphite, marginTop: 14 },
   metaRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 8, flexWrap: 'wrap' },
