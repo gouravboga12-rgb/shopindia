@@ -476,10 +476,10 @@ const CustomerHomeContent: React.FC = () => {
                     ? styles.modePillDisabled
                     : active
                       ? {
-                          backgroundColor: '#0F2C59',
-                          borderColor: '#3B82F6',
+                          backgroundColor: '#000000',
+                          borderColor: '#27272A',
                           borderWidth: 1.5,
-                          shadowColor: '#0F2C59',
+                          shadowColor: '#000000',
                           shadowOpacity: 0.25,
                           shadowRadius: 6,
                           elevation: 3,
@@ -500,7 +500,7 @@ const CustomerHomeContent: React.FC = () => {
                         fontSize="18.5"
                         fontWeight="900"
                         letterSpacing="-0.3"
-                        fill={!available ? '#64748B' : active ? '#FFFFFF' : '#0F2C59'}
+                        fill={!available ? '#64748B' : active ? '#FFFFFF' : '#000000'}
                       >
                         ShopIndia
                       </SvgText>
@@ -530,7 +530,7 @@ const CustomerHomeContent: React.FC = () => {
                     </View>
                   )}
                 </View>
-                {active && <View style={[styles.activeDeckBar, { backgroundColor: '#60A5FA' }]} />}
+                {active && <View style={[styles.activeDeckBar, { backgroundColor: 'rgba(255,255,255,0.85)' }]} />}
               </TouchableOpacity>
             );
           })()}
