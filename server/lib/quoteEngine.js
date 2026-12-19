@@ -14,6 +14,14 @@ const { isValidIndianPincode } = require('./shiprocket');
 const { routeTraditionalItems } = require('./vendorRouter');
 const { evaluateCouponForItems, doesCouponMatchVertical } = require('./couponValidator');
 const { geocodeIndianAddress } = require('./geocode');
+const {
+  calcHaversineKm,
+  isRiderEligibleForDispatch,
+  normalizeServiceRadiusKm,
+  isValidCoordPair,
+} = require('./riderEligibility');
+
+const MAX_QUICK_RADIUS_KM = 6;
 
 const SERVICE_SKILL_KEYWORDS = {
   plumbing: ['plumb', 'plumber', 'pipe', 'leak', 'tap', 'sink', 'drain', 'sanitary', 'faucet', 'motor', 'geyser', 'flush', 'water'],
@@ -75,11 +83,14 @@ async function resolveDeliveryContext({ addressId, deliveryPincode, latitude, lo
       const addr = await prisma.address.findUnique({ where: { id: addressId } });
       if (addr) {
         resolvedAddress = addr;
-        if (!resolvedPin && addr.pincode) resolvedPin = String(addr.pincode).trim();
-        // Prefer saved coordinates stored on the selected address record when present
-        if (addr.latitude != null && addr.longitude != null && Math.abs(addr.latitude) > 0.1) {
-          userLat = addr.latitude;
-          userLng = addr.longitude;
+        // Strictly use the selected booking address's pincode & coordinates (never leak browse GPS)
+        if (addr.pincode) resolvedPin = String(addr.pincode).trim();
+        if (isValidCoordPair(addr.latitude, addr.longitude)) {
+          userLat = Number(addr.latitude);
+          userLng = Number(addr.longitude);
+        } else {
+          userLat = null;
+          userLng = null;
         }
       }
     } catch (_) {}
@@ -90,11 +101,11 @@ async function resolveDeliveryContext({ addressId, deliveryPincode, latitude, lo
     if (m) resolvedPin = m[0];
   }
 
-  // Only forward-geocode missing address coordinates when explicitly creating an order (1x lookup, zero polling load)
+  // Forward-geocode missing booking address coordinates whenever requested (all verticals)
   if (geocodeIfMissing && (userLat == null || userLng == null) && (resolvedAddress || location || resolvedPin)) {
     try {
       const geo = await geocodeIndianAddress({
-        addressLine: typeof location === 'string' ? location : undefined,
+        addressLine: !resolvedAddress && typeof location === 'string' ? location : undefined,
         line1: resolvedAddress?.line1,
         line2: resolvedAddress?.line2,
         landmark: resolvedAddress?.landmark,
@@ -102,9 +113,9 @@ async function resolveDeliveryContext({ addressId, deliveryPincode, latitude, lo
         state: resolvedAddress?.state,
         pincode: resolvedPin,
       });
-      if (geo) {
-        userLat = geo.lat;
-        userLng = geo.lng;
+      if (geo && isValidCoordPair(geo.lat, geo.lng)) {
+        userLat = Number(geo.lat);
+        userLng = Number(geo.lng);
         if (resolvedAddress && (resolvedAddress.latitude == null || resolvedAddress.longitude == null)) {
           prisma.address
             .update({
@@ -260,10 +271,12 @@ async function buildAuthoritativeQuote({
   let quoteDiscount = 0;
   let quoteTotal = 0;
   let isStoreOnline = true;
-  let maxDistKm = 3.5;
+  let maxDistKm = 0;
   let isFreeDelivery = false;
   let allServiceable = true;
+  let serviceabilityStatus = 'SERVICEABLE';
   let unserviceableMessage = null;
+  let unavailableItems = [];
   let pincodeRequired = false;
   const storeBreakdown = [];
   const routedGroups = [];
@@ -366,10 +379,345 @@ async function buildAuthoritativeQuote({
     }
   }
 
-  // ─── 2. QUICK COMMERCE & GLACONS SERVICES -> 100% Unchanged Existing Logic ─────
+  // ─── 2. QUICK COMMERCE (<= 6km Smart Vendor Re-Routing + Rider Coverage) & SERVICES ─────
   if (otherItems.length > 0) {
+    const rawQuickItems = otherItems.filter((r) => r.fulfillmentType === 'quick_commerce');
+    const rawServiceItems = otherItems.filter((r) => r.fulfillmentType === 'hvac_service');
+    const hasQuickGroup = rawQuickItems.length > 0;
+    const hasServiceGroup = rawServiceItems.length > 0;
+
+    if ((hasQuickGroup || hasServiceGroup) && (ctx.userLat == null || ctx.userLng == null) && (ctx.address || location || ctx.deliveryPincode)) {
+      ctx = await resolveDeliveryContext({
+        addressId,
+        deliveryPincode,
+        latitude,
+        longitude,
+        location,
+        geocodeIfMissing: true,
+      });
+    }
+
+    // Helper: check variant-level or product-level stock
+    const findMatchingVariant = (prod, item, isSameProduct) => {
+      if (!item.variantId && !item.variantName) return null;
+      const list = Array.isArray(prod?.variants) ? prod.variants : [];
+      if (isSameProduct && item.variantId) {
+        const byId = list.find((v) => v.id === item.variantId);
+        if (byId) return byId;
+      }
+      if (item.variantName) {
+        const targetName = String(item.variantName).trim().toLowerCase();
+        return list.find((v) => String(v.name || '').trim().toLowerCase() === targetName) || null;
+      }
+      return null;
+    };
+
+    const getCandidateStock = (prod, item, isSameProduct) => {
+      if (prod.isOutOfStock) return 0;
+      if (item.variantId || item.variantName) {
+        const mv = findMatchingVariant(prod, item, isSameProduct);
+        if (!mv) return -1; // variant not carried by this store
+        return Number(mv.stock ?? prod.stock ?? 0);
+      }
+      return Number(prod.stock || 0);
+    };
+
+    const getCandidatePrice = (prod, item, isSameProduct) => {
+      const mv = findMatchingVariant(prod, item, isSameProduct);
+      if (mv) {
+        return Number(mv.vendorPrice != null && mv.vendorPrice > 0 ? mv.vendorPrice : mv.price);
+      }
+      return Number(prod.vendorPrice != null && prod.vendorPrice > 0 ? prod.vendorPrice : prod.basePrice);
+    };
+
+    const routedOtherItems = [];
+    const quickUnavailableByKey = new Map(); // vendorId or itemKey -> { reason, message, items }
+    const quickGroupMeta = new Map(); // vendorId -> { distKm, reRouted, vendorName, serviceable, reason }
+
+    // ─── 2A. QUICK COMMERCE SMART BOOKING-ADDRESS ROUTING & 6 KM + RIDER CHECK ───
+    if (hasQuickGroup) {
+      const hasBookingCoords = isValidCoordPair(ctx.userLat, ctx.userLng);
+
+      if (!hasBookingCoords) {
+        allServiceable = false;
+        serviceabilityStatus = 'ADDRESS_UNRESOLVED';
+        unserviceableMessage = 'Please select or search a valid delivery location so we can verify Quick delivery availability.';
+        for (const qItem of rawQuickItems) {
+          unavailableItems.push({
+            productId: qItem.productId,
+            name: qItem.name,
+            reason: 'ADDRESS_UNRESOLVED',
+            message: 'Delivery address coordinates could not be resolved.',
+          });
+          routedOtherItems.push({ ...qItem, _groupServiceable: false, _unserviceableReason: 'ADDRESS_UNRESOLVED' });
+        }
+      } else {
+        const qProdIds = Array.from(new Set(rawQuickItems.map((i) => i.productId).filter(Boolean)));
+        const origQuickProds = await prisma.product.findMany({
+          where: { id: { in: qProdIds } },
+          include: {
+            variants: true,
+            category: { select: { id: true, name: true, slug: true, vertical: true } },
+            vendor: {
+              select: {
+                id: true,
+                businessName: true,
+                city: true,
+                pincode: true,
+                lat: true,
+                lng: true,
+                deliveryRadiusKm: true,
+                isActive: true,
+                isOnline: true,
+                approvalStatus: true,
+              },
+            },
+          },
+        });
+        const origProdMap = new Map(origQuickProds.map((p) => [p.id, p]));
+
+        // Fetch alternative Quick Commerce products carrying the same item names
+        const quickNames = Array.from(new Set(origQuickProds.map((p) => p.name).filter(Boolean)));
+        const altQuickProds = quickNames.length > 0
+          ? await prisma.product.findMany({
+              where: {
+                status: 'active',
+                fulfillmentType: 'quick_commerce',
+                isOutOfStock: false,
+                name: { in: quickNames, mode: 'insensitive' },
+                vendor: {
+                  isActive: true,
+                  isOnline: true,
+                  approvalStatus: 'approved',
+                  lat: { not: null },
+                  lng: { not: null },
+                },
+              },
+              include: {
+                variants: true,
+                category: { select: { id: true, name: true, slug: true, vertical: true } },
+                vendor: {
+                  select: {
+                    id: true,
+                    businessName: true,
+                    city: true,
+                    pincode: true,
+                    lat: true,
+                    lng: true,
+                    deliveryRadiusKm: true,
+                    isActive: true,
+                    isOnline: true,
+                    approvalStatus: true,
+                  },
+                },
+              },
+            })
+          : [];
+
+        // Fetch online, approved, active delivery partners once for rider coverage check
+        const onlineDeliveryRiders = await prisma.riderProfile.findMany({
+          where: {
+            isActive: true,
+            isApproved: true,
+            isOnline: true,
+            partnerType: { in: ['delivery', 'both'] },
+            currentLat: { not: null },
+            currentLng: { not: null },
+          },
+          select: {
+            id: true,
+            currentLat: true,
+            currentLng: true,
+            serviceRadiusKm: true,
+            partnerType: true,
+          },
+        });
+
+        const hasRiderCoveringVendor = (vLat, vLng) =>
+          onlineDeliveryRiders.some((r) => {
+            const dist = calcHaversineKm(r.currentLat, r.currentLng, vLat, vLng);
+            return dist !== null && dist <= normalizeServiceRadiusKm(r.serviceRadiusKm);
+          });
+
+        for (const qItem of rawQuickItems) {
+          const orig = origProdMap.get(qItem.productId);
+          const qty = Math.max(1, Number(qItem.quantity) || 1);
+          const origVendor = orig?.vendor || null;
+          const origMaxRad = Math.min(MAX_QUICK_RADIUS_KM, Math.max(1, origVendor?.deliveryRadiusKm || MAX_QUICK_RADIUS_KM));
+          const origDist = origVendor ? calcHaversineKm(origVendor.lat, origVendor.lng, ctx.userLat, ctx.userLng) : null;
+          const origStock = orig ? getCandidateStock(orig, qItem, true) : 0;
+          const origOnline = Boolean(origVendor && origVendor.isActive !== false && origVendor.isOnline !== false && origVendor.approvalStatus === 'approved');
+          const origEligible = Boolean(orig && origOnline && origStock >= qty && origDist !== null && origDist <= origMaxRad);
+
+          let chosenProd = null;
+          let chosenDist = origDist;
+          let reRouted = false;
+          let chosenReason = null;
+
+          if (origEligible) {
+            chosenProd = orig;
+            chosenDist = origDist;
+          } else {
+            // Smart Re-Routing: find nearest eligible online Quick vendor within <= 6 km of booking address
+            const origNameNorm = String(orig?.name || qItem.name || '').trim().toLowerCase();
+            const origPrice = Number(qItem.price || 0);
+            const candidates = altQuickProds
+              .filter((cand) => {
+                if (!orig || cand.id === orig.id) return false;
+                if (String(cand.name || '').trim().toLowerCase() !== origNameNorm) return false;
+                if (orig.categoryId && cand.categoryId !== orig.categoryId) return false;
+                const candStock = getCandidateStock(cand, qItem, false);
+                if (candStock < qty) return false;
+                const candPrice = getCandidatePrice(cand, qItem, false);
+                if (origPrice > 0 && (candPrice <= 0 || candPrice > origPrice)) return false;
+                const vMaxRad = Math.min(MAX_QUICK_RADIUS_KM, Math.max(1, cand.vendor?.deliveryRadiusKm || MAX_QUICK_RADIUS_KM));
+                const d = calcHaversineKm(cand.vendor?.lat, cand.vendor?.lng, ctx.userLat, ctx.userLng);
+                return d !== null && d <= vMaxRad;
+              })
+              .map((cand) => ({
+                cand,
+                dist: calcHaversineKm(cand.vendor.lat, cand.vendor.lng, ctx.userLat, ctx.userLng),
+              }))
+              .sort((a, b) => (a.dist ?? 999) - (b.dist ?? 999));
+
+            if (candidates.length > 0) {
+              chosenProd = candidates[0].cand;
+              chosenDist = candidates[0].dist;
+              reRouted = true;
+            } else {
+              chosenReason = orig && !origOnline && origDist !== null && origDist <= origMaxRad
+                ? 'STORE_OFFLINE'
+                : 'OUT_OF_RANGE';
+            }
+          }
+
+          if (chosenProd && chosenProd.vendor) {
+            const riderAvailable = hasRiderCoveringVendor(chosenProd.vendor.lat, chosenProd.vendor.lng);
+            if (!riderAvailable) {
+              allServiceable = false;
+              serviceabilityStatus = 'NO_RIDER_AVAILABLE';
+              const noRiderMsg = 'No delivery partners are currently online near this delivery address. Please try another address or try again shortly.';
+              unserviceableMessage = unserviceableMessage || noRiderMsg;
+              unavailableItems.push({
+                productId: chosenProd.id,
+                name: qItem.name,
+                reason: 'NO_RIDER_AVAILABLE',
+                message: noRiderMsg,
+                distanceKm: chosenDist,
+              });
+              quickGroupMeta.set(chosenProd.vendorId, {
+                vendorName: chosenProd.vendor.businessName || 'Local Quick Store',
+                distKm: chosenDist,
+                reRouted,
+                serviceable: false,
+                reason: noRiderMsg,
+              });
+              routedOtherItems.push({
+                ...qItem,
+                vendorId: chosenProd.vendorId,
+                _groupServiceable: false,
+                _unserviceableReason: noRiderMsg,
+                _distKm: chosenDist,
+                _reRouted: reRouted,
+              });
+            } else {
+              const matchedVariant = findMatchingVariant(chosenProd, qItem, chosenProd.id === orig?.id);
+              const unitPrice = reRouted ? getCandidatePrice(chosenProd, qItem, false) : qItem.price;
+              quickGroupMeta.set(chosenProd.vendorId, {
+                vendorName: chosenProd.vendor.businessName || 'Local Quick Store',
+                distKm: chosenDist,
+                reRouted,
+                serviceable: true,
+                reason: null,
+              });
+              routedOtherItems.push({
+                ...qItem,
+                productId: chosenProd.id,
+                originalProductId: qItem.productId,
+                variantId: matchedVariant?.id || qItem.variantId || null,
+                variantName: matchedVariant?.name || qItem.variantName || null,
+                vendorId: chosenProd.vendorId,
+                price: unitPrice,
+                vendorPrice: unitPrice,
+                mrp: matchedVariant?.mrp ?? chosenProd.mrp ?? qItem.mrp,
+                name: matchedVariant ? `${chosenProd.name} (${matchedVariant.name})` : chosenProd.name,
+                _groupServiceable: true,
+                _distKm: chosenDist,
+                _reRouted: reRouted,
+              });
+            }
+          } else {
+            allServiceable = false;
+            const errCode = chosenReason || 'OUT_OF_RANGE';
+            serviceabilityStatus = errCode;
+            const distNote = origDist !== null ? ` (${origDist} km away, max ${MAX_QUICK_RADIUS_KM} km)` : '';
+            const msg = errCode === 'STORE_OFFLINE'
+              ? `"${qItem.name}" store is currently offline. Please change delivery address or try again later.`
+              : `Quick delivery is not available for "${qItem.name}" at this address${distNote}. Please change your delivery address or location.`;
+            unserviceableMessage = unserviceableMessage || msg;
+            unavailableItems.push({
+              productId: qItem.productId,
+              name: qItem.name,
+              reason: errCode,
+              message: msg,
+              distanceKm: origDist,
+              maxRadiusKm: MAX_QUICK_RADIUS_KM,
+            });
+            const vKey = origVendor?.id || qItem.vendorId || 'platform_direct';
+            quickGroupMeta.set(vKey, {
+              vendorName: origVendor?.businessName || 'Local Quick Store',
+              distKm: origDist,
+              reRouted: false,
+              serviceable: false,
+              reason: msg,
+            });
+            quickUnavailableByKey.set(vKey, msg);
+            routedOtherItems.push({
+              ...qItem,
+              vendorId: vKey === 'platform_direct' ? null : vKey,
+              _groupServiceable: false,
+              _unserviceableReason: msg,
+              _distKm: origDist,
+              _reRouted: false,
+            });
+          }
+        }
+      }
+    }
+
+    // ─── 2B. DOORSTEP SERVICES (Strict Booking-Address Technician Radius + Skill Check) ───
+    let serviceTechnicians = null;
+    if (hasServiceGroup) {
+      serviceTechnicians = await prisma.riderProfile.findMany({
+        where: {
+          isActive: true,
+          isApproved: true,
+          isOnline: true,
+          partnerType: { in: ['service', 'both'] },
+          currentLat: { not: null },
+          currentLng: { not: null },
+        },
+        select: {
+          id: true,
+          currentLat: true,
+          currentLng: true,
+          address: true,
+          serviceRadiusKm: true,
+          skills: true,
+          isOnline: true,
+          isApproved: true,
+          isActive: true,
+          partnerType: true,
+        },
+      });
+      for (const sItem of rawServiceItems) {
+        routedOtherItems.push({ ...sItem, _groupServiceable: true });
+      }
+    }
+
+    // ─── 2C. Group & Price Quick + Services Items ───
     const otherGroups = new Map();
-    for (const it of otherItems) {
+    for (const it of routedOtherItems) {
       const channel = it.fulfillmentType;
       const gKey =
         channel === 'hvac_service'
@@ -385,84 +733,77 @@ async function buildAuthoritativeQuote({
       otherGroups.get(gKey).items.push(it);
     }
 
-    const hasServiceGroup = otherItems.some((r) => r.fulfillmentType === 'hvac_service');
-    if (hasServiceGroup && !geocodeIfMissing && (ctx.userLat == null || ctx.userLng == null) && (ctx.address || location || ctx.deliveryPincode)) {
-      ctx = await resolveDeliveryContext({
-        addressId,
-        deliveryPincode,
-        latitude,
-        longitude,
-        location,
-        geocodeIfMissing: true,
-      });
-    }
-
-    let serviceTechnicians = null;
-    const hasAddressInput = Boolean(
-      (ctx.userLat != null && ctx.userLng != null) ||
-      ctx.deliveryPincode ||
-      ctx.address?.city ||
-      (location && String(location).trim())
-    );
-    if (hasServiceGroup && hasAddressInput) {
-      serviceTechnicians = await prisma.riderProfile.findMany({
-        where: {
-          isActive: true,
-          isApproved: true,
-          isOnline: true,
-          partnerType: { in: ['service', 'both'] },
-        },
-        select: {
-          id: true,
-          currentLat: true,
-          currentLng: true,
-          address: true,
-          serviceRadiusKm: true,
-          skills: true,
-        },
-      });
-    }
-
     for (const group of otherGroups.values()) {
-      let gDistKm = 3.5;
-      let groupServiceable = true;
+      let gDistKm = null;
+      let groupServiceable = group.items.every((it) => it._groupServiceable !== false);
+      let groupReason = group.items.find((it) => it._unserviceableReason)?._unserviceableReason || null;
+      let reRouted = group.items.some((it) => it._reRouted);
       let vendorName = group.channel === 'hvac_service' ? 'Certified Service Partner' : 'Local Quick Store';
-      if (group.channel === 'hvac_service' && serviceTechnicians) {
-        const cityStr = String(ctx.address?.city || '').toLowerCase().trim();
-        const pinStr = String(ctx.deliveryPincode || '').trim();
-        const allItemsCovered = group.items.every((srvItem) =>
-          serviceTechnicians.some((tech) => {
-            if (!doesTechMatchServiceItem(tech, srvItem)) return false;
-            if (ctx.userLat != null && ctx.userLng != null && tech.currentLat != null && tech.currentLng != null) {
-              const dist = calculateHaversineDistanceKm(ctx.userLat, ctx.userLng, tech.currentLat, tech.currentLng);
-              return dist <= (tech.serviceRadiusKm || 25);
-            }
-            const techAddr = String(tech.address || '').toLowerCase();
-            if (pinStr && techAddr.includes(pinStr)) return true;
-            if (cityStr && techAddr.includes(cityStr)) return true;
-            return false;
-          })
-        );
-        if (!allItemsCovered) {
-          groupServiceable = false;
-          allServiceable = false;
-          unserviceableMessage = 'Currently unavailable at this address — Coming Soon to your area.';
+
+      if (group.channel === 'quick_commerce') {
+        const meta = quickGroupMeta.get(group.vendorId || 'platform_direct');
+        if (meta) {
+          vendorName = meta.vendorName;
+          gDistKm = meta.distKm;
+          reRouted = reRouted || meta.reRouted;
+          if (!meta.serviceable) {
+            groupServiceable = false;
+            groupReason = groupReason || meta.reason;
+          }
         }
       }
-      if (group.vendorId) {
+
+      if (group.channel === 'hvac_service') {
+        if (!isValidCoordPair(ctx.userLat, ctx.userLng)) {
+          groupServiceable = false;
+          allServiceable = false;
+          serviceabilityStatus = 'ADDRESS_UNRESOLVED';
+          groupReason = 'Please select or search a valid service address to check technician availability.';
+          unserviceableMessage = unserviceableMessage || groupReason;
+        } else if (serviceTechnicians) {
+          for (const srvItem of group.items) {
+            const covered = serviceTechnicians.some(
+              (tech) =>
+                isRiderEligibleForDispatch({
+                  profile: tech,
+                  isService: true,
+                  pickupLat: ctx.userLat,
+                  pickupLng: ctx.userLng,
+                  items: [srvItem],
+                  pickupName: srvItem.name,
+                  requireOnline: true,
+                }).eligible
+            );
+            if (!covered) {
+              groupServiceable = false;
+              allServiceable = false;
+              serviceabilityStatus = 'SERVICE_UNAVAILABLE';
+              groupReason = 'Currently unavailable at this address — Coming Soon to your area.';
+              unserviceableMessage = unserviceableMessage || groupReason;
+              unavailableItems.push({
+                productId: srvItem.productId,
+                name: srvItem.name,
+                reason: 'SERVICE_UNAVAILABLE',
+                message: groupReason,
+              });
+            }
+          }
+        }
+      }
+
+      if (group.channel === 'quick_commerce' && group.vendorId) {
         const v = await prisma.vendor.findUnique({
           where: { id: group.vendorId },
           select: { lat: true, lng: true, isOnline: true, businessName: true },
         });
         if (v?.businessName) vendorName = v.businessName;
-        if (v?.isOnline === false && group.channel === 'quick_commerce') {
-          isStoreOnline = false;
-        }
-        if (v?.lat && v?.lng && ctx.userLat && ctx.userLng) {
-          gDistKm = calculateHaversineDistanceKm(v.lat, v.lng, ctx.userLat, ctx.userLng);
+        if (v?.isOnline === false) isStoreOnline = false;
+        if (gDistKm == null && v?.lat && v?.lng && ctx.userLat && ctx.userLng) {
+          gDistKm = calcHaversineKm(v.lat, v.lng, ctx.userLat, ctx.userLng);
         }
       }
-      if (gDistKm > maxDistKm) maxDistKm = gDistKm;
+
+      if (gDistKm != null && gDistKm > maxDistKm) maxDistKm = gDistKm;
 
       const grpSub = group.items.reduce((s, it) => s + it.price * it.quantity, 0);
       const grpEligible = couponEval.valid && doesCouponMatchVertical(appliedCouponVertical, group.channel);
@@ -470,13 +811,55 @@ async function buildAuthoritativeQuote({
         ? Math.round((totalCouponDiscount * grpSub) / eligibleCouponSubtotal)
         : 0;
 
-      const quickOrderSubtotal = otherItems
+      const quickOrderSubtotal = routedOtherItems
         .filter((it) => it.fulfillmentType === 'quick_commerce')
         .reduce((s, it) => s + it.price * it.quantity, 0);
+
+      // Avoid showing misleading long-distance delivery fee when group is not deliverable
+      if (!groupServiceable) {
+        quoteSubtotal += grpSub;
+        quoteDiscount += grpDisc;
+        quoteTotal += Math.max(0, grpSub - grpDisc);
+
+        storeBreakdown.push({
+          channel: group.channel,
+          vendorId: group.vendorId,
+          vendorName,
+          itemCount: group.items.reduce((s, it) => s + it.quantity, 0),
+          itemsSubtotal: grpSub,
+          platformFee: 0,
+          shippingFee: null,
+          distanceKm: gDistKm,
+          reRouted,
+          estimatedDeliveryDays: group.channel === 'quick_commerce' ? 'Unavailable' : 'Coming Soon',
+          serviceable: false,
+          reason: groupReason,
+        });
+
+        routedGroups.push({
+          channel: group.channel,
+          vendorId: group.vendorId,
+          vendorName,
+          distanceKm: gDistKm,
+          serviceable: false,
+          items: group.items,
+          totals: {
+            subtotal: grpSub,
+            deliveryFee: 0,
+            customerPlatformFee: 0,
+            discount: grpDisc,
+            finalCustomerTotal: Math.max(0, grpSub - grpDisc),
+            totalRiderPayout: 0,
+            items: group.items,
+          },
+        });
+        continue;
+      }
+
       const gTotals = await calculateCartTotals({
         items: group.items,
         fulfillmentType: group.channel,
-        distanceKm: gDistKm,
+        distanceKm: gDistKm != null ? Math.max(0.5, gDistKm) : 2.0,
         zoneId: ctx.branchId,
         couponDiscount: grpDisc,
         orderSubtotalOverride: group.channel === 'quick_commerce' ? quickOrderSubtotal : null,
@@ -497,8 +880,11 @@ async function buildAuthoritativeQuote({
         itemsSubtotal: gTotals.subtotal,
         platformFee: gTotals.customerPlatformFee,
         shippingFee: gTotals.deliveryFee,
+        distanceKm: gDistKm,
+        reRouted,
         estimatedDeliveryDays: group.channel === 'quick_commerce' ? '10-20 mins' : 'As scheduled',
-        serviceable: groupServiceable,
+        serviceable: true,
+        reason: null,
       });
 
       routedGroups.push({
@@ -506,6 +892,7 @@ async function buildAuthoritativeQuote({
         vendorId: group.vendorId,
         vendorName,
         distanceKm: gDistKm,
+        serviceable: true,
         items: gTotals.items,
         totals: gTotals,
       });
@@ -570,6 +957,8 @@ async function buildAuthoritativeQuote({
     freeDeliveryProgress,
     pincodeRequired,
     allServiceable,
+    serviceabilityStatus: allServiceable ? 'SERVICEABLE' : serviceabilityStatus,
+    unavailableItems,
     unserviceableMessage,
     storeCount: storeBreakdown.length || 1,
     storeBreakdown,

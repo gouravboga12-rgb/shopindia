@@ -3,11 +3,12 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { useCustomer } from '../../context/CustomerContext';
 import { useApp } from '../../context/AppContext';
 import { api } from '../../lib/api';
-import { getBrowserCoordinates, reverseGeocodeMapbox } from '../../lib/mapbox';
+import { getBrowserCoordinates, reverseGeocodeMapbox, searchAddressesMapbox, type GeocodedAddress } from '../../lib/mapbox';
 import { isProductOutOfStock } from '../../lib/stock';
-import { X, ChevronRight, ChevronDown, ChevronUp, ShieldCheck, Loader2, MapPin, CheckCircle2, FileText, Wrench, Truck, AlertTriangle } from 'lucide-react';
+import { X, ChevronRight, ChevronDown, ChevronUp, ShieldCheck, Loader2, MapPin, CheckCircle2, FileText, Wrench, Truck, AlertTriangle, Search } from 'lucide-react';
 import { PrescriptionUploadModal } from './PrescriptionUploadModal';
 import { FreeDeliveryProgressBar } from './FreeDeliveryProgressBar';
+import { LocationModal } from './LocationModal';
 
 interface StoreQuoteBreakdown {
   channel: string;
@@ -19,7 +20,9 @@ interface StoreQuoteBreakdown {
   itemCount: number;
   itemsSubtotal: number;
   platformFee: number;
-  shippingFee: number;
+  shippingFee: number | null;
+  distanceKm?: number | null;
+  reRouted?: boolean;
   chargeableWeightKg?: number;
   dimensionsLabel?: string;
   courierName?: string;
@@ -38,6 +41,8 @@ interface LiveCheckoutQuote {
   total: number;
   pincodeRequired?: boolean;
   allServiceable: boolean;
+  serviceabilityStatus?: string;
+  unavailableItems?: Array<{ productId?: string; name?: string; reason?: string; message?: string; distanceKm?: number | null }>;
   unserviceableMessage?: string | null;
   storeCount: number;
   storeBreakdown?: StoreQuoteBreakdown[];
@@ -122,11 +127,69 @@ export const CheckoutDrawer: React.FC<CheckoutDrawerProps> = ({ isOpen, onClose,
   // Inline forms state
   const [isAddingAddress, setIsAddingAddress] = useState(false);
   const [newAddr, setNewAddr] = useState({ label: '', fullName: '', mobile: '', line1: '', city: '', state: '', pincode: '' });
+  const [addrSearchQuery, setAddrSearchQuery] = useState('');
+  const [addrSearchResults, setAddrSearchResults] = useState<GeocodedAddress[]>([]);
+  const [addrSearching, setAddrSearching] = useState(false);
+  const [showLocModal, setShowLocModal] = useState(false);
+  const addrSectionRef = React.useRef<HTMLDivElement>(null);
 
-  // If new addresses are added, auto-select them if none selected
+  // Sync selected address to the current default address whenever drawer opens or default changes
+  const defaultAddrId = React.useMemo(
+    () => addresses.find((a) => a.isDefault)?.id || addresses[0]?.id || '',
+    [addresses]
+  );
   React.useEffect(() => {
-    if (!selectedAddress && addresses.length) setSelectedAddress(addresses.find(a => a.isDefault)?.id || addresses[0].id);
-  }, [addresses, selectedAddress]);
+    if (!isOpen) return;
+    if (defaultAddrId) {
+      setSelectedAddress(defaultAddrId);
+    }
+  }, [isOpen, defaultAddrId]);
+
+  React.useEffect(() => {
+    if (!isAddingAddress || addrSearchQuery.trim().length < 2) {
+      setAddrSearchResults([]);
+      return;
+    }
+    let cancelled = false;
+    const t = setTimeout(async () => {
+      setAddrSearching(true);
+      try {
+        const results = await searchAddressesMapbox(addrSearchQuery.trim());
+        if (!cancelled) setAddrSearchResults(Array.isArray(results) ? results : []);
+      } catch {
+        if (!cancelled) setAddrSearchResults([]);
+      } finally {
+        if (!cancelled) setAddrSearching(false);
+      }
+    }, 300);
+    return () => {
+      cancelled = true;
+      clearTimeout(t);
+    };
+  }, [addrSearchQuery, isAddingAddress]);
+
+  const applyCheckoutAddrSuggestion = (geo: GeocodedAddress) => {
+    const cleanLine =
+      geo.line1 ||
+      [geo.road, geo.colony || geo.area || geo.neighborhood].filter(Boolean).join(', ') ||
+      geo.formattedAddress?.split(',')[0] ||
+      '';
+    setNewAddr((prev) => ({
+      ...prev,
+      fullName: prev.fullName || profile?.name || '',
+      mobile: prev.mobile || profile?.phone || '',
+      line1: cleanLine || prev.line1,
+      city: geo.city || geo.district || prev.city,
+      state: geo.state || prev.state,
+      pincode: geo.pincode && /^\d{6}$/.test(geo.pincode) ? geo.pincode : prev.pincode,
+    }));
+    if (geo.latitude && geo.longitude) {
+      setDetectedCoords({ latitude: geo.latitude, longitude: geo.longitude });
+    }
+    setAddrSearchQuery('');
+    setAddrSearchResults([]);
+    setLocationFeedback(`Selected area: ${geo.area || geo.city || geo.formattedAddress}`);
+  };
 
   // Ensure ShopIndia e-commerce never defaults to or selects COD
   React.useEffect(() => {
@@ -160,10 +223,16 @@ export const CheckoutDrawer: React.FC<CheckoutDrawerProps> = ({ isOpen, onClose,
         price: item.product.price,
         quantity: item.quantity,
       })),
-      addressId: addrObj?.id,
-      deliveryPincode: targetPin,
-      latitude: addrObj?.latitude || detectedCoords?.latitude,
-      longitude: addrObj?.longitude || detectedCoords?.longitude,
+      addressId: isAddingAddress ? undefined : addrObj?.id,
+      deliveryPincode: isAddingAddress
+        ? (newAddr.pincode.replace(/\D/g, '').length === 6 ? newAddr.pincode.replace(/\D/g, '') : undefined)
+        : addrObj?.pincode,
+      location: isAddingAddress
+        ? [newAddr.line1, newAddr.city, newAddr.state, newAddr.pincode].filter(Boolean).join(', ')
+        : undefined,
+      // Strictly use the booking address's own coords — NEVER leak browser GPS into a saved address
+      latitude: isAddingAddress ? detectedCoords?.latitude : (addrObj?.latitude ?? undefined),
+      longitude: isAddingAddress ? detectedCoords?.longitude : (addrObj?.longitude ?? undefined),
       couponCode: couponCode || undefined,
       vertical: currentVertical === 'quick' ? 'quick_commerce' : (currentVertical === 'services' ? 'hvac_service' : 'traditional'),
     })
@@ -292,8 +361,8 @@ export const CheckoutDrawer: React.FC<CheckoutDrawerProps> = ({ isOpen, onClose,
       prescriptionPatient: rxPatientName || undefined,
       prescriptionAge: rxPatientAge || undefined,
       prescriptionNotes: rxNote || undefined,
-      latitude: selectedAddrObj?.latitude || detectedCoords?.latitude,
-      longitude: selectedAddrObj?.longitude || detectedCoords?.longitude,
+      latitude: selectedAddrObj?.latitude ?? undefined,
+      longitude: selectedAddrObj?.longitude ?? undefined,
     };
 
     try {
@@ -512,7 +581,7 @@ export const CheckoutDrawer: React.FC<CheckoutDrawerProps> = ({ isOpen, onClose,
               })()}
 
               {/* Delivery Address */}
-              <div className="space-y-3">
+              <div ref={addrSectionRef} className="space-y-3">
                 <div className="flex items-center justify-between">
                   <h3 className="text-xs font-black uppercase tracking-wider text-brand-slate font-heading">1. Delivery Address</h3>
                   <div className="flex items-center gap-2">
@@ -541,6 +610,42 @@ export const CheckoutDrawer: React.FC<CheckoutDrawerProps> = ({ isOpen, onClose,
 
                 {isAddingAddress ? (
                   <div className="bg-slate-50 border border-brand-border rounded-xl p-4 space-y-3">
+                    {/* Live Area / Colony Search Autocomplete */}
+                    <div className="relative">
+                      <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
+                      <input
+                        type="text"
+                        placeholder="Search area, colony, landmark or pincode..."
+                        value={addrSearchQuery}
+                        onChange={(e) => setAddrSearchQuery(e.target.value)}
+                        className="w-full text-xs pl-8 pr-8 py-2 border border-blue-200 rounded-lg outline-none focus:border-brand-blue bg-white font-semibold"
+                      />
+                      {addrSearching && (
+                        <Loader2 className="w-3.5 h-3.5 text-brand-blue animate-spin absolute right-3 top-2.5" />
+                      )}
+                      {addrSearchResults.length > 0 && (
+                        <div className="absolute left-0 right-0 mt-1 bg-white border border-slate-200 rounded-xl shadow-lg max-h-44 overflow-y-auto z-30 divide-y divide-slate-100">
+                          {addrSearchResults.map((geo, idx) => (
+                            <button
+                              key={`${geo.latitude}-${geo.longitude}-${idx}`}
+                              type="button"
+                              onClick={() => applyCheckoutAddrSuggestion(geo)}
+                              className="w-full text-left px-3 py-2 hover:bg-blue-50/70 flex items-start gap-2 cursor-pointer"
+                            >
+                              <MapPin className="w-3.5 h-3.5 text-brand-blue shrink-0 mt-0.5" />
+                              <div className="min-w-0">
+                                <p className="text-[11px] font-bold text-brand-graphite truncate">
+                                  {geo.area || geo.colony || geo.road || geo.city}
+                                </p>
+                                <p className="text-[10px] text-slate-500 truncate">
+                                  {[geo.city, geo.state, geo.pincode].filter(Boolean).join(', ')}
+                                </p>
+                              </div>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
                     <input
                       type="text"
                       placeholder="Full Name"
@@ -669,6 +774,11 @@ export const CheckoutDrawer: React.FC<CheckoutDrawerProps> = ({ isOpen, onClose,
                         <div>
                           <div className="flex items-center gap-2">
                             <span className="font-bold text-brand-graphite text-xs">{addr.label || 'Home'}</span>
+                            {addr.isDefault && (
+                              <span className="text-[9px] font-bold text-blue-700 bg-blue-50 px-1.5 py-0.2 rounded border border-blue-200">
+                                Default
+                              </span>
+                            )}
                             <span className="text-xs text-brand-slate font-bold font-numbers">{addr.mobile}</span>
                             {addr.latitude && addr.longitude && (
                               <span className="inline-flex items-center gap-0.5 text-[9px] font-bold text-emerald-700 bg-emerald-50 px-1.5 py-0.2 rounded border border-emerald-200">
@@ -705,13 +815,57 @@ export const CheckoutDrawer: React.FC<CheckoutDrawerProps> = ({ isOpen, onClose,
                 )}
               </div>
 
+              {/* Prominent Not Deliverable Indicator (Quick / Services / ShopIndia) */}
+              {!quoteLoading && liveQuote && !liveQuote.allServiceable && (
+                <div className="p-3.5 rounded-2xl border-2 border-red-200 bg-red-50 space-y-2.5">
+                  <div className="flex items-start gap-2.5">
+                    <AlertTriangle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <p className="text-xs font-black text-red-800">Not Deliverable at Selected Address</p>
+                      <p className="text-[11px] font-semibold text-red-700 leading-relaxed">
+                        {liveQuote.unserviceableMessage || 'One or more items cannot be delivered to this address. Please choose another location.'}
+                      </p>
+                      {Array.isArray(liveQuote.unavailableItems) && liveQuote.unavailableItems.length > 0 && (
+                        <ul className="list-disc list-inside text-[10.5px] font-semibold text-red-700 pt-0.5 space-y-0.5">
+                          {liveQuote.unavailableItems.slice(0, 4).map((ui, idx) => (
+                            <li key={`${ui.productId || idx}`}>
+                              {ui.name || 'Item'}{ui.distanceKm != null ? ` (${ui.distanceKm} km away)` : ''}
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-2 pl-6">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsAddingAddress(false);
+                        setShowAllAddresses(true);
+                        addrSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                      }}
+                      className="px-3 py-1.5 rounded-lg bg-white border border-red-300 text-red-700 text-[11px] font-extrabold hover:bg-red-100 cursor-pointer transition-colors"
+                    >
+                      Change Delivery Address
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowLocModal(true)}
+                      className="px-3 py-1.5 rounded-lg bg-red-600 text-white text-[11px] font-extrabold hover:bg-red-700 cursor-pointer transition-colors"
+                    >
+                      Change Location
+                    </button>
+                  </div>
+                </div>
+              )}
+
             {/* Delivery & Shipping Live Store Breakdown */}
-              {(quoteLoading || quoteError || (liveQuote?.storeBreakdown && liveQuote.storeBreakdown.some(s => s.channel === 'traditional'))) && (
+              {(quoteLoading || quoteError || (liveQuote?.storeBreakdown && liveQuote.storeBreakdown.length > 0)) && (
                 <div className="space-y-2.5">
                   <div className="flex items-center justify-between">
                     <h3 className="text-xs font-black uppercase tracking-wider text-brand-slate font-heading flex items-center gap-1.5">
                       <Truck className="w-3.5 h-3.5 text-brand-blue" />
-                      <span>Shipping &amp; Delivery ETA</span>
+                      <span>{isShopVertical ? 'Shipping & Delivery ETA' : 'Fulfillment & Store Routing'}</span>
                     </h3>
                     {liveQuote?.storeBreakdown && liveQuote.storeBreakdown.filter(s => s.channel === 'traditional').length > 1 && (
                       <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">
@@ -723,14 +877,14 @@ export const CheckoutDrawer: React.FC<CheckoutDrawerProps> = ({ isOpen, onClose,
                   {quoteLoading ? (
                     <div className="p-3.5 rounded-xl border border-blue-200 bg-blue-50/70 flex items-center gap-2 text-xs font-bold text-blue-900">
                       <Loader2 className="w-4 h-4 animate-spin text-brand-blue shrink-0" />
-                      <span>Calculating live shipping &amp; delivery date for your pincode...</span>
+                      <span>Checking availability &amp; live delivery charges for this address...</span>
                     </div>
                   ) : quoteError ? (
                     <div className="p-3 rounded-xl border border-red-200 bg-red-50 text-xs font-semibold text-red-700 flex items-center gap-2">
                       <AlertTriangle className="w-4 h-4 shrink-0" />
                       <span>{quoteError}</span>
                     </div>
-                  ) : liveQuote?.unserviceableMessage ? (
+                  ) : liveQuote?.unserviceableMessage && isShopVertical ? (
                     <div className="p-3 rounded-xl border border-red-200 bg-red-50 text-xs font-bold text-red-700 flex items-start gap-2">
                       <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
                       <span>{liveQuote.unserviceableMessage}</span>
@@ -738,11 +892,13 @@ export const CheckoutDrawer: React.FC<CheckoutDrawerProps> = ({ isOpen, onClose,
                   ) : (
                     <div className="space-y-2">
                       {liveQuote?.storeBreakdown
-                        ?.filter(s => s.channel === 'traditional')
-                        .map((st, idx) => {
+                        ?.map((st, idx) => {
+                          const isTrad = st.channel === 'traditional';
                           const minDays = parseInt(String(st.estimatedDeliveryDays || '3').match(/\d+/)?.[0] || '3', 10);
                           const etaBadge = !st.serviceable
-                            ? 'Not Serviceable'
+                            ? 'Not Deliverable'
+                            : !isTrad
+                            ? (st.channel === 'quick_commerce' ? `⚡ 10–20 min${st.distanceKm != null ? ` • ${st.distanceKm} km` : ''}` : '🛠️ Doorstep Service')
                             : minDays === 0
                             ? '⚡ Same-Day Delivery'
                             : minDays === 1
@@ -757,27 +913,38 @@ export const CheckoutDrawer: React.FC<CheckoutDrawerProps> = ({ isOpen, onClose,
                               }`}
                             >
                               <div className="flex items-center justify-between gap-2">
-                                <span className="font-extrabold text-brand-graphite truncate">{st.vendorName}</span>
+                                <div className="flex items-center gap-1.5 min-w-0">
+                                  <span className="font-extrabold text-brand-graphite truncate">{st.vendorName}</span>
+                                  {st.reRouted && (
+                                    <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 shrink-0">
+                                      Nearest Store
+                                    </span>
+                                  )}
+                                </div>
                                 <span className={`font-black font-numbers shrink-0 ${st.serviceable && st.shippingFee === 0 ? 'text-emerald-700' : 'text-brand-graphite'}`}>
-                                  {st.serviceable ? (st.shippingFee === 0 ? 'FREE' : `₹${st.shippingFee}`) : 'Unavailable'}
+                                  {st.serviceable ? (st.shippingFee === 0 ? 'FREE' : `₹${st.shippingFee}`) : '—'}
                                 </span>
                               </div>
-                              <div className="flex items-center justify-between gap-2 text-[10.5px] text-slate-500 font-semibold">
-                                <span>
-                                  {(() => {
-                                    const destCity = addresses.find(a => a.id === selectedAddress)?.city;
-                                    return `From ${st.originCity || 'Vendor'}${destCity ? ` → ${destCity}` : ''} • ${st.chargeableWeightKg || 0.5} kg`;
-                                  })()}
-                                </span>
-                                <span className="text-slate-600">{st.courierName}</span>
-                              </div>
+                              {isTrad && (
+                                <div className="flex items-center justify-between gap-2 text-[10.5px] text-slate-500 font-semibold">
+                                  <span>
+                                    {(() => {
+                                      const destCity = addresses.find(a => a.id === selectedAddress)?.city;
+                                      return `From ${st.originCity || 'Vendor'}${destCity ? ` → ${destCity}` : ''} • ${st.chargeableWeightKg || 0.5} kg`;
+                                    })()}
+                                  </span>
+                                  <span className="text-slate-600">{st.courierName}</span>
+                                </div>
+                              )}
                               <div className="flex items-center justify-between pt-1">
                                 <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
                                   st.serviceable ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-red-100 text-red-700'
                                 }`}>
                                   {etaBadge}
                                 </span>
-                                <span className="text-[10px] text-slate-400">{st.itemCount} item(s) • Separate GST Invoice</span>
+                                <span className="text-[10px] text-slate-400">
+                                  {st.itemCount} item(s){isTrad ? ' • Separate GST Invoice' : ''}
+                                </span>
                               </div>
                             </div>
                           );
@@ -921,9 +1088,11 @@ export const CheckoutDrawer: React.FC<CheckoutDrawerProps> = ({ isOpen, onClose,
                 </div>
                 <div className="flex justify-between">
                   <span>3. {isShopVertical ? 'Shipping Charge' : 'Delivery Fee'}</span>
-                  <span className={effectiveDelivery === 0 ? 'text-brand-green' : 'text-brand-graphite'}>
-                    {quoteLoading && isShopVertical
+                  <span className={!isCheckoutBlockedByServiceability && effectiveDelivery === 0 ? 'text-brand-green' : 'text-brand-graphite'}>
+                    {quoteLoading
                       ? 'Calculating...'
+                      : isCheckoutBlockedByServiceability
+                      ? '—'
                       : effectiveDelivery === 0
                       ? 'FREE'
                       : `₹${effectiveDelivery.toLocaleString('en-IN')}`}
@@ -949,6 +1118,8 @@ export const CheckoutDrawer: React.FC<CheckoutDrawerProps> = ({ isOpen, onClose,
                     <Loader2 className="w-4 h-4 animate-spin" />
                     <span>Processing Order...</span>
                   </>
+                ) : isCheckoutBlockedByServiceability ? (
+                  <span>Not Deliverable at Selected Address</span>
                 ) : (
                   <>
                     <span>Confirm Order — ₹{effectiveTotal.toLocaleString('en-IN')}</span>
@@ -989,6 +1160,7 @@ export const CheckoutDrawer: React.FC<CheckoutDrawerProps> = ({ isOpen, onClose,
           onSkip={() => setPrescriptionModalProduct(null)}
         />
       )}
+      <LocationModal isOpen={showLocModal} onClose={() => setShowLocModal(false)} />
     </AnimatePresence>
   );
 };

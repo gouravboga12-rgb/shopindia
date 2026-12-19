@@ -150,6 +150,7 @@ router.post('/quote', async (req, res) => {
       longitude,
       location,
       couponCode,
+      geocodeIfMissing: true,
     });
 
     res.json({
@@ -166,6 +167,8 @@ router.post('/quote', async (req, res) => {
         freeDeliveryProgress: quote.freeDeliveryProgress,
         pincodeRequired: quote.pincodeRequired,
         allServiceable: quote.allServiceable,
+        serviceabilityStatus: quote.serviceabilityStatus || (quote.allServiceable ? 'SERVICEABLE' : 'UNSERVICEABLE'),
+        unavailableItems: quote.unavailableItems || [],
         unserviceableMessage: quote.unserviceableMessage,
         storeCount: quote.storeCount,
         storeBreakdown: quote.storeBreakdown,
@@ -797,20 +800,23 @@ router.post('/', async (req, res) => {
       const groupIsQuickOrder = groupChannel === 'quick_commerce';
       const groupIsServiceOrder = groupChannel === 'hvac_service';
 
+      let dispatchMeta = null;
+
       // Auto-create Delivery record and broadcast to nearby riders ONLY for Quick Shopping
       if (groupIsQuickOrder && gVendorId && vendorRecord) {
-        const pickupLat = vendorRecord.lat || 17.3732;
-        const pickupLng = vendorRecord.lng || 78.5385;
+        const pickupLat = vendorRecord.lat ?? null;
+        const pickupLng = vendorRecord.lng ?? null;
         const dropoffLat = orderLat ?? null;
         const dropoffLng = orderLng ?? null;
         const pickupAddress = [vendorRecord.street, vendorRecord.city, vendorRecord.state, vendorRecord.pincode].filter(Boolean).join(', ') || 'Merchant Store Address';
         const dropoffAddress = [location, deliveryPincode].filter(Boolean).join(', ') || 'Customer Delivery Address';
+        const riderFee = groupTotals.totalRiderPayout || 30;
 
-        await prisma.delivery.create({
+        const createdDel = await prisma.delivery.create({
           data: {
             orderId: subOrder.id,
             status: 'broadcasted',
-            deliveryFee: groupTotals.totalRiderPayout || 30,
+            deliveryFee: riderFee,
             distanceKm: gDistKm,
             deliveryOtp: masterDeliveryPin,
             pickupName: vendorRecord.businessName || 'Merchant Store',
@@ -824,7 +830,20 @@ router.post('/', async (req, res) => {
             dropoffLng,
             dropoffPhone: customerRecord?.phone || '9999999999',
           },
-        }).catch(err => console.error('Auto-broadcast delivery error:', err.message));
+        }).catch(err => {
+          console.error('Auto-broadcast delivery error:', err.message);
+          return null;
+        });
+
+        dispatchMeta = {
+          deliveryId: createdDel?.id || null,
+          pickupLat,
+          pickupLng,
+          pickupName: vendorRecord.businessName || 'Merchant Store',
+          dropoffAddress,
+          deliveryFee: riderFee,
+          items: groupItems,
+        };
       }
 
       // Auto-create Delivery record and broadcast to nearby technicians ONLY for Services / HVAC Services
@@ -843,7 +862,7 @@ router.post('/', async (req, res) => {
           ? `⚡ INSTANT MATCH (15–30 Min ETA) | Site: ${serviceAddress}`
           : (scheduledSlotInfo ? `🗓️ Scheduled: ${scheduledSlotInfo} | Site: ${serviceAddress}` : `Site: ${serviceAddress}`);
 
-        await prisma.delivery.create({
+        const createdSvcDel = await prisma.delivery.create({
           data: {
             orderId: subOrder.id,
             status: 'broadcasted',
@@ -861,7 +880,10 @@ router.post('/', async (req, res) => {
             dropoffLng: serviceLng,
             dropoffPhone: customerRecord?.phone || '9999999999',
           },
-        }).catch(err => console.error('Auto-broadcast service delivery error:', err.message));
+        }).catch(err => {
+          console.error('Auto-broadcast service delivery error:', err.message);
+          return null;
+        });
 
         await prisma.serviceJob.create({
           data: {
@@ -871,11 +893,21 @@ router.post('/', async (req, res) => {
             originalAmount: subOrder.total,
           }
         }).catch(err => console.error('Auto-create ServiceJob error:', err.message));
+
+        dispatchMeta = {
+          deliveryId: createdSvcDel?.id || null,
+          pickupLat: serviceLat,
+          pickupLng: serviceLng,
+          pickupName: formattedPickupName,
+          dropoffAddress: serviceAddress,
+          deliveryFee: technicianGuaranteedFee,
+          items: subOrder.items || groupItems,
+        };
       }
 
       // Traditional Shop India courier orders DO NOT create local Delivery or dispatch riders/technicians.
       try {
-        notifyNewOrder(subOrder);
+        notifyNewOrder(subOrder, dispatchMeta);
       } catch (_wsErr) {
         console.warn('WebSocket notifyNewOrder error:', _wsErr.message);
       }

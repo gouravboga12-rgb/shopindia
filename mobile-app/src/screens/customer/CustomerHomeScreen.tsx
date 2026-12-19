@@ -17,7 +17,7 @@ import {
   StyleSheet,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useFocusEffect, useNavigation } from '@react-navigation/native';
+import { useFocusEffect, useNavigation, useRoute } from '@react-navigation/native';
 import {
   MapPin,
   Search,
@@ -28,6 +28,7 @@ import {
   Zap,
   Wrench,
   Navigation,
+  Check,
   X,
 } from 'lucide-react-native';
 import Svg, { Text as SvgText, Path } from 'react-native-svg';
@@ -47,9 +48,23 @@ if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental
   UIManager.setLayoutAnimationEnabledExperimental(true);
 }
 
+const POPULAR_CITIES = [
+  { name: 'Bengaluru, Karnataka', lat: 12.9716, lng: 77.5946, city: 'Bengaluru', pincode: '560001' },
+  { name: 'Mumbai, Maharashtra', lat: 19.0760, lng: 72.8777, city: 'Mumbai', pincode: '400001' },
+  { name: 'Delhi NCR, New Delhi', lat: 28.6139, lng: 77.2090, city: 'New Delhi', pincode: '110001' },
+  { name: 'Hyderabad, Telangana', lat: 17.3850, lng: 78.4867, city: 'Hyderabad', pincode: '500001' },
+  { name: 'Chennai, Tamil Nadu', lat: 13.0827, lng: 80.2707, city: 'Chennai', pincode: '600001' },
+  { name: 'Pune, Maharashtra', lat: 18.5204, lng: 73.8567, city: 'Pune', pincode: '411001' },
+  { name: 'Kolkata, West Bengal', lat: 22.5726, lng: 88.3639, city: 'Kolkata', pincode: '700001' },
+  { name: 'Ahmedabad, Gujarat', lat: 23.0225, lng: 72.5714, city: 'Ahmedabad', pincode: '380001' },
+  { name: 'Jaipur, Rajasthan', lat: 26.9124, lng: 75.7873, city: 'Jaipur', pincode: '302001' },
+  { name: 'Kochi, Kerala', lat: 9.9312, lng: 76.2673, city: 'Kochi', pincode: '682001' },
+];
+
 const CustomerHomeContent: React.FC = () => {
   const { notifyScroll } = useScrollViewport();
   const navigation = useNavigation<any>();
+  const route = useRoute<any>();
   const { isAuthenticated, isGuest } = useAuth();
   const {
     activeVertical,
@@ -58,6 +73,7 @@ const CustomerHomeContent: React.FC = () => {
     setSelectedLocation,
     detectGpsLocation,
     resolveManualLocation,
+    applyAddressLocation,
     addToCart,
     updateQty,
     getItemQty,
@@ -85,10 +101,64 @@ const CustomerHomeContent: React.FC = () => {
   const [detailProduct, setDetailProduct] = useState<Product | null>(null);
 
   const [locModalOpen, setLocModalOpen] = useState(false);
-  const [pinInput, setPinInput] = useState(selectedLocation.pincode);
-  const [cityInput, setCityInput] = useState(selectedLocation.city);
+  const [locQuery, setLocQuery] = useState('');
+  const [locResults, setLocResults] = useState<any[]>([]);
+  const [locSearching, setLocSearching] = useState(false);
+  const [locError, setLocError] = useState<string | null>(null);
+  const [savedAddresses, setSavedAddresses] = useState<any[]>([]);
   const [detectingGps, setDetectingGps] = useState(false);
   const scrollY = useRef(new Animated.Value(0)).current;
+
+  // Allow Cart's "Change Location" button to open the Home location modal directly
+  useEffect(() => {
+    if (route.params?.openLocationModal) {
+      setLocModalOpen(true);
+      navigation.setParams({ openLocationModal: undefined });
+    }
+  }, [route.params?.openLocationModal, navigation]);
+
+  useEffect(() => {
+    if (!locModalOpen || !isAuthenticated || isGuest) return;
+    api
+      .get<{ addresses?: any[] }>('/api/customer/addresses')
+      .then((res) => setSavedAddresses(Array.isArray(res?.addresses) ? res.addresses : []))
+      .catch(() => {});
+  }, [locModalOpen, isAuthenticated, isGuest]);
+
+  useEffect(() => {
+    if (!locModalOpen) {
+      setLocResults([]);
+      setLocError(null);
+      return;
+    }
+    const q = locQuery.trim();
+    if (q.length < 2) {
+      setLocResults([]);
+      setLocSearching(false);
+      return;
+    }
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      setLocSearching(true);
+      setLocError(null);
+      try {
+        const res = await api.get<{ results?: any[] }>(
+          `/api/tracking/search-address?q=${encodeURIComponent(q)}`
+        );
+        if (!cancelled) {
+          setLocResults(Array.isArray(res?.results) ? res.results : []);
+        }
+      } catch {
+        if (!cancelled) setLocResults([]);
+      } finally {
+        if (!cancelled) setLocSearching(false);
+      }
+    }, 300);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [locQuery, locModalOpen]);
 
   const fetchStorefront = useCallback(async () => {
     try {
@@ -228,27 +298,68 @@ const CustomerHomeContent: React.FC = () => {
     });
   }, [products, searchQuery]);
 
+  const handleSelectLocSuggestion = (geo: any) => {
+    applyAddressLocation({
+      area: geo.area || geo.colony || geo.neighborhood || geo.road || geo.city,
+      city: geo.city || geo.district,
+      pincode: geo.pincode,
+      latitude: geo.latitude,
+      longitude: geo.longitude,
+    });
+    setLocQuery('');
+    setLocResults([]);
+    setLocError(null);
+    setLocModalOpen(false);
+  };
+
+  const handleSelectSavedAddr = async (addr: any) => {
+    applyAddressLocation({
+      area: addr.line2 || addr.line1 || addr.city,
+      city: addr.city,
+      pincode: addr.pincode,
+      latitude: addr.latitude,
+      longitude: addr.longitude,
+    });
+    setLocModalOpen(false);
+    if (isAuthenticated && !isGuest) {
+      api.put(`/api/customer/addresses/${addr.id}/default`, {}).catch(() => {});
+    }
+  };
+
   const handleSaveManualLocation = async () => {
-    const cleanPin = pinInput.replace(/\D/g, '').slice(0, 6);
-    if (cleanPin.length !== 6) return;
-    setDetectingGps(true);
+    const clean = locQuery.trim();
+    if (clean.length < 2) return;
+    if (locResults.length > 0) {
+      handleSelectLocSuggestion(locResults[0]);
+      return;
+    }
+    setLocSearching(true);
+    setLocError(null);
     try {
-      const resolved = await resolveManualLocation(cleanPin, cityInput);
-      setCityInput(resolved.city);
-      setLocModalOpen(false);
+      const resolved = await resolveManualLocation(clean);
+      if (resolved) {
+        setLocQuery('');
+        setLocResults([]);
+        setLocModalOpen(false);
+      } else {
+        setLocError('No matching area found. Please pick a suggestion or use GPS.');
+      }
     } finally {
-      setDetectingGps(false);
+      setLocSearching(false);
     }
   };
 
   const handleDetectGps = async () => {
     setDetectingGps(true);
+    setLocError(null);
     const res = await detectGpsLocation();
     setDetectingGps(false);
     if (res) {
-      setPinInput(res.pincode);
-      setCityInput(res.city);
+      setLocQuery('');
+      setLocResults([]);
       setLocModalOpen(false);
+    } else {
+      setLocError('Could not detect GPS location. Try searching your area below.');
     }
   };
 
@@ -670,34 +781,178 @@ const CustomerHomeContent: React.FC = () => {
 
       <Modal visible={locModalOpen} transparent animationType="fade" onRequestClose={() => setLocModalOpen(false)}>
         <View style={styles.modalBackdrop}>
-          <View style={styles.modalCard}>
-            <Text style={styles.modalTitle}>Select Delivery Location</Text>
-            <TouchableOpacity onPress={handleDetectGps} disabled={detectingGps} style={styles.gpsBtn}>
-              {detectingGps ? (
-                <ActivityIndicator color={COLORS.white} size="small" />
-              ) : (
-                <>
-                  <Navigation size={15} color={COLORS.white} />
-                  <Text style={styles.gpsBtnText}>Use Current GPS Location</Text>
-                </>
+          <View style={[styles.modalCard, { maxHeight: '85%' }]}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                <MapPin size={18} color={COLORS.shopBlue} />
+                <View>
+                  <Text style={[styles.modalTitle, { marginBottom: 0 }]}>Choose Your Location</Text>
+                  <Text style={{ fontSize: 11, color: COLORS.slate }}>
+                    Delivering orders &amp; services to your doorstep
+                  </Text>
+                </View>
+              </View>
+              <TouchableOpacity onPress={() => setLocModalOpen(false)} style={{ padding: 4 }}>
+                <X size={18} color={COLORS.slate} />
+              </TouchableOpacity>
+            </View>
+
+            <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+              {isAuthenticated && !isGuest && savedAddresses.length > 0 && (
+                <View style={{ marginBottom: 12 }}>
+                  <Text style={{ fontSize: 10.5, fontWeight: '900', color: COLORS.slate, textTransform: 'uppercase', marginBottom: 6 }}>
+                    Your Saved Addresses ({savedAddresses.length})
+                  </Text>
+                  {savedAddresses.slice(0, 4).map((addr) => {
+                    const active = selectedLocation.pincode === addr.pincode && selectedLocation.city === addr.city;
+                    return (
+                      <TouchableOpacity
+                        key={addr.id}
+                        onPress={() => handleSelectSavedAddr(addr)}
+                        style={{
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          padding: 10,
+                          borderRadius: 12,
+                          borderWidth: 1,
+                          borderColor: active ? COLORS.shopBlue : COLORS.border,
+                          backgroundColor: active ? '#EFF6FF' : COLORS.white,
+                          marginBottom: 6,
+                        }}
+                      >
+                        <View style={{ flex: 1, paddingRight: 8 }}>
+                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                            <Text style={{ fontSize: 12.5, fontWeight: '900', color: COLORS.graphite }}>
+                              {addr.label || 'Saved Address'}
+                            </Text>
+                            {addr.isDefault && (
+                              <Text style={{ fontSize: 9.5, fontWeight: '800', color: COLORS.quickGreen, backgroundColor: '#DCFCE7', paddingHorizontal: 5, paddingVertical: 1, borderRadius: 4 }}>
+                                Default
+                              </Text>
+                            )}
+                          </View>
+                          <Text style={{ fontSize: 11, color: COLORS.slate, marginTop: 1 }} numberOfLines={1}>
+                            {addr.line1}, {addr.city} - {addr.pincode}
+                          </Text>
+                        </View>
+                        {active ? (
+                          <Check size={15} color={COLORS.shopBlue} />
+                        ) : (
+                          <Text style={{ fontSize: 10.5, fontWeight: '800', color: COLORS.shopBlue }}>Deliver</Text>
+                        )}
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
               )}
-            </TouchableOpacity>
-            <Text style={styles.modalLabel}>City / Locality</Text>
-            <TextInput value={cityInput} onChangeText={setCityInput} placeholder="Hyderabad" style={styles.modalInput} />
-            <Text style={styles.modalLabel}>6-Digit Pincode</Text>
-            <TextInput
-              value={pinInput}
-              onChangeText={setPinInput}
-              keyboardType="number-pad"
-              maxLength={6}
-              placeholder="500060"
-              style={styles.modalInput}
-            />
+
+              <TouchableOpacity onPress={handleDetectGps} disabled={detectingGps} style={styles.gpsBtn}>
+                {detectingGps ? (
+                  <ActivityIndicator color={COLORS.white} size="small" />
+                ) : (
+                  <>
+                    <Navigation size={15} color={COLORS.white} />
+                    <Text style={styles.gpsBtnText}>Detect My Live GPS Location</Text>
+                  </>
+                )}
+              </TouchableOpacity>
+
+              <Text style={styles.modalLabel}>Search Area, Colony, City or Pincode</Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, borderWidth: 1, borderColor: COLORS.shopBlue, borderRadius: 12, paddingHorizontal: 10, backgroundColor: '#F8FAFC' }}>
+                {locSearching ? (
+                  <ActivityIndicator size="small" color={COLORS.shopBlue} />
+                ) : (
+                  <Search size={15} color={COLORS.slate} />
+                )}
+                <TextInput
+                  value={locQuery}
+                  onChangeText={(t) => {
+                    setLocQuery(t);
+                    setLocError(null);
+                  }}
+                  placeholder="e.g. Madhapur, Khammam, 500081..."
+                  onSubmitEditing={handleSaveManualLocation}
+                  returnKeyType="search"
+                  style={{ flex: 1, paddingVertical: 10, fontSize: 13.5, color: COLORS.graphite }}
+                />
+                {locQuery.length > 0 && (
+                  <TouchableOpacity onPress={() => { setLocQuery(''); setLocResults([]); }}>
+                    <X size={15} color={COLORS.slate} />
+                  </TouchableOpacity>
+                )}
+              </View>
+
+              {locError ? (
+                <Text style={{ fontSize: 11.5, color: COLORS.danger, fontWeight: '700', marginTop: 6 }}>
+                  {locError}
+                </Text>
+              ) : null}
+
+              {locResults.length > 0 && (
+                <View style={{ marginTop: 6, borderWidth: 1, borderColor: COLORS.border, borderRadius: 12, overflow: 'hidden', backgroundColor: COLORS.white }}>
+                  {locResults.map((geo, idx) => (
+                    <TouchableOpacity
+                      key={`${geo.latitude}-${geo.longitude}-${idx}`}
+                      onPress={() => handleSelectLocSuggestion(geo)}
+                      style={{
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        gap: 8,
+                        paddingHorizontal: 12,
+                        paddingVertical: 10,
+                        borderBottomWidth: idx < locResults.length - 1 ? 1 : 0,
+                        borderBottomColor: '#F1F5F9',
+                      }}
+                    >
+                      <MapPin size={14} color={COLORS.shopBlue} />
+                      <View style={{ flex: 1 }}>
+                        <Text style={{ fontSize: 12.5, fontWeight: '800', color: COLORS.graphite }} numberOfLines={1}>
+                          {geo.area || geo.colony || geo.neighborhood || geo.road || geo.city}
+                        </Text>
+                        <Text style={{ fontSize: 11, color: COLORS.slate }} numberOfLines={1}>
+                          {[geo.city, geo.state, geo.pincode].filter(Boolean).join(', ')}
+                        </Text>
+                      </View>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              )}
+
+              <Text style={[styles.modalLabel, { marginTop: 14 }]}>Popular Cities</Text>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 4 }}>
+                {POPULAR_CITIES.map((c) => (
+                  <TouchableOpacity
+                    key={c.name}
+                    onPress={() => {
+                      setSelectedLocation({
+                        label: `${c.city} • ${c.pincode}`,
+                        city: c.city,
+                        pincode: c.pincode,
+                        lat: c.lat,
+                        lng: c.lng,
+                      });
+                      setLocQuery('');
+                      setLocResults([]);
+                      setLocModalOpen(false);
+                    }}
+                    style={{ backgroundColor: '#F1F5F9', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8 }}
+                  >
+                    <Text style={{ fontSize: 11.5, fontWeight: '700', color: COLORS.graphite }}>{c.city}</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            </ScrollView>
+
             <View style={styles.modalActions}>
               <TouchableOpacity onPress={() => setLocModalOpen(false)} style={styles.modalCancel}>
                 <Text style={styles.modalCancelText}>Cancel</Text>
               </TouchableOpacity>
-              <TouchableOpacity onPress={handleSaveManualLocation} style={styles.modalSave}>
+              <TouchableOpacity
+                disabled={!locQuery.trim() || locSearching}
+                onPress={handleSaveManualLocation}
+                style={[styles.modalSave, (!locQuery.trim() || locSearching) && { opacity: 0.5 }]}
+              >
                 <Text style={styles.modalSaveText}>Apply Location</Text>
               </TouchableOpacity>
             </View>

@@ -7,6 +7,12 @@ const { pushRideBroadcastToNearbyRiders } = require('../../lib/expoPush');
 const { recordRiderCredit } = require('../../lib/ledger');
 const { createOrder: createRazorpayOrder, verifyPaymentSignature } = require('../../lib/razorpay');
 const { resolveVerifiedDropoffCoords } = require('../../lib/geocode');
+const {
+  isRiderEligibleForDispatch,
+  findEligibleRidersForDispatch,
+  calcHaversineKm,
+  isValidCoordPair,
+} = require('../../lib/riderEligibility');
 
 // Comprehensive dictionary of skill IDs to matching keywords, product synonyms, and stems
 const SKILL_KEYWORDS = {
@@ -131,54 +137,39 @@ router.get('/broadcast-feed', async (req, res) => {
       take: 40,
     });
 
-    const partnerType = profile.partnerType || 'delivery';
     const riderLat = profile.currentLat;
     const riderLng = profile.currentLng;
-    const maxRadius = profile.serviceRadiusKm || 25;
 
-    // Filter by capability, skills, and geographic proximity
-    const filteredDeliveries = deliveries.filter(del => {
+    // Strict fail-closed GPS requirement: never broadcast nationwide if partner GPS is missing
+    if (!isValidCoordPair(riderLat, riderLng)) {
+      return res.json({
+        deliveries: [],
+        gpsRequired: true,
+        message: 'Please update your GPS location to receive orders within your service radius.',
+      });
+    }
+
+    // Filter strictly by capability, skills, and saved serviceRadiusKm (5–100 km)
+    const filteredDeliveries = [];
+    for (const del of deliveries) {
       const isService = del.order?.type === 'hvac_service';
-
-      // 1. Strict Vertical isolation:
-      // Quick commerce riders NEVER see service jobs (delivery flow undisturbed)
-      if (partnerType === 'delivery' && isService) return false;
-      // Dedicated service technicians NEVER see grocery/shop deliveries
-      if (partnerType === 'service' && !isService) return false;
-
-      // 2. Skill Qualification for Technicians (if technician has skills defined)
-      if (isService && profile.skills && profile.skills.length > 0) {
-        const itemNames = (del.order?.items || []).map(i => (i.name || '').toLowerCase()).join(' ');
-        const pickupStr = (del.pickupName || '').toLowerCase();
-        const notesStr = (del.order?.notes || '').toLowerCase();
-        const combinedText = `${pickupStr} ${itemNames} ${notesStr}`;
-
-        const hasSkillMatch = profile.skills.some(skill => {
-          const s = (skill || '').toLowerCase().trim();
-          if (s === 'all' || s === 'all_round' || s === 'general') return true;
-          // Match against product category id, slug, or name
-          for (const item of (del.order?.items || [])) {
-            if (item.product?.categoryId === skill) return true;
-            if (item.product?.category?.slug && item.product.category.slug.toLowerCase() === s) return true;
-            if (item.product?.category?.name && item.product.category.name.toLowerCase() === s) return true;
-          }
-          const keywords = SKILL_KEYWORDS[s] || [s];
-          return keywords.some(kw => combinedText.includes(kw));
+      const check = isRiderEligibleForDispatch({
+        profile,
+        isService,
+        pickupLat: del.pickupLat,
+        pickupLng: del.pickupLng,
+        items: del.order?.items || [],
+        pickupName: del.pickupName,
+        notes: del.order?.notes,
+        requireOnline: true,
+      });
+      if (check.eligible) {
+        filteredDeliveries.push({
+          ...del,
+          distanceKm: check.distanceKm,
         });
-
-        if (!hasSkillMatch && !profile.skills.includes('general') && !profile.skills.includes('all')) {
-          return false;
-        }
       }
-
-      // 3. Proximity / Service Radius Check
-      if (riderLat && riderLng && del.pickupLat && del.pickupLng) {
-        const dist = calculateHaversineDistanceKm(riderLat, riderLng, del.pickupLat, del.pickupLng);
-        if (dist > maxRadius) return false;
-      }
-
-      return true;
-    });
+    }
 
     res.json({ deliveries: filteredDeliveries });
   } catch (err) {
@@ -198,7 +189,7 @@ router.post(['/:id/accept', '/orders/:id/accept'], async (req, res) => {
     const profile = await getRiderProfile(req.user.userId);
     if (!profile) return res.status(404).json({ error: 'Rider profile not found.' });
 
-    // Fetch target delivery to inspect fulfillment type
+    // Fetch target delivery to inspect fulfillment type, items, and coordinates
     const targetDelivery = await prisma.delivery.findUnique({
       where: { id: req.params.id },
       include: {
@@ -207,6 +198,19 @@ router.post(['/:id/accept', '/orders/:id/accept'], async (req, res) => {
             id: true,
             type: true,
             notes: true,
+            items: {
+              select: {
+                id: true,
+                name: true,
+                product: {
+                  select: {
+                    categoryId: true,
+                    tags: true,
+                    category: { select: { id: true, name: true, slug: true } },
+                  },
+                },
+              },
+            },
           },
         },
       },
@@ -217,6 +221,36 @@ router.post(['/:id/accept', '/orders/:id/accept'], async (req, res) => {
     }
 
     const isServiceJob = targetDelivery.order?.type === 'hvac_service';
+
+    // Strict eligibility enforcement: partnerType, skills, valid GPS, and saved serviceRadiusKm
+    const eligCheck = isRiderEligibleForDispatch({
+      profile,
+      isService: isServiceJob,
+      pickupLat: targetDelivery.pickupLat,
+      pickupLng: targetDelivery.pickupLng,
+      items: targetDelivery.order?.items || [],
+      pickupName: targetDelivery.pickupName,
+      notes: targetDelivery.order?.notes,
+      requireOnline: false,
+    });
+
+    if (!eligCheck.eligible) {
+      const msgMap = {
+        OUT_OF_RADIUS: `This order is ${eligCheck.distanceKm} km away, outside your saved ${eligCheck.maxRadiusKm} km service radius.`,
+        GPS_REQUIRED: 'Please update your GPS location before accepting orders.',
+        PARTNER_TYPE_MISMATCH: isServiceJob
+          ? 'Only service technicians or dual partners can accept service jobs.'
+          : 'Only delivery riders or dual partners can accept delivery orders.',
+        SKILL_MISMATCH: 'This service job does not match your registered service skills.',
+        NOT_APPROVED: 'Your partner account is pending approval.',
+        INACTIVE: 'Your partner account is currently inactive.',
+      };
+      return res.status(403).json({
+        success: false,
+        code: eligCheck.reason,
+        message: msgMap[eligCheck.reason] || 'You are not eligible to accept this order.',
+      });
+    }
 
     if (!isServiceJob) {
       // Check if rider already has an active ongoing quick delivery
@@ -292,6 +326,7 @@ router.post(['/:id/accept', '/orders/:id/accept'], async (req, res) => {
       where: {
         id: req.params.id,
         status: 'broadcasted',
+        riderProfileId: null,
       },
       data: {
         riderProfileId: profile.id,
@@ -513,7 +548,17 @@ router.post(['/:id/start-service', '/orders/:id/start-service'], async (req, res
 
     const delivery = await prisma.delivery.findFirst({
       where: { id: req.params.id, riderProfileId: profile.id },
-      include: { order: true },
+      include: {
+        order: {
+          include: {
+            items: {
+              include: {
+                product: { include: { category: true } },
+              },
+            },
+          },
+        },
+      },
     });
 
     if (!delivery) return res.status(404).json({ error: 'Assigned service job not found.' });
@@ -567,7 +612,17 @@ router.post(['/:id/verify-service-otp', '/orders/:id/verify-service-otp'], async
 
     const delivery = await prisma.delivery.findFirst({
       where: { id: req.params.id, riderProfileId: profile.id },
-      include: { order: true },
+      include: {
+        order: {
+          include: {
+            items: {
+              include: {
+                product: { include: { category: true } },
+              },
+            },
+          },
+        },
+      },
     });
 
     if (!delivery) return res.status(404).json({ error: 'Service job not found.' });
@@ -777,7 +832,17 @@ router.post(['/:id/verify-doorstep-razorpay', '/orders/:id/verify-doorstep-razor
 
     const delivery = await prisma.delivery.findFirst({
       where: { id: req.params.id, riderProfileId: profile.id },
-      include: { order: true },
+      include: {
+        order: {
+          include: {
+            items: {
+              include: {
+                product: { include: { category: true } },
+              },
+            },
+          },
+        },
+      },
     });
 
     if (!delivery) return res.status(404).json({ error: 'Delivery not found.' });
@@ -876,7 +941,17 @@ router.post(['/:id/confirm-doorstep-upi', '/orders/:id/confirm-doorstep-upi'], a
 
     const delivery = await prisma.delivery.findFirst({
       where: { id: req.params.id, riderProfileId: profile.id },
-      include: { order: true },
+      include: {
+        order: {
+          include: {
+            items: {
+              include: {
+                product: { include: { category: true } },
+              },
+            },
+          },
+        },
+      },
     });
 
     if (!delivery) return res.status(404).json({ error: 'Delivery not found.' });
@@ -934,7 +1009,17 @@ router.post(['/:id/complete', '/orders/:id/complete'], async (req, res) => {
 
     const delivery = await prisma.delivery.findFirst({
       where: { id: req.params.id, riderProfileId: profile.id },
-      include: { order: true },
+      include: {
+        order: {
+          include: {
+            items: {
+              include: {
+                product: { include: { category: true } },
+              },
+            },
+          },
+        },
+      },
     });
 
     if (!delivery) return res.status(404).json({ error: 'Delivery job not found.' });
@@ -1226,40 +1311,24 @@ router.get(['/scheduled-services', '/orders/scheduled-services'], async (req, re
         take: 20,
       });
 
-      const riderLat = profile.currentLat;
-      const riderLng = profile.currentLng;
-      const maxRadius = profile.serviceRadiusKm || 50;
-
-      availableServices = openBroadcasts.filter((del) => {
-        // Match skills
-        if (profile.skills && profile.skills.length > 0) {
-          const serviceTitle = del.pickupName || '';
-          const itemNames = (del.order?.items || []).map(i => i.name).join(' ');
-          const combinedText = `${serviceTitle} ${itemNames}`.toLowerCase();
-          const hasSkillMatch = profile.skills.some(skill => {
-            const s = (skill || '').toLowerCase().trim();
-            if (s === 'all' || s === 'all_round' || s === 'general') return true;
-            for (const item of (del.order?.items || [])) {
-              if (item.product?.categoryId === skill) return true;
-              if (item.product?.category?.slug && item.product.category.slug.toLowerCase() === s) return true;
-              if (item.product?.category?.name && item.product.category.name.toLowerCase() === s) return true;
-            }
-            const keywords = SKILL_KEYWORDS[s] || [s];
-            return keywords.some(kw => combinedText.includes(kw));
+      availableServices = [];
+      if (isValidCoordPair(profile.currentLat, profile.currentLng)) {
+        for (const del of openBroadcasts) {
+          const check = isRiderEligibleForDispatch({
+            profile,
+            isService: true,
+            pickupLat: del.pickupLat,
+            pickupLng: del.pickupLng,
+            items: del.order?.items || [],
+            pickupName: del.pickupName,
+            notes: del.order?.notes,
+            requireOnline: false,
           });
-          if (!hasSkillMatch && !profile.skills.includes('general') && !profile.skills.includes('all')) {
-            return false;
+          if (check.eligible) {
+            availableServices.push({ ...del, distanceKm: check.distanceKm });
           }
         }
-
-        // Match radius
-        if (riderLat && riderLng && del.pickupLat && del.pickupLng) {
-          const dist = calculateHaversineDistanceKm(riderLat, riderLng, del.pickupLat, del.pickupLng);
-          if (dist > maxRadius) return false;
-        }
-
-        return true;
-      });
+      }
     }
 
     const nowIST = new Date(Date.now() + 5.5 * 3600 * 1000);
@@ -1322,7 +1391,17 @@ router.post(['/:id/cancel-service', '/orders/:id/cancel-service'], async (req, r
 
     const delivery = await prisma.delivery.findFirst({
       where: { id: req.params.id, riderProfileId: profile.id },
-      include: { order: true },
+      include: {
+        order: {
+          include: {
+            items: {
+              include: {
+                product: { include: { category: true } },
+              },
+            },
+          },
+        },
+      },
     });
 
     if (!delivery) {
@@ -1384,28 +1463,50 @@ router.post(['/:id/cancel-service', '/orders/:id/cancel-service'], async (req, r
 
       try {
         const io = getIo();
-        if (io) {
-          io.to('panel:rider:radar').emit('radar:new_dispatch', {
-            deliveryId: delivery.id,
-            orderId: delivery.orderId,
-            orderNumber: delivery.order?.orderNumber,
-            type: delivery.order?.type || 'hvac_service',
-            total: delivery.order?.total,
-          });
-        }
-        pushRideBroadcastToNearbyRiders({
-          orderId: delivery.orderId,
-          deliveryId: delivery.id,
-          orderNumber: delivery.order?.orderNumber,
-          type: delivery.order?.type || 'hvac_service',
-          total: delivery.order?.total,
-          deliveryFee: delivery.deliveryFee,
-          pickupName: urgentPickupName,
-          dropoffAddress: delivery.dropoffAddress,
+        findEligibleRidersForDispatch({
+          prisma,
+          isService: true,
           pickupLat: delivery.pickupLat,
           pickupLng: delivery.pickupLng,
+          items: delivery.order?.items || [],
+          pickupName: urgentPickupName,
+          notes: updatedNotes,
           excludeUserId: req.user.userId,
-          isRebroadcast: true,
+          requireFreeForDelivery: false,
+        }).then((eligibleRiders) => {
+          if (io) {
+            for (const r of eligibleRiders) {
+              if (r.riderProfile?.id) {
+                io.to(`panel:rider:${r.riderProfile.id}`).emit('radar:new_dispatch', {
+                  deliveryId: delivery.id,
+                  orderId: delivery.orderId,
+                  orderNumber: delivery.order?.orderNumber,
+                  type: delivery.order?.type || 'hvac_service',
+                  total: delivery.order?.total,
+                  distanceKm: r.distanceKm,
+                });
+              }
+            }
+          }
+          if (eligibleRiders.length > 0) {
+            pushRideBroadcastToNearbyRiders({
+              orderId: delivery.orderId,
+              deliveryId: delivery.id,
+              orderNumber: delivery.order?.orderNumber,
+              type: delivery.order?.type || 'hvac_service',
+              total: delivery.order?.total,
+              deliveryFee: delivery.deliveryFee,
+              pickupName: urgentPickupName,
+              dropoffAddress: delivery.dropoffAddress,
+              pickupLat: delivery.pickupLat,
+              pickupLng: delivery.pickupLng,
+              items: delivery.order?.items || [],
+              notes: updatedNotes,
+              excludeUserId: req.user.userId,
+              isRebroadcast: true,
+              preFilteredEligibleRiders: eligibleRiders,
+            }).catch(() => {});
+          }
         }).catch(() => {});
       } catch (_) {}
 
@@ -1434,7 +1535,17 @@ router.post(['/:id/cancel-active', '/orders/:id/cancel-active'], async (req, res
 
     const delivery = await prisma.delivery.findFirst({
       where: { id: req.params.id, riderProfileId: profile.id },
-      include: { order: true },
+      include: {
+        order: {
+          include: {
+            items: {
+              include: {
+                product: { include: { category: true } },
+              },
+            },
+          },
+        },
+      },
     });
 
     if (!delivery) {
@@ -1472,15 +1583,7 @@ router.post(['/:id/cancel-active', '/orders/:id/cancel-active'], async (req, res
     cleanDeliveryTracking(delivery.id);
     try {
       const io = getIo();
-      if (io) {
-        io.to('panel:rider:radar').emit('radar:new_dispatch', {
-          deliveryId: delivery.id,
-          orderId: delivery.orderId,
-          orderNumber: delivery.order?.orderNumber,
-          type: delivery.order?.type,
-          total: delivery.order?.total,
-        });
-      }
+      const isRebService = delivery.order?.type === 'hvac_service';
       notifyOrderStatus(delivery.orderId, 'placed', {
         orderNumber: delivery.order?.orderNumber,
         vendorId: delivery.order?.vendorId,
@@ -1489,19 +1592,50 @@ router.post(['/:id/cancel-active', '/orders/:id/cancel-active'], async (req, res
         title: `Finding Another Partner for #${delivery.order?.orderNumber || ''}`,
         body: 'Previous rider stepped back. Assigning another nearby partner now.',
       });
-      pushRideBroadcastToNearbyRiders({
-        orderId: delivery.orderId,
-        deliveryId: delivery.id,
-        orderNumber: delivery.order?.orderNumber,
-        type: delivery.order?.type || 'quick_commerce',
-        total: delivery.order?.total,
-        deliveryFee: delivery.deliveryFee,
-        pickupName: urgentPickupName,
-        dropoffAddress: delivery.dropoffAddress,
+      findEligibleRidersForDispatch({
+        prisma,
+        isService: isRebService,
         pickupLat: delivery.pickupLat,
         pickupLng: delivery.pickupLng,
+        items: delivery.order?.items || [],
+        pickupName: urgentPickupName,
+        notes: updatedNotes,
         excludeUserId: req.user.userId,
-        isRebroadcast: true,
+        requireFreeForDelivery: !isRebService,
+      }).then((eligibleRiders) => {
+        if (io) {
+          for (const r of eligibleRiders) {
+            if (r.riderProfile?.id) {
+              io.to(`panel:rider:${r.riderProfile.id}`).emit('radar:new_dispatch', {
+                deliveryId: delivery.id,
+                orderId: delivery.orderId,
+                orderNumber: delivery.order?.orderNumber,
+                type: delivery.order?.type,
+                total: delivery.order?.total,
+                distanceKm: r.distanceKm,
+              });
+            }
+          }
+        }
+        if (eligibleRiders.length > 0) {
+          pushRideBroadcastToNearbyRiders({
+            orderId: delivery.orderId,
+            deliveryId: delivery.id,
+            orderNumber: delivery.order?.orderNumber,
+            type: delivery.order?.type || 'quick_commerce',
+            total: delivery.order?.total,
+            deliveryFee: delivery.deliveryFee,
+            pickupName: urgentPickupName,
+            dropoffAddress: delivery.dropoffAddress,
+            pickupLat: delivery.pickupLat,
+            pickupLng: delivery.pickupLng,
+            items: delivery.order?.items || [],
+            notes: updatedNotes,
+            excludeUserId: req.user.userId,
+            isRebroadcast: true,
+            preFilteredEligibleRiders: eligibleRiders,
+          }).catch(() => {});
+        }
       }).catch(() => {});
     } catch (_) {}
 

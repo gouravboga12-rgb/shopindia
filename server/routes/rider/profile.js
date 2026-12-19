@@ -5,6 +5,7 @@ const { verifyToken } = require('../../middleware/auth');
 const { requireRole } = require('../../middleware/rbac');
 const { uploadToS3 } = require('../../lib/s3');
 const { parseUploadPayload } = require('../../lib/uploadDocHelper');
+const { normalizeServiceRadiusKm } = require('../../lib/riderEligibility');
 
 const router = express.Router();
 router.use(verifyToken, requireRole('rider'));
@@ -212,7 +213,7 @@ router.patch('/', async (req, res) => {
 
     // 2. Update RiderProfile model
     const data = {};
-    if (serviceRadiusKm !== undefined) data.serviceRadiusKm = parseInt(serviceRadiusKm, 10);
+    if (serviceRadiusKm !== undefined) data.serviceRadiusKm = normalizeServiceRadiusKm(serviceRadiusKm);
     if (!isKycLocked) {
       if (vehicleType !== undefined) data.vehicleType = vehicleType;
       if (vehicleNumber !== undefined) data.vehicleNumber = vehicleNumber.trim().toUpperCase();

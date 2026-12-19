@@ -26,7 +26,16 @@ interface CartContextValue {
   selectedLocation: SelectedLocation;
   setSelectedLocation: (loc: SelectedLocation) => void;
   detectGpsLocation: () => Promise<SelectedLocation | null>;
-  resolveManualLocation: (pincode: string, cityHint?: string) => Promise<SelectedLocation>;
+  resolveManualLocation: (query: string, cityHint?: string) => Promise<SelectedLocation | null>;
+  applyAddressLocation: (addr: {
+    line1?: string;
+    line2?: string;
+    area?: string;
+    city?: string;
+    pincode?: string;
+    latitude?: number | null;
+    longitude?: number | null;
+  }) => SelectedLocation;
   addToCart: (product: Product, qty?: number) => void;
   updateCartItemProduct: (productId: string, updatedProduct: Product) => void;
   updateQty: (productId: string, qty: number) => void;
@@ -154,49 +163,30 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, [selectedLocation.pincode, setSelectedLocation]);
 
-  const resolveManualLocation = useCallback(
-    async (rawPincode: string, cityHint?: string): Promise<SelectedLocation> => {
-      const cleanPin = rawPincode.replace(/\D/g, '').slice(0, 6);
-      let city = (cityHint || '').trim();
-      let area = city;
-      let lat: number | undefined = selectedLocation.lat;
-      let lng: number | undefined = selectedLocation.lng;
-
-      try {
-        const postalRes = await fetch(`https://api.postalpincode.in/pincode/${cleanPin}`);
-        const postalJson = await postalRes.json().catch(() => null);
-        const po = Array.isArray(postalJson) ? postalJson[0]?.PostOffice?.[0] : null;
-        if (po) {
-          const districtOrCity = po.District || po.Division || po.Block || '';
-          const poName = po.Name || '';
-          if (!city || city.toLowerCase() === area.toLowerCase()) {
-            city = districtOrCity || city;
-          }
-          area = cityHint?.trim() || poName || districtOrCity || cleanPin;
-        }
-      } catch {
-        // fallback below
-      }
-
-      try {
-        const nomRes = await fetch(
-          `https://nominatim.openstreetmap.org/search?postalcode=${cleanPin}&country=India&format=json&limit=1`,
-          { headers: { 'User-Agent': 'ShopIndia-MobileApp/1.0' } }
-        );
-        const nomJson = await nomRes.json().catch(() => null);
-        if (Array.isArray(nomJson) && nomJson[0]?.lat && nomJson[0]?.lon) {
-          lat = parseFloat(nomJson[0].lat);
-          lng = parseFloat(nomJson[0].lon);
-        }
-      } catch {
-        // retain prior coords
-      }
-
-      const finalCity = city || 'Hyderabad';
-      const finalArea = area || finalCity;
+  const applyAddressLocation = useCallback(
+    (addr: {
+      line1?: string;
+      line2?: string;
+      area?: string;
+      city?: string;
+      pincode?: string;
+      latitude?: number | null;
+      longitude?: number | null;
+    }): SelectedLocation => {
+      const cleanCity = String(addr.city || '').trim() || 'Hyderabad';
+      const cleanArea = String(addr.area || addr.line2 || addr.line1 || cleanCity).trim();
+      const cleanPin = String(addr.pincode || '').replace(/\D/g, '').slice(0, 6);
+      const lat =
+        addr.latitude != null && Number.isFinite(Number(addr.latitude)) && Math.abs(Number(addr.latitude)) > 0.1
+          ? Number(addr.latitude)
+          : undefined;
+      const lng =
+        addr.longitude != null && Number.isFinite(Number(addr.longitude)) && Math.abs(Number(addr.longitude)) > 0.1
+          ? Number(addr.longitude)
+          : undefined;
       const next: SelectedLocation = {
-        label: `${finalArea} • ${cleanPin}`,
-        city: finalCity,
+        label: cleanPin ? `${cleanArea} • ${cleanPin}` : cleanArea,
+        city: cleanCity,
         pincode: cleanPin,
         lat,
         lng,
@@ -204,7 +194,56 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setSelectedLocation(next);
       return next;
     },
-    [selectedLocation.lat, selectedLocation.lng, setSelectedLocation]
+    [setSelectedLocation]
+  );
+
+  const resolveManualLocation = useCallback(
+    async (rawQuery: string, cityHint?: string): Promise<SelectedLocation | null> => {
+      const q = [String(rawQuery || '').trim(), String(cityHint || '').trim()].filter(Boolean).join(', ');
+      if (q.length < 2) return null;
+
+      try {
+        const res = await api.get<{ success?: boolean; results?: any[] }>(
+          `/api/tracking/search-address?q=${encodeURIComponent(q)}`
+        );
+        const first = Array.isArray(res?.results) ? res.results[0] : null;
+        if (first && first.latitude && first.longitude) {
+          return applyAddressLocation({
+            area: first.area || first.colony || first.neighborhood || first.road || first.city,
+            city: first.city || first.district || cityHint,
+            pincode: first.pincode || (String(rawQuery).replace(/\D/g, '').length === 6 ? String(rawQuery).replace(/\D/g, '') : ''),
+            latitude: Number(first.latitude),
+            longitude: Number(first.longitude),
+          });
+        }
+      } catch {
+        // never silently keep old GPS lat/lng when lookup fails
+      }
+
+      const cleanPin = String(rawQuery || '').replace(/\D/g, '').slice(0, 6);
+      if (cleanPin.length === 6) {
+        try {
+          const postalRes = await fetch(`https://api.postalpincode.in/pincode/${cleanPin}`);
+          const postalJson = await postalRes.json().catch(() => null);
+          const po = Array.isArray(postalJson) ? postalJson[0]?.PostOffice?.[0] : null;
+          if (po) {
+            const districtOrCity = po.District || po.Division || po.Block || cityHint || '';
+            const poName = po.Name || districtOrCity || cleanPin;
+            return applyAddressLocation({
+              area: poName,
+              city: districtOrCity,
+              pincode: cleanPin,
+              latitude: null,
+              longitude: null,
+            });
+          }
+        } catch {
+          // return null so UI asks user to pick a valid area suggestion
+        }
+      }
+      return null;
+    },
+    [applyAddressLocation]
   );
 
   const getCartKey = (p: Product) => (p.variantId ? `${p.id}::${p.variantId}` : p.id);
@@ -325,6 +364,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setSelectedLocation,
         detectGpsLocation,
         resolveManualLocation,
+        applyAddressLocation,
         addToCart,
         updateCartItemProduct,
         updateQty,

@@ -1,12 +1,12 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { 
   MapPin, Navigation, Search, Check, X, 
-  AlertCircle, History, Trash2, Home, Briefcase
+  AlertCircle, History, Trash2, Home, Briefcase, Loader2
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useApp } from '../../context/AppContext';
 import { useCustomer } from '../../context/CustomerContext';
-import { detectCurrentLocationWithMapbox, type LocationSource } from '../../lib/mapbox';
+import { detectCurrentLocationWithMapbox, searchAddressesMapbox, type GeocodedAddress, type LocationSource } from '../../lib/mapbox';
 
 export interface DetectedLocation {
   formatted: string;
@@ -65,9 +65,66 @@ export const LocationModal: React.FC<{ isOpen: boolean; onClose: () => void }> =
   const { location, setLocation, userCoords, navigateTo } = useApp();
   const { addresses, setDefaultAddress, isAuthenticated } = useCustomer();
   const [manualInput, setManualInput] = useState(location.replace(/^📍\s*/, ''));
+  const [searchResults, setSearchResults] = useState<GeocodedAddress[]>([]);
+  const [isSearching, setIsSearching] = useState(false);
+  const [showSuggestions, setShowSuggestions] = useState(false);
   const [isDetecting, setIsDetecting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isOpen) {
+      setShowSuggestions(false);
+      setSearchResults([]);
+      return;
+    }
+    const q = manualInput.trim();
+    if (q.length < 2) {
+      setSearchResults([]);
+      setIsSearching(false);
+      return;
+    }
+    const currentClean = location.replace(/^📍\s*/, '').trim();
+    if (q === currentClean && !showSuggestions) return;
+
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      setIsSearching(true);
+      try {
+        const results = await searchAddressesMapbox(q);
+        if (!cancelled) {
+          setSearchResults(Array.isArray(results) ? results : []);
+          setShowSuggestions(true);
+        }
+      } catch {
+        if (!cancelled) setSearchResults([]);
+      } finally {
+        if (!cancelled) setIsSearching(false);
+      }
+    }, 300);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [manualInput, isOpen, location, showSuggestions]);
+
+  const applyGeocodedSuggestion = (geo: GeocodedAddress) => {
+    const area = geo.area || geo.colony || geo.neighborhood || geo.road || '';
+    const city = geo.city || geo.district || '';
+    const pin = geo.pincode || '';
+    const formatted = [area, city, pin].filter(Boolean).join(', ') || geo.formattedAddress || geo.fullAddress;
+    setLocation(formatted, {
+      lat: geo.latitude ?? null,
+      lng: geo.longitude ?? null,
+      city: city || undefined,
+      pincode: pin || undefined,
+    });
+    setManualInput(formatted);
+    setShowSuggestions(false);
+    setSearchResults([]);
+    saveToRecent(formatted);
+    onClose();
+  };
   const [recentLocations, setRecentLocations] = useState<string[]>(() => {
     if (!isAuthenticated) return [];
     try {
@@ -116,21 +173,38 @@ export const LocationModal: React.FC<{ isOpen: boolean; onClose: () => void }> =
     }
   };
 
-  const handleManualSubmit = (e: React.FormEvent) => {
+  const handleManualSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const clean = manualInput.trim();
     if (!clean) return;
+    setErrorMsg(null);
+    if (searchResults.length > 0) {
+      applyGeocodedSuggestion(searchResults[0]);
+      return;
+    }
+    setIsSearching(true);
+    try {
+      const results = await searchAddressesMapbox(clean);
+      if (Array.isArray(results) && results.length > 0) {
+        applyGeocodedSuggestion(results[0]);
+        return;
+      }
+    } catch {
+      // fall back to popular city match
+    } finally {
+      setIsSearching(false);
+    }
     const found = POPULAR_CITIES.find(c =>
       c.name.toLowerCase().includes(clean.toLowerCase()) ||
       c.city.toLowerCase().includes(clean.toLowerCase())
     );
     if (found) {
       setLocation(clean, { lat: found.lat, lng: found.lng, city: found.city, pincode: found.pincode });
-    } else {
-      setLocation(clean);
+      saveToRecent(clean);
+      onClose();
+      return;
     }
-    saveToRecent(clean);
-    onClose();
+    setErrorMsg('No matching area found. Please pick a suggestion from the list or use GPS.');
   };
 
   const handleSelectCity = (cityConfig: PopularCityConfig | string) => {
@@ -310,25 +384,58 @@ export const LocationModal: React.FC<{ isOpen: boolean; onClose: () => void }> =
               <div className="h-[1px] bg-slate-200 flex-1" />
             </div>
 
-            {/* Manual Search / Input Form */}
-            <form onSubmit={handleManualSubmit} className="mb-4">
+            {/* Manual Search / Input Form with Live Area Autocomplete */}
+            <form onSubmit={handleManualSubmit} className="mb-4 relative">
               <div className="relative">
                 <input
                   type="text"
-                  placeholder="Enter house/flat no, street, area, city, pincode..."
+                  placeholder="Search area, colony, city, or 6-digit pincode..."
                   value={manualInput}
-                  onChange={(e) => setManualInput(e.target.value)}
+                  onChange={(e) => {
+                    setManualInput(e.target.value);
+                    setShowSuggestions(true);
+                    setErrorMsg(null);
+                  }}
+                  onFocus={() => {
+                    if (manualInput.trim().length >= 2) setShowSuggestions(true);
+                  }}
                   className="w-full pl-10 pr-24 py-3 bg-slate-50 border border-slate-200 focus:bg-white focus:border-brand-blue rounded-2xl text-xs font-semibold text-brand-graphite focus:outline-none transition-all"
                 />
-                <Search size={15} className="absolute left-3.5 top-3.5 text-slate-400" />
+                {isSearching ? (
+                  <Loader2 size={15} className="absolute left-3.5 top-3.5 text-brand-blue animate-spin" />
+                ) : (
+                  <Search size={15} className="absolute left-3.5 top-3.5 text-slate-400" />
+                )}
                 <button
                   type="submit"
-                  disabled={!manualInput.trim()}
+                  disabled={!manualInput.trim() || isSearching}
                   className="absolute right-1.5 top-1.5 px-4 py-2 bg-brand-blue disabled:bg-slate-300 text-white rounded-xl text-xs font-extrabold uppercase tracking-wider font-heading hover:bg-blue-600 transition-all cursor-pointer"
                 >
-                  Save
+                  Apply
                 </button>
               </div>
+              {showSuggestions && searchResults.length > 0 && (
+                <div className="absolute left-0 right-0 mt-1.5 bg-white border border-slate-200 rounded-2xl shadow-lg max-h-56 overflow-y-auto z-30 divide-y divide-slate-100">
+                  {searchResults.map((geo, idx) => {
+                    const primary = geo.area || geo.colony || geo.neighborhood || geo.road || geo.city || geo.formattedAddress;
+                    const secondary = [geo.city, geo.state, geo.pincode].filter(Boolean).join(', ');
+                    return (
+                      <button
+                        key={`${geo.latitude}-${geo.longitude}-${idx}`}
+                        type="button"
+                        onClick={() => applyGeocodedSuggestion(geo)}
+                        className="w-full text-left px-3.5 py-2.5 hover:bg-blue-50/70 transition-colors flex items-start gap-2.5 cursor-pointer"
+                      >
+                        <MapPin size={14} className="text-brand-blue shrink-0 mt-0.5" />
+                        <div className="min-w-0 flex-1">
+                          <p className="text-xs font-bold text-brand-graphite truncate">{primary}</p>
+                          <p className="text-[11px] text-slate-500 truncate">{secondary || geo.fullAddress}</p>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </form>
 
             {/* Recent Locations (Only if user has set/searched before) */}

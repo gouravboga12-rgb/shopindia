@@ -272,10 +272,19 @@ export const CustomerProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const setDefaultAddress = useCallback(async (id: string) => {
     try {
-      await api.put(`/api/customer/addresses/${id}/default`, {});
+      const res = await api.put<{ ok?: boolean; address?: Address; addresses?: Address[] }>(
+        `/api/customer/addresses/${id}/default`,
+        {}
+      );
       setAddresses((prev) => {
-        const updated = prev.map((a) => ({ ...a, isDefault: a.id === id }));
-        const active = updated.find(a => a.id === id);
+        const updated = Array.isArray(res?.addresses) && res.addresses.length > 0
+          ? res.addresses
+          : prev.map((a) =>
+              a.id === id
+                ? { ...(res?.address || a), isDefault: true }
+                : { ...a, isDefault: false }
+            );
+        const active = updated.find((a) => a.id === id) || res?.address;
         if (active) {
           const formatted = [active.line1, active.line2, active.city, active.pincode].filter(Boolean).join(', ');
           localStorage.setItem('shopindia_user_location', formatted);

@@ -1,6 +1,7 @@
 'use strict';
 
 const prisma = require('./prisma');
+const { findEligibleRidersForDispatch } = require('./riderEligibility');
 
 const EXPO_PUSH_URL = 'https://exp.host/--/api/v2/push/send';
 
@@ -210,54 +211,29 @@ async function pushRideBroadcastToNearbyRiders({
   dropoffAddress = '',
   pickupLat = null,
   pickupLng = null,
+  items = [],
+  notes = '',
   excludeUserId = null,
   isRebroadcast = false,
+  preFilteredEligibleRiders = null,
 }) {
   try {
     const isService = type === 'hvac_service' || type === 'hvac';
-    const allowedPartnerTypes = isService ? ['service', 'both'] : ['delivery', 'both'];
 
-    const riders = await prisma.user.findMany({
-      where: {
-        role: 'rider',
-        status: { not: 'blocked' },
-        expoPushToken: { not: null },
-        ...(excludeUserId ? { id: { not: excludeUserId } } : {}),
-        riderProfile: {
-          isOnline: true,
-          isApproved: true,
-          isActive: true,
-          partnerType: { in: allowedPartnerTypes },
-          deliveries: {
-            none: {
-              status: { in: ['assigned', 'arrived_pickup', 'picked_up', 'arrived_customer'] },
-            },
-          },
-        },
-      },
-      select: {
-        id: true,
-        expoPushToken: true,
-        riderProfile: {
-          select: {
-            currentLat: true,
-            currentLng: true,
-            serviceRadiusKm: true,
-          },
-        },
-      },
-      take: 60,
-    });
-
-    const eligible = riders.filter((r) => {
-      if (pickupLat == null || pickupLng == null) return true;
-      const rLat = r.riderProfile?.currentLat;
-      const rLng = r.riderProfile?.currentLng;
-      if (rLat == null || rLng == null) return true;
-      const maxRad = r.riderProfile?.serviceRadiusKm || 25;
-      const dist = calcDistanceKm(pickupLat, pickupLng, rLat, rLng);
-      return dist === null || dist <= maxRad;
-    });
+    const eligible = Array.isArray(preFilteredEligibleRiders)
+      ? preFilteredEligibleRiders.filter((r) => isValidExpoToken(r.expoPushToken))
+      : await findEligibleRidersForDispatch({
+          prisma,
+          isService,
+          pickupLat,
+          pickupLng,
+          items,
+          pickupName,
+          notes,
+          excludeUserId,
+          requireFreeForDelivery: !isService,
+          onlyWithPushToken: true,
+        });
 
     if (eligible.length === 0) return { sent: 0 };
 

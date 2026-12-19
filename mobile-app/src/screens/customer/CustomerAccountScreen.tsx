@@ -40,6 +40,7 @@ import {
   MessageSquare,
   HelpCircle,
   Navigation,
+  Search,
   X,
 } from 'lucide-react-native';
 import { useAuth } from '../../context/AuthContext';
@@ -108,7 +109,63 @@ export const CustomerAccountScreen: React.FC = () => {
   const [addrLat, setAddrLat] = useState<number | null>(null);
   const [addrLng, setAddrLng] = useState<number | null>(null);
   const [detectingAddrGps, setDetectingAddrGps] = useState(false);
-  const { detectGpsLocation } = useCart();
+  const { detectGpsLocation, applyAddressLocation } = useCart();
+  const [addrSearchQuery, setAddrSearchQuery] = useState('');
+  const [addrSearchResults, setAddrSearchResults] = useState<any[]>([]);
+  const [addrSearching, setAddrSearching] = useState(false);
+  const [settingDefaultId, setSettingDefaultId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!addrModal || addrSearchQuery.trim().length < 2) {
+      setAddrSearchResults([]);
+      return;
+    }
+    let cancelled = false;
+    const t = setTimeout(async () => {
+      setAddrSearching(true);
+      try {
+        const res = await api.get<{ results?: any[] }>(
+          `/api/tracking/search-address?q=${encodeURIComponent(addrSearchQuery.trim())}`
+        );
+        if (!cancelled) setAddrSearchResults(Array.isArray(res?.results) ? res.results : []);
+      } catch {
+        if (!cancelled) setAddrSearchResults([]);
+      } finally {
+        if (!cancelled) setAddrSearching(false);
+      }
+    }, 300);
+    return () => {
+      cancelled = true;
+      clearTimeout(t);
+    };
+  }, [addrModal, addrSearchQuery]);
+
+  const handleSetDefaultAddress = async (addr: any) => {
+    setSettingDefaultId(addr.id);
+    try {
+      const res = await api.put<{ ok?: boolean; address?: any; addresses?: any[] }>(
+        `/api/customer/addresses/${addr.id}/default`,
+        {}
+      );
+      if (Array.isArray(res?.addresses)) {
+        setAddresses(res.addresses);
+      } else {
+        setAddresses((prev) => prev.map((x) => ({ ...x, isDefault: x.id === addr.id })));
+      }
+      const chosen = res?.address || addr;
+      applyAddressLocation({
+        area: chosen.line2 || chosen.line1 || chosen.city,
+        city: chosen.city,
+        pincode: chosen.pincode,
+        latitude: chosen.latitude,
+        longitude: chosen.longitude,
+      });
+    } catch (err: any) {
+      Alert.alert('Error', err?.message || 'Could not update default address.');
+    } finally {
+      setSettingDefaultId(null);
+    }
+  };
 
   // Support Center (matching website Support.tsx)
   const [supportView, setSupportView] = useState<'tickets' | 'new' | 'faqs'>('tickets');
@@ -317,6 +374,8 @@ export const CustomerAccountScreen: React.FC = () => {
       });
       setAddrModal(false);
       setLine1('');
+      setAddrSearchQuery('');
+      setAddrSearchResults([]);
       setAddrLat(null);
       setAddrLng(null);
       loadAccount();
@@ -905,15 +964,40 @@ export const CustomerAccountScreen: React.FC = () => {
               <Text style={styles.emptyMini}>No saved delivery addresses yet.</Text>
             ) : (
               addresses.map((a) => (
-                <View key={a.id} style={styles.addrItemRow}>
+                <View key={a.id} style={[styles.addrItemRow, a.isDefault && { backgroundColor: '#F0F9FF', borderRadius: 12, paddingHorizontal: 10, borderWidth: 1, borderColor: '#BFDBFE' }]}>
                   <View style={{ flex: 1 }}>
                     <View style={styles.rowTitle}>
                       <Text style={styles.addrLabel}>{a.label || 'Home'}</Text>
-                      {a.isDefault && <Check size={13} color={COLORS.quickGreen} />}
+                      {a.isDefault && (
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3, backgroundColor: '#DCFCE7', paddingHorizontal: 7, paddingVertical: 2, borderRadius: 6 }}>
+                          <Check size={11} color={COLORS.quickGreen} />
+                          <Text style={{ fontSize: 10, fontWeight: '800', color: COLORS.quickGreen }}>Default</Text>
+                        </View>
+                      )}
                     </View>
                     <Text style={styles.addrText}>
                       {a.line1}, {a.city} - {a.pincode}
                     </Text>
+                    {!a.isDefault && (
+                      <TouchableOpacity
+                        disabled={settingDefaultId === a.id}
+                        onPress={() => handleSetDefaultAddress(a)}
+                        style={{
+                          marginTop: 6,
+                          alignSelf: 'flex-start',
+                          backgroundColor: '#EFF6FF',
+                          borderWidth: 1,
+                          borderColor: '#BFDBFE',
+                          paddingHorizontal: 10,
+                          paddingVertical: 4,
+                          borderRadius: 8,
+                        }}
+                      >
+                        <Text style={{ fontSize: 11, fontWeight: '800', color: COLORS.shopBlue }}>
+                          {settingDefaultId === a.id ? 'Updating...' : 'Set as Default'}
+                        </Text>
+                      </TouchableOpacity>
+                    )}
                   </View>
                   <TouchableOpacity onPress={() => handleDeleteAddress(a.id)} style={{ padding: 6 }}>
                     <Trash2 size={15} color={COLORS.danger} />
@@ -1283,6 +1367,50 @@ export const CustomerAccountScreen: React.FC = () => {
         <View style={styles.modalBackdrop}>
           <View style={styles.modalCard}>
             <Text style={styles.modalTitle}>Add Delivery Address</Text>
+            <View style={{ position: 'relative', marginBottom: 8 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, borderWidth: 1, borderColor: '#BFDBFE', backgroundColor: '#F8FAFC', borderRadius: 10, paddingHorizontal: 10 }}>
+                <Search size={14} color={COLORS.shopBlue} />
+                <TextInput
+                  value={addrSearchQuery}
+                  onChangeText={setAddrSearchQuery}
+                  placeholder="Search area, colony, city or pincode..."
+                  style={{ flex: 1, paddingVertical: 8, fontSize: 13, color: COLORS.graphite }}
+                />
+                {addrSearching && <ActivityIndicator size="small" color={COLORS.shopBlue} />}
+              </View>
+              {addrSearchResults.length > 0 && (
+                <ScrollView style={{ maxHeight: 150, marginTop: 4, borderWidth: 1, borderColor: COLORS.border, borderRadius: 10, backgroundColor: COLORS.white }} keyboardShouldPersistTaps="handled">
+                  {addrSearchResults.map((geo, idx) => (
+                    <TouchableOpacity
+                      key={`${geo.latitude}-${geo.longitude}-${idx}`}
+                      onPress={() => {
+                        setLine1(geo.line1 || [geo.road, geo.colony || geo.area].filter(Boolean).join(', ') || geo.formattedAddress || '');
+                        if (geo.city || geo.district) setCity(geo.city || geo.district);
+                        if (geo.state) setStateName(geo.state);
+                        if (geo.pincode && /^\d{6}$/.test(String(geo.pincode))) setPincode(String(geo.pincode));
+                        if (geo.latitude && geo.longitude) {
+                          setAddrLat(Number(geo.latitude));
+                          setAddrLng(Number(geo.longitude));
+                        }
+                        setAddrSearchQuery('');
+                        setAddrSearchResults([]);
+                      }}
+                      style={{ paddingHorizontal: 10, paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: '#F1F5F9', flexDirection: 'row', gap: 6, alignItems: 'center' }}
+                    >
+                      <MapPin size={13} color={COLORS.shopBlue} />
+                      <View style={{ flex: 1 }}>
+                        <Text style={{ fontSize: 12, fontWeight: '800', color: COLORS.graphite }} numberOfLines={1}>
+                          {geo.area || geo.colony || geo.road || geo.city}
+                        </Text>
+                        <Text style={{ fontSize: 10.5, color: COLORS.slate }} numberOfLines={1}>
+                          {[geo.city, geo.state, geo.pincode].filter(Boolean).join(', ')}
+                        </Text>
+                      </View>
+                    </TouchableOpacity>
+                  ))}
+                </ScrollView>
+              )}
+            </View>
             <TouchableOpacity
               disabled={detectingAddrGps}
               onPress={handleAutoPinAddress}

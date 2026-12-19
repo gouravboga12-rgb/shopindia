@@ -132,11 +132,67 @@ router.put('/:id', async (req, res) => {
         isDefault,
       },
     });
-    res.json({ ok: address.count > 0 });
+    const updated = address.count > 0
+      ? await prisma.address.findFirst({ where: { id: req.params.id, userId: req.user.userId }, select: READ_FIELDS })
+      : null;
+    res.json({ ok: address.count > 0, address: updated });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
 });
+
+/** PUT & PATCH /api/customer/addresses/:id/default */
+async function handleSetDefaultAddress(req, res) {
+  try {
+    const userId = req.user.userId;
+    const target = await prisma.address.findFirst({
+      where: { id: req.params.id, userId },
+    });
+    if (!target) {
+      return res.status(404).json({ error: 'Address not found.' });
+    }
+
+    let geoUpdate = {};
+    if (target.latitude == null || target.longitude == null) {
+      const geo = await geocodeIndianAddress({
+        line1: target.line1,
+        line2: target.line2,
+        landmark: target.landmark,
+        city: target.city,
+        state: target.state,
+        pincode: target.pincode,
+      }).catch(() => null);
+      if (geo) {
+        geoUpdate = { latitude: geo.lat, longitude: geo.lng };
+      }
+    }
+
+    const updatedTarget = await prisma.$transaction(async (tx) => {
+      await tx.address.updateMany({
+        where: { userId },
+        data: { isDefault: false },
+      });
+      return tx.address.update({
+        where: { id: target.id },
+        data: { isDefault: true, ...geoUpdate },
+        select: READ_FIELDS,
+      });
+    });
+
+    const addresses = await prisma.address.findMany({
+      where: { userId },
+      orderBy: [{ isDefault: 'desc' }, { createdAt: 'desc' }],
+      select: READ_FIELDS,
+    });
+
+    res.json({ ok: true, address: updatedTarget, addresses });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+}
+
+router.put('/:id/default', handleSetDefaultAddress);
+router.patch('/:id/default', handleSetDefaultAddress);
 
 /** DELETE /api/customer/addresses/:id */
 router.delete('/:id', async (req, res) => {

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
   View,
   Text,
@@ -29,6 +29,7 @@ import {
   FileText,
   Clock,
   Store,
+  Search,
 } from 'lucide-react-native';
 import { API_BASE, api } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
@@ -76,6 +77,37 @@ export const CustomerCartScreen: React.FC = () => {
   const [savingAddr, setSavingAddr] = useState(false);
   const [detectingGps, setDetectingGps] = useState(false);
   const [pinnedCoords, setPinnedCoords] = useState<{ lat: number; lng: number } | null>(null);
+  const [addrSearchQuery, setAddrSearchQuery] = useState('');
+  const [addrSearchResults, setAddrSearchResults] = useState<any[]>([]);
+  const [addrSearching, setAddrSearching] = useState(false);
+  const scrollRef = useRef<ScrollView>(null);
+  const lastDefaultIdRef = useRef<string | null>(null);
+  const addrSectionYRef = useRef<number>(0);
+
+  useEffect(() => {
+    if (!isAddingAddress || addrSearchQuery.trim().length < 2) {
+      setAddrSearchResults([]);
+      return;
+    }
+    let cancelled = false;
+    const t = setTimeout(async () => {
+      setAddrSearching(true);
+      try {
+        const res = await api.get<{ results?: any[] }>(
+          `/api/tracking/search-address?q=${encodeURIComponent(addrSearchQuery.trim())}`
+        );
+        if (!cancelled) setAddrSearchResults(Array.isArray(res?.results) ? res.results : []);
+      } catch {
+        if (!cancelled) setAddrSearchResults([]);
+      } finally {
+        if (!cancelled) setAddrSearching(false);
+      }
+    }, 300);
+    return () => {
+      cancelled = true;
+      clearTimeout(t);
+    };
+  }, [isAddingAddress, addrSearchQuery]);
 
   // Coupons state
   const [couponCode, setCouponCode] = useState('');
@@ -177,27 +209,40 @@ export const CustomerCartScreen: React.FC = () => {
       setAddresses(list);
       if (list.length > 0) {
         const def = list.find((a) => a.isDefault) || list[0];
-        setSelectedAddressId(def.id);
-        setPinnedCoords(
-          def.latitude && def.longitude ? { lat: Number(def.latitude), lng: Number(def.longitude) } : null
-        );
-        setFullName(def.fullName || user?.name || '');
-        setPhone(def.mobile || user?.phone || '');
-        setAddressLine([def.line1, def.line2, def.landmark].filter(Boolean).join(', '));
-        setCity(def.city || 'Hyderabad');
-        setStateName(def.state || 'Telangana');
-        setPincode(def.pincode || '500060');
+        const defaultChanged = lastDefaultIdRef.current !== def.id;
+        lastDefaultIdRef.current = def.id;
+        const currentStillExists = selectedAddressId && list.some((a) => a.id === selectedAddressId);
+        // Auto-sync to default address on initial load, when default changed in Account, or if previous selection was deleted
+        if (defaultChanged || !currentStillExists) {
+          setSelectedAddressId(def.id);
+          setPinnedCoords(
+            def.latitude && def.longitude ? { lat: Number(def.latitude), lng: Number(def.longitude) } : null
+          );
+          setFullName(def.fullName || user?.name || '');
+          setPhone(def.mobile || user?.phone || '');
+          setAddressLine([def.line1, def.line2, def.landmark].filter(Boolean).join(', '));
+          setCity(def.city || 'Hyderabad');
+          setStateName(def.state || 'Telangana');
+          setPincode(def.pincode || '500060');
+        }
       } else {
+        lastDefaultIdRef.current = null;
         setIsAddingAddress(true);
       }
     } catch {
       // keep existing
     }
-  }, [isAuthenticated, isGuest, user]);
+  }, [isAuthenticated, isGuest, user, selectedAddressId]);
 
   useEffect(() => {
     loadAddresses();
   }, [loadAddresses]);
+
+  useFocusEffect(
+    useCallback(() => {
+      loadAddresses();
+    }, [loadAddresses])
+  );
 
   // Load Admin-created Active Coupons for current cart verticals
   useEffect(() => {
@@ -316,10 +361,11 @@ export const CustomerCartScreen: React.FC = () => {
           quantity: it.quantity,
           deliveryTime: it.product.deliveryTime,
         })),
-        addressId: selAddr?.id || undefined,
+        addressId: isAddingAddress ? undefined : (selAddr?.id || undefined),
         deliveryPincode: cleanPin,
-        latitude: selAddr?.latitude ?? pinnedCoords?.lat ?? undefined,
-        longitude: selAddr?.longitude ?? pinnedCoords?.lng ?? undefined,
+        // Strictly use the booking address's own coordinates — never leak stale GPS
+        latitude: isAddingAddress ? (pinnedCoords?.lat ?? undefined) : (selAddr?.latitude ?? undefined),
+        longitude: isAddingAddress ? (pinnedCoords?.lng ?? undefined) : (selAddr?.longitude ?? undefined),
         couponCode: couponApplied && appliedCouponData?.code ? appliedCouponData.code : undefined,
         location: [addressLine, city, cleanPin].filter(Boolean).join(', '),
         vertical: verticalChannel,
@@ -341,6 +387,7 @@ export const CustomerCartScreen: React.FC = () => {
     appliedCouponData?.code,
     addressLine,
     city,
+    isAddingAddress,
   ]);
 
   useEffect(() => {
@@ -618,10 +665,10 @@ export const CustomerCartScreen: React.FC = () => {
         specs: it.product.specs,
       })),
       vertical,
-      addressId: selAddr?.id || undefined,
+      addressId: isAddingAddress ? undefined : (selAddr?.id || undefined),
       deliveryPincode: cleanPin,
-      latitude: selAddr?.latitude ?? pinnedCoords?.lat ?? undefined,
-      longitude: selAddr?.longitude ?? pinnedCoords?.lng ?? undefined,
+      latitude: isAddingAddress ? (pinnedCoords?.lat ?? undefined) : (selAddr?.latitude ?? undefined),
+      longitude: isAddingAddress ? (pinnedCoords?.lng ?? undefined) : (selAddr?.longitude ?? undefined),
       couponCode: couponApplied && appliedCouponData?.code ? appliedCouponData.code : undefined,
       location: `${addressLine.trim()}, ${city.trim() || 'Hyderabad'} - ${cleanPin}`,
       total: grandTotal,
@@ -710,7 +757,7 @@ export const CustomerCartScreen: React.FC = () => {
         <Text style={styles.headerTitle}>Cart & Checkout ({items.length})</Text>
       </View>
 
-      <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
+      <ScrollView ref={scrollRef} contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
         {operatingBlockReason && (
           <TouchableOpacity
             activeOpacity={0.85}
@@ -789,7 +836,12 @@ export const CustomerCartScreen: React.FC = () => {
         })}
 
         {/* Delivery Address */}
-        <View style={styles.sectionCard}>
+        <View
+          style={styles.sectionCard}
+          onLayout={(e) => {
+            addrSectionYRef.current = e.nativeEvent.layout.y;
+          }}
+        >
           <View style={styles.sectionHeaderBetween}>
             <View style={styles.rowGap}>
               <MapPin size={16} color={COLORS.navy} />
@@ -814,7 +866,7 @@ export const CustomerCartScreen: React.FC = () => {
                       style={[styles.savedChip, active && styles.savedChipActive]}
                     >
                       <Text style={[styles.savedLabel, active && { color: COLORS.navy }]} numberOfLines={2}>
-                        {addr.label || 'Home'} • {addr.city || ''} - {addr.pincode}
+                        {addr.label || 'Home'}{addr.isDefault ? ' ★ Default' : ''} • {addr.city || ''} - {addr.pincode}
                       </Text>
                       {addr.line1 ? (
                         <Text style={styles.savedAddrSub} numberOfLines={1}>
@@ -842,6 +894,86 @@ export const CustomerCartScreen: React.FC = () => {
 
           {isAddingAddress && (
             <View style={{ marginBottom: 8, gap: 6 }}>
+              {/* Live Area / Colony Search Autocomplete */}
+              <View>
+                <View
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 6,
+                    borderWidth: 1,
+                    borderColor: '#BFDBFE',
+                    backgroundColor: '#F8FAFC',
+                    borderRadius: 10,
+                    paddingHorizontal: 10,
+                  }}
+                >
+                  <Search size={14} color={COLORS.shopBlue} />
+                  <TextInput
+                    value={addrSearchQuery}
+                    onChangeText={setAddrSearchQuery}
+                    placeholder="Search area, colony, landmark or pincode..."
+                    style={{ flex: 1, paddingVertical: 8, fontSize: 12.5, color: COLORS.graphite }}
+                  />
+                  {addrSearching && <ActivityIndicator size="small" color={COLORS.shopBlue} />}
+                </View>
+                {addrSearchResults.length > 0 && (
+                  <View
+                    style={{
+                      marginTop: 4,
+                      borderWidth: 1,
+                      borderColor: COLORS.border,
+                      borderRadius: 10,
+                      backgroundColor: COLORS.white,
+                      overflow: 'hidden',
+                    }}
+                  >
+                    {addrSearchResults.slice(0, 5).map((geo, idx) => (
+                      <TouchableOpacity
+                        key={`${geo.latitude}-${geo.longitude}-${idx}`}
+                        onPress={() => {
+                          setSelectedAddressId(null);
+                          setAddressLine(
+                            geo.line1 ||
+                              [geo.road, geo.colony || geo.area].filter(Boolean).join(', ') ||
+                              geo.formattedAddress ||
+                              ''
+                          );
+                          if (geo.city || geo.district) setCity(geo.city || geo.district);
+                          if (geo.state) setStateName(geo.state);
+                          if (geo.pincode && /^\d{6}$/.test(String(geo.pincode))) {
+                            setPincode(String(geo.pincode));
+                          }
+                          if (geo.latitude && geo.longitude) {
+                            setPinnedCoords({ lat: Number(geo.latitude), lng: Number(geo.longitude) });
+                          }
+                          setAddrSearchQuery('');
+                          setAddrSearchResults([]);
+                        }}
+                        style={{
+                          paddingHorizontal: 10,
+                          paddingVertical: 8,
+                          borderBottomWidth: idx < Math.min(addrSearchResults.length, 5) - 1 ? 1 : 0,
+                          borderBottomColor: '#F1F5F9',
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          gap: 6,
+                        }}
+                      >
+                        <MapPin size={13} color={COLORS.shopBlue} />
+                        <View style={{ flex: 1 }}>
+                          <Text style={{ fontSize: 12, fontWeight: '800', color: COLORS.graphite }} numberOfLines={1}>
+                            {geo.area || geo.colony || geo.road || geo.city}
+                          </Text>
+                          <Text style={{ fontSize: 10.5, color: COLORS.slate }} numberOfLines={1}>
+                            {[geo.city, geo.state, geo.pincode].filter(Boolean).join(', ')}
+                          </Text>
+                        </View>
+                      </TouchableOpacity>
+                    ))}
+                  </View>
+                )}
+              </View>
               <TouchableOpacity
                 disabled={detectingGps}
                 onPress={handleAutoFillGps}
@@ -925,6 +1057,76 @@ export const CustomerCartScreen: React.FC = () => {
             </TouchableOpacity>
           )}
         </View>
+
+        {/* Prominent Not Deliverable Indicator (Cloned from Website CheckoutDrawer) */}
+        {!quoting && unserviceable && (
+          <View
+            style={{
+              backgroundColor: '#FEF2F2',
+              borderWidth: 1.5,
+              borderColor: '#FECACA',
+              borderRadius: 16,
+              padding: 14,
+              gap: 10,
+            }}
+          >
+            <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 8 }}>
+              <AlertTriangle size={17} color={COLORS.danger} style={{ marginTop: 2 }} />
+              <View style={{ flex: 1, gap: 3 }}>
+                <Text style={{ fontSize: 13, fontWeight: '900', color: '#991B1B' }}>
+                  Not Deliverable at Selected Address
+                </Text>
+                <Text style={{ fontSize: 11.5, fontWeight: '600', color: '#B91C1C', lineHeight: 16 }}>
+                  {quote?.unserviceableMessage ||
+                    'One or more items cannot be delivered to this address. Please choose another location.'}
+                </Text>
+                {Array.isArray(quote?.unavailableItems) && quote.unavailableItems.length > 0 && (
+                  <View style={{ marginTop: 4, gap: 2 }}>
+                    {quote.unavailableItems.slice(0, 4).map((ui: any, idx: number) => (
+                      <Text key={`${ui.productId || idx}`} style={{ fontSize: 11, fontWeight: '700', color: '#B91C1C' }}>
+                        • {ui.name || 'Item'}{ui.distanceKm != null ? ` (${ui.distanceKm} km away)` : ''}
+                      </Text>
+                    ))}
+                  </View>
+                )}
+              </View>
+            </View>
+            <View style={{ flexDirection: 'row', gap: 8, paddingLeft: 25, flexWrap: 'wrap' }}>
+              <TouchableOpacity
+                onPress={() => {
+                  setIsAddingAddress(false);
+                  setShowAllAddresses(true);
+                  scrollRef.current?.scrollTo({ y: Math.max(0, addrSectionYRef.current - 12), animated: true });
+                }}
+                style={{
+                  backgroundColor: COLORS.white,
+                  borderWidth: 1,
+                  borderColor: '#FCA5A5',
+                  paddingHorizontal: 11,
+                  paddingVertical: 7,
+                  borderRadius: 9,
+                }}
+              >
+                <Text style={{ fontSize: 11, fontWeight: '800', color: '#B91C1C' }}>
+                  Change Delivery Address
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={() => navigation.navigate('Home', { openLocationModal: true })}
+                style={{
+                  backgroundColor: COLORS.danger,
+                  paddingHorizontal: 12,
+                  paddingVertical: 7,
+                  borderRadius: 9,
+                }}
+              >
+                <Text style={{ fontSize: 11, fontWeight: '800', color: COLORS.white }}>
+                  Change Location
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        )}
 
         {/* Promo Coupons Card — Cloned from Website Cart.tsx (Admin Available Coupons + Validation) */}
         <View style={styles.sectionCard}>
@@ -1153,22 +1355,31 @@ export const CustomerCartScreen: React.FC = () => {
                   <Store size={12} color={COLORS.slate} />
                   <Text style={styles.sbText} numberOfLines={2}>
                     {sb.vendorName || 'ShopIndia'}
+                    {sb.reRouted ? ' (Nearest Store)' : ''}
                     {sb.originCity
                       ? ` • From ${sb.originCity}${city ? ` → ${city}` : ''}`
                       : ''}
+                    {sb.distanceKm != null && sb.channel === 'quick_commerce'
+                      ? ` • ${sb.distanceKm} km`
+                      : ''}
                     {sb.courierName ? ` (${sb.courierName})` : ''}
-                    {sb.estimatedDeliveryDays ? ` • ${sb.estimatedDeliveryDays}d` : ''}
+                    {sb.estimatedDeliveryDays && sb.serviceable !== false ? ` • ${sb.estimatedDeliveryDays}d` : ''}
                   </Text>
-                  {sb.shippingFee !== undefined && (
-                    <Text
-                      style={[
-                        styles.sbFeeTxt,
-                        Number(sb.shippingFee) === 0 && { color: COLORS.quickGreen },
-                      ]}
-                    >
-                      {Number(sb.shippingFee) === 0 ? 'FREE' : `₹${sb.shippingFee}`}
-                    </Text>
-                  )}
+                  <Text
+                    style={[
+                      styles.sbFeeTxt,
+                      sb.serviceable !== false && Number(sb.shippingFee) === 0 && { color: COLORS.quickGreen },
+                      sb.serviceable === false && { color: COLORS.danger },
+                    ]}
+                  >
+                    {sb.serviceable === false
+                      ? '—'
+                      : sb.shippingFee !== undefined && sb.shippingFee !== null
+                      ? Number(sb.shippingFee) === 0
+                        ? 'FREE'
+                        : `₹${sb.shippingFee}`
+                      : '—'}
+                  </Text>
                 </View>
               ))}
             </View>
@@ -1190,7 +1401,7 @@ export const CustomerCartScreen: React.FC = () => {
           <View style={styles.summaryRow}>
             <Text style={styles.summaryLabel}>Delivery & Shipping Fee</Text>
             <Text style={styles.summaryVal}>
-              {quoting ? '...' : deliveryFee > 0 ? `₹${deliveryFee}` : 'FREE'}
+              {quoting ? '...' : unserviceable ? '—' : deliveryFee > 0 ? `₹${deliveryFee}` : 'FREE'}
             </Text>
           </View>
           {platformFee > 0 && (
@@ -1237,6 +1448,8 @@ export const CustomerCartScreen: React.FC = () => {
               <Text style={styles.placeBtnText}>
                 {isGuest
                   ? 'Sign In & Checkout'
+                  : unserviceable
+                  ? 'Not Deliverable at Selected Address'
                   : (isShopOrder || paymentMethod === 'razorpay')
                   ? `Pay ₹${Number(grandTotal).toLocaleString('en-IN')} via Razorpay`
                   : `Place Order (₹${Number(grandTotal).toLocaleString('en-IN')} COD)`}

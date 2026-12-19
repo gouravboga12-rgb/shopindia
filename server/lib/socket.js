@@ -222,7 +222,7 @@ function cleanDeliveryTracking(deliveryId) {
 // HIGH-LEVEL REAL-TIME BROADCASTERS
 // ==========================================
 
-function notifyNewOrder(order) {
+function notifyNewOrder(order, dispatchMeta = null) {
   if (!io) return;
   // Admin
   io.to('panel:admin').emit('order:created', order);
@@ -238,21 +238,12 @@ function notifyNewOrder(order) {
     io.to(`panel:vendor:${order.vendorId}`).emit('order:created', order);
   }
 
-  // Rider Radar (Quick commerce & HVAC service dispatches)
-  if (order.type === 'quick_commerce' || order.type === 'hvac_service') {
-    io.to('panel:rider:radar').emit('radar:new_dispatch', {
-      orderId: order.id,
-      orderNumber: order.orderNumber,
-      type: order.type,
-      total: order.total,
-      deliveryPincode: order.deliveryPincode,
-    });
-  }
-
-  // External Expo Push Notifications (non-blocking)
+  // External Expo Push Notifications + Radius-Targeted Rider Radar (non-blocking)
   try {
     const prisma = require('./prisma');
-    const { sendExpoPushMessages } = require('./expoPush');
+    const { sendExpoPushMessages, pushRideBroadcastToNearbyRiders } = require('./expoPush');
+    const { findEligibleRidersForDispatch } = require('./riderEligibility');
+
     if (order.vendorId) {
       prisma.user.findMany({
         where: { vendorId: order.vendorId, status: { not: 'blocked' }, expoPushToken: { not: null } },
@@ -271,18 +262,63 @@ function notifyNewOrder(order) {
         }
       }).catch(() => {});
     }
+
     if (order.type === 'quick_commerce' || order.type === 'hvac_service') {
-      const { pushRideBroadcastToNearbyRiders } = require('./expoPush');
-      pushRideBroadcastToNearbyRiders({
-        orderId: order.id,
-        orderNumber: order.orderNumber,
-        type: order.type,
-        total: order.total,
-        pickupName: order.vendor?.businessName || 'Nearby Store',
-        dropoffAddress: order.deliveryCity || order.deliveryPincode || 'Customer Doorstep',
-        pickupLat: order.vendor?.lat ?? null,
-        pickupLng: order.vendor?.lng ?? null,
-      }).catch(() => {});
+      const isService = order.type === 'hvac_service';
+      const pickupLat = dispatchMeta?.pickupLat ?? (isService ? order.deliveryLat : order.vendor?.lat) ?? null;
+      const pickupLng = dispatchMeta?.pickupLng ?? (isService ? order.deliveryLng : order.vendor?.lng) ?? null;
+      const pickupName = dispatchMeta?.pickupName || order.vendor?.businessName || (isService ? 'Customer Site' : 'Nearby Store');
+      const dropoffAddress = dispatchMeta?.dropoffAddress || order.deliveryCity || order.deliveryPincode || 'Customer Doorstep';
+      const deliveryId = dispatchMeta?.deliveryId || null;
+      const deliveryFee = dispatchMeta?.deliveryFee ?? null;
+      const items = dispatchMeta?.items || order.items || [];
+      const notes = order.notes || '';
+
+      findEligibleRidersForDispatch({
+        prisma,
+        isService,
+        pickupLat,
+        pickupLng,
+        items,
+        pickupName,
+        notes,
+        requireFreeForDelivery: !isService,
+      }).then((eligibleRiders) => {
+        // Emit WebSocket radar alert ONLY to eligible riders within their saved serviceRadiusKm
+        for (const r of eligibleRiders) {
+          if (r.riderProfile?.id) {
+            io.to(`panel:rider:${r.riderProfile.id}`).emit('radar:new_dispatch', {
+              orderId: order.id,
+              deliveryId,
+              orderNumber: order.orderNumber,
+              type: order.type,
+              total: order.total,
+              deliveryPincode: order.deliveryPincode,
+              distanceKm: r.distanceKm,
+            });
+          }
+        }
+        // Send OS push strictly to the exact same radius-filtered eligible riders
+        if (eligibleRiders.length > 0) {
+          pushRideBroadcastToNearbyRiders({
+            orderId: order.id,
+            deliveryId,
+            orderNumber: order.orderNumber,
+            type: order.type,
+            total: order.total,
+            deliveryFee,
+            pickupName,
+            dropoffAddress,
+            pickupLat,
+            pickupLng,
+            items,
+            notes,
+            preFilteredEligibleRiders: eligibleRiders,
+          }).catch(() => {});
+        }
+      }).catch((err) => {
+        console.warn('[Socket] Targeted radar dispatch error:', err.message);
+      });
     }
   } catch (_) {}
 }

@@ -58,10 +58,24 @@ function normalizeProductMatchKey(p) {
   return `${name}::${brand}::${cat}`;
 }
 
+function findMatchingVariantForItem(product, originalItem, isSameProduct) {
+  if (!originalItem?.variantId && !originalItem?.variantName) return null;
+  const list = Array.isArray(product?.variants) ? product.variants : [];
+  if (isSameProduct && originalItem.variantId) {
+    const byId = list.find((v) => v.id === originalItem.variantId);
+    if (byId) return byId;
+  }
+  if (originalItem.variantName) {
+    const targetName = String(originalItem.variantName).trim().toLowerCase();
+    return list.find((v) => String(v.name || '').trim().toLowerCase() === targetName) || null;
+  }
+  return null;
+}
+
 async function quoteVendorGroup({ vendor, assignedEntries, deliveryPincode, distanceKm }) {
   const parcel = computeParcelDimensions(
     assignedEntries.map((e) => ({
-      weightGrams: e.originalItem.weightGrams ?? e.chosenProduct.weightGrams,
+      weightGrams: e.chosenVariant?.weightGrams ?? e.originalItem.weightGrams ?? e.chosenProduct.weightGrams,
       lengthCm: e.chosenProduct.lengthCm,
       breadthCm: e.chosenProduct.breadthCm,
       heightCm: e.chosenProduct.heightCm,
@@ -71,7 +85,9 @@ async function quoteVendorGroup({ vendor, assignedEntries, deliveryPincode, dist
 
   const itemsSubtotal = assignedEntries.reduce(
     (sum, e) => {
-      const unitP = e.originalItem.variantId
+      const unitP = e.chosenVariant
+        ? Number(e.chosenVariant.vendorPrice != null && e.chosenVariant.vendorPrice > 0 ? e.chosenVariant.vendorPrice : e.chosenVariant.price)
+        : e.originalItem.variantId
         ? Number(e.originalItem.vendorPrice ?? e.originalItem.price ?? 0)
         : Number(e.chosenProduct.vendorPrice ?? e.chosenProduct.basePrice ?? 0);
       return sum + (unitP * e.quantity);
@@ -98,30 +114,38 @@ async function quoteVendorGroup({ vendor, assignedEntries, deliveryPincode, dist
     distanceKm,
     parcel,
     shiprocket,
-    items: assignedEntries.map((e) => ({
-      ...e.originalItem,
-      productId: e.chosenProduct.id,
-      originalProductId: e.originalItem.productId,
-      vendorId: e.chosenProduct.vendorId,
-      name: e.originalItem.variantName ? `${e.chosenProduct.name} (${e.originalItem.variantName})` : e.chosenProduct.name,
-      price: e.originalItem.variantId
-        ? Number(e.originalItem.price ?? e.chosenProduct.vendorPrice ?? e.chosenProduct.basePrice ?? 0)
-        : Number(e.chosenProduct.vendorPrice ?? e.chosenProduct.basePrice ?? e.originalItem.price ?? 0),
-      vendorPrice: e.originalItem.variantId
+    items: assignedEntries.map((e) => {
+      const mv = e.chosenVariant || null;
+      const vPrice = mv
+        ? Number(mv.vendorPrice != null && mv.vendorPrice > 0 ? mv.vendorPrice : mv.price)
+        : e.originalItem.variantId
         ? Number(e.originalItem.vendorPrice ?? e.originalItem.price ?? e.chosenProduct.vendorPrice ?? e.chosenProduct.basePrice ?? 0)
-        : Number(e.chosenProduct.vendorPrice ?? e.chosenProduct.basePrice ?? e.originalItem.price ?? 0),
-      basePrice: Number(e.chosenProduct.basePrice ?? e.originalItem.price ?? 0),
-      mrp: e.originalItem.mrp ?? e.chosenProduct.mrp,
-      categoryId: e.chosenProduct.categoryId,
-      categoryName: e.originalItem.categoryName,
-      weightGrams: e.originalItem.weightGrams ?? e.chosenProduct.weightGrams,
-      lengthCm: e.chosenProduct.lengthCm,
-      breadthCm: e.chosenProduct.breadthCm,
-      heightCm: e.chosenProduct.heightCm,
-      fulfillmentType: 'traditional',
-      vertical: 'shop',
-      routedFromOriginal: e.chosenProduct.id !== e.originalItem.productId,
-    })),
+        : Number(e.chosenProduct.vendorPrice ?? e.chosenProduct.basePrice ?? e.originalItem.price ?? 0);
+      return {
+        ...e.originalItem,
+        productId: e.chosenProduct.id,
+        originalProductId: e.originalItem.productId,
+        variantId: mv?.id || e.originalItem.variantId || null,
+        variantName: mv?.name || e.originalItem.variantName || null,
+        vendorId: e.chosenProduct.vendorId,
+        name: (mv?.name || e.originalItem.variantName)
+          ? `${e.chosenProduct.name} (${mv?.name || e.originalItem.variantName})`
+          : e.chosenProduct.name,
+        price: vPrice,
+        vendorPrice: vPrice,
+        basePrice: Number(mv?.price ?? e.chosenProduct.basePrice ?? e.originalItem.price ?? 0),
+        mrp: mv?.mrp ?? e.originalItem.mrp ?? e.chosenProduct.mrp,
+        categoryId: e.chosenProduct.categoryId,
+        categoryName: e.originalItem.categoryName,
+        weightGrams: mv?.weightGrams ?? e.originalItem.weightGrams ?? e.chosenProduct.weightGrams,
+        lengthCm: e.chosenProduct.lengthCm,
+        breadthCm: e.chosenProduct.breadthCm,
+        heightCm: e.chosenProduct.heightCm,
+        fulfillmentType: 'traditional',
+        vertical: 'shop',
+        routedFromOriginal: e.chosenProduct.id !== e.originalItem.productId,
+      };
+    }),
   };
 }
 
@@ -142,6 +166,7 @@ async function routeTraditionalItems({
   const dbProducts = await prisma.product.findMany({
     where: { id: { in: requestedIds } },
     include: {
+      variants: true,
       vendor: {
         select: {
           id: true,
@@ -183,6 +208,7 @@ async function routeTraditionalItems({
         ],
       },
       include: {
+        variants: true,
         vendor: {
           select: {
             id: true,
@@ -226,18 +252,32 @@ async function routeTraditionalItems({
       continue;
     }
 
-    const origPrice = Number(orig.vendorPrice ?? orig.basePrice ?? item.price ?? 0);
+    // Strict variant-aware stock & price-protection filtering
+    const hasVariantReq = Boolean(item.variantId || item.variantName);
+    const origVariant = hasVariantReq ? findMatchingVariantForItem(orig, item, true) : null;
+    const origPrice = origVariant
+      ? Number(origVariant.vendorPrice != null && origVariant.vendorPrice > 0 ? origVariant.vendorPrice : origVariant.price)
+      : Number(orig.vendorPrice ?? orig.basePrice ?? item.price ?? 0);
     const key = normalizeProductMatchKey(orig);
     const sameProducts = poolByMatchKey.get(key) || [orig];
 
-    // Strict stock & price-protection filtering
     let eligible = sameProducts.filter((cand) => {
-      if (cand.isOutOfStock || Number(cand.stock || 0) < qty) return false;
+      if (cand.isOutOfStock) return false;
+      const isSame = cand.id === orig.id;
+      const matchedVar = hasVariantReq ? findMatchingVariantForItem(cand, item, isSame) : null;
+      if (hasVariantReq) {
+        if (!matchedVar) return false;
+        if (Number(matchedVar.stock ?? cand.stock ?? 0) < qty) return false;
+      } else if (Number(cand.stock || 0) < qty) {
+        return false;
+      }
       if (!cand.vendor || cand.vendor.isActive === false) return false;
-      if (cand.id === orig.id) return true; // Original item always eligible if in stock
+      if (isSame) return true; // Original item always eligible if in stock
       if (cand.vendor.isOnline === false || cand.vendor.approvalStatus !== 'approved') return false;
       if (!cand.vendor.pincode) return false;
-      const candPrice = Number(cand.vendorPrice ?? cand.basePrice ?? 0);
+      const candPrice = matchedVar
+        ? Number(matchedVar.vendorPrice != null && matchedVar.vendorPrice > 0 ? matchedVar.vendorPrice : matchedVar.price)
+        : Number(cand.vendorPrice ?? cand.basePrice ?? 0);
       return candPrice > 0 && candPrice <= origPrice;
     });
 
@@ -291,37 +331,57 @@ async function routeTraditionalItems({
 
   let bestCompleteOption = null;
   if (completeVendors.length > 0) {
-    // Evaluate top 3 closest complete-cart vendors via live Shiprocket API in parallel
-    const topComplete = completeVendors.slice(0, 3);
-    const completeEvaluations = await Promise.all(
-      topComplete.map(async (cv) => {
-        const assignedEntries = itemRequirements.map((req) => ({
-          originalItem: req.originalItem,
-          quantity: req.quantity,
-          chosenProduct: req.candidates.find((c) => c.vendorId === cv.vid),
-        }));
-        const group = await quoteVendorGroup({
-          vendor: cv.vendor,
-          assignedEntries,
-          deliveryPincode,
-          distanceKm: cv.distanceKm,
-        });
-        return { cv, group };
-      })
-    );
+    // Evaluate complete-cart vendors STRICTLY near -> far in batches of 3 (up to 9 vendors)
+    // Stop as soon as a batch yields a Shiprocket-serviceable option.
+    const maxToCheck = Math.min(completeVendors.length, 9);
+    let fallbackFirst = null;
+    for (let offset = 0; offset < maxToCheck; offset += 3) {
+      const batch = completeVendors.slice(offset, offset + 3);
+      const batchEvaluations = await Promise.all(
+        batch.map(async (cv) => {
+          const assignedEntries = itemRequirements.map((req) => {
+            const chosenProduct = req.candidates.find((c) => c.vendorId === cv.vid);
+            const chosenVariant = findMatchingVariantForItem(
+              chosenProduct,
+              req.originalItem,
+              chosenProduct.id === req.originalItem.productId
+            );
+            return {
+              originalItem: req.originalItem,
+              quantity: req.quantity,
+              chosenProduct,
+              chosenVariant,
+            };
+          });
+          const group = await quoteVendorGroup({
+            vendor: cv.vendor,
+            assignedEntries,
+            deliveryPincode,
+            distanceKm: cv.distanceKm,
+          });
+          return { cv, group };
+        })
+      );
 
-    const serviceableComplete = completeEvaluations.filter((e) => e.group.shiprocket.serviceable);
-    if (serviceableComplete.length > 0) {
-      serviceableComplete.sort((a, b) => {
-        const rateDiff = (a.group.shiprocket.rate || 99999) - (b.group.shiprocket.rate || 99999);
-        if (rateDiff !== 0) return rateDiff;
-        const etaDiff = parseMinEtaDays(a.group.shiprocket.estimatedDeliveryDays) - parseMinEtaDays(b.group.shiprocket.estimatedDeliveryDays);
-        if (etaDiff !== 0) return etaDiff;
-        return (a.cv.distanceKm ?? 9999) - (b.cv.distanceKm ?? 9999);
-      });
-      bestCompleteOption = serviceableComplete[0];
-    } else if (completeEvaluations.length > 0) {
-      bestCompleteOption = completeEvaluations[0];
+      if (!fallbackFirst && batchEvaluations.length > 0) {
+        fallbackFirst = batchEvaluations[0];
+      }
+
+      const serviceableBatch = batchEvaluations.filter((e) => e.group.shiprocket.serviceable);
+      if (serviceableBatch.length > 0) {
+        serviceableBatch.sort((a, b) => {
+          const rateDiff = (a.group.shiprocket.rate || 99999) - (b.group.shiprocket.rate || 99999);
+          if (rateDiff !== 0) return rateDiff;
+          const etaDiff = parseMinEtaDays(a.group.shiprocket.estimatedDeliveryDays) - parseMinEtaDays(b.group.shiprocket.estimatedDeliveryDays);
+          if (etaDiff !== 0) return etaDiff;
+          return (a.cv.distanceKm ?? 9999) - (b.cv.distanceKm ?? 9999);
+        });
+        bestCompleteOption = serviceableBatch[0];
+        break;
+      }
+    }
+    if (!bestCompleteOption && fallbackFirst) {
+      bestCompleteOption = fallbackFirst;
     }
   }
 
@@ -378,10 +438,16 @@ async function routeTraditionalItems({
       }
       const bucket = chosenAssignments.get(winner.vid);
       for (const m of winner.matches) {
+        const chosenVariant = findMatchingVariantForItem(
+          m.cand,
+          m.req.originalItem,
+          m.cand.id === m.req.originalItem.productId
+        );
         bucket.entries.push({
           originalItem: m.req.originalItem,
           quantity: m.req.quantity,
           chosenProduct: m.cand,
+          chosenVariant,
         });
         uncovered.delete(m.req.idx);
       }

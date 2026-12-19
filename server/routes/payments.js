@@ -37,6 +37,7 @@ router.post('/create-intent', verifyToken, async (req, res) => {
         longitude,
         location,
         couponCode,
+        geocodeIfMissing: true,
       });
 
       if (!quote.allServiceable) {
