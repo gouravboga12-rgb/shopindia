@@ -147,9 +147,14 @@ export const VerticalShopView: React.FC<Props> = ({
     return () => clearInterval(timer);
   }, [dealsConfig?.timerMode, dealsConfig?.customEndTime]);
 
-  // Strictly vertical === 'shop'
+  // Strictly ShopIndia (traditional) products — never drops items with missing/legacy vertical fields
   const shopProducts = useMemo(
-    () => products.filter((p) => p.vertical === 'shop'),
+    () =>
+      products.filter((p: any) => {
+        const v = String(p.vertical || '').toLowerCase();
+        const f = String(p.fulfillmentType || '').toLowerCase();
+        return v === 'shop' || v === 'traditional' || (!v && (!f || f === 'traditional'));
+      }),
     [products]
   );
 
@@ -703,44 +708,99 @@ export const VerticalShopView: React.FC<Props> = ({
         </TouchableOpacity>
       )}
 
-      {/* 5. Category-Wise Product Sections (Guarantees all active ShopIndia products display) */}
-      {populatedCategories.length === 0 || shopProducts.length === 0 ? (
+      {/* 5. Unified ALL ShopIndia Products Grid (100% visible directly on Home without View All gate) */}
+      {shopProducts.length === 0 ? (
         <View style={styles.emptyBox}>
           <Text style={styles.emptyTitle}>No ShopIndia products found</Text>
         </View>
-      ) : (
-        populatedCategories.map((catSec) => (
-          <View key={catSec.id} style={styles.catSecWrap}>
+      ) : (() => {
+        const visibleProducts =
+          selectedCategory === 'ALL'
+            ? shopProducts
+            : populatedCategories[0]?.products || [];
+        return (
+          <View style={styles.catSecWrap}>
             <View style={styles.sectionHead}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1 }}>
                 <View style={styles.accentBar} />
                 <Text style={styles.sectionTitle} numberOfLines={1}>
-                  {catSec.name.toUpperCase()}
+                  {selectedCategory === 'ALL'
+                    ? `ALL SHOPINDIA PRODUCTS (${shopProducts.length})`
+                    : `${selectedCategory.toUpperCase()} (${visibleProducts.length})`}
                 </Text>
               </View>
-              <TouchableOpacity
-                onPress={() => {
-                  if (selectedCategory !== 'ALL') {
-                    onSelectCategory('ALL');
-                  } else {
-                    onSelectCategory(catSec.name);
-                  }
-                }}
-                style={styles.seeAllRow}
-              >
-                <Text style={styles.seeAllTxt}>
-                  {selectedCategory !== 'ALL' ? 'Show All' : `View (${catSec.products.length})`}
-                </Text>
-                <ChevronRight size={12} color={COLORS.shopBlue} />
-              </TouchableOpacity>
+              {selectedCategory !== 'ALL' && (
+                <TouchableOpacity onPress={() => onSelectCategory('ALL')} style={styles.seeAllRow}>
+                  <Text style={styles.seeAllTxt}>Show All ({shopProducts.length})</Text>
+                  <ChevronRight size={12} color={COLORS.shopBlue} />
+                </TouchableOpacity>
+              )}
             </View>
 
+            {/* Quick Category Filter Chips */}
+            {populatedCategories.length > 1 && (
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={{ gap: 8, paddingVertical: 6, paddingHorizontal: 1 }}
+              >
+                <TouchableOpacity
+                  onPress={() => onSelectCategory('ALL')}
+                  style={{
+                    paddingHorizontal: 12,
+                    paddingVertical: 6,
+                    borderRadius: 99,
+                    backgroundColor: selectedCategory === 'ALL' ? COLORS.navy : COLORS.white,
+                    borderWidth: 1,
+                    borderColor: selectedCategory === 'ALL' ? COLORS.navy : COLORS.border,
+                  }}
+                >
+                  <Text
+                    style={{
+                      fontSize: 11.5,
+                      fontWeight: '800',
+                      color: selectedCategory === 'ALL' ? COLORS.white : COLORS.graphite,
+                    }}
+                  >
+                    All ({shopProducts.length})
+                  </Text>
+                </TouchableOpacity>
+                {populatedCategories.map((catSec) => {
+                  const active = selectedCategory === catSec.name;
+                  return (
+                    <TouchableOpacity
+                      key={`chip-${catSec.id}`}
+                      onPress={() => onSelectCategory(active ? 'ALL' : catSec.name)}
+                      style={{
+                        paddingHorizontal: 12,
+                        paddingVertical: 6,
+                        borderRadius: 99,
+                        backgroundColor: active ? COLORS.shopBlue : COLORS.white,
+                        borderWidth: 1,
+                        borderColor: active ? COLORS.shopBlue : COLORS.border,
+                      }}
+                    >
+                      <Text
+                        style={{
+                          fontSize: 11.5,
+                          fontWeight: '800',
+                          color: active ? COLORS.white : COLORS.graphite,
+                        }}
+                      >
+                        {catSec.name} ({catSec.products.length})
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </ScrollView>
+            )}
+
             <View style={styles.grid}>
-              {catSec.products.map((p, idx) => renderProductCard(p, idx))}
+              {visibleProducts.map((p, idx) => renderProductCard(p, idx))}
             </View>
           </View>
-        ))
-      )}
+        );
+      })()}
     </View>
   );
 };
