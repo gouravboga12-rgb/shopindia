@@ -14,7 +14,8 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation, useRoute } from '@react-navigation/native';
-import * as ImagePicker from 'expo-image-picker';
+import { API_BASE, api, getStoredToken } from '../../api/client';
+import { pickImageWithFallback } from '../../utils/imagePicker';
 import {
   Bell,
   LogOut,
@@ -41,7 +42,6 @@ import {
   Navigation,
   X,
 } from 'lucide-react-native';
-import { api } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
 import { useNotifications } from '../../context/NotificationContext';
 import { useCart } from '../../context/CartContext';
@@ -197,35 +197,47 @@ export const CustomerAccountScreen: React.FC = () => {
 
   const launchAvatarPicker = async (source: 'camera' | 'gallery') => {
     if (isGuest || !isAuthenticated) return;
-    if (source === 'camera') {
-      const perm = await ImagePicker.requestCameraPermissionsAsync();
-      if (!perm.granted) {
-        Alert.alert('Permission Needed', 'Allow camera access to take a profile photo.');
-        return;
-      }
-    }
-    const pickerOpts: ImagePicker.ImagePickerOptions = {
-      mediaTypes: ['images'],
-      allowsEditing: true,
-      aspect: [1, 1],
-      quality: 0.45,
-      base64: true,
-    };
-    const pick =
-      source === 'camera'
-        ? await ImagePicker.launchCameraAsync(pickerOpts)
-        : await ImagePicker.launchImageLibraryAsync(pickerOpts);
-    if (pick.canceled || !pick.assets?.[0]?.base64) return;
-    const asset = pick.assets[0];
-    const dataUri = `data:${asset.mimeType || 'image/jpeg'};base64,${asset.base64}`;
-    const prevAvatar = profAvatar;
-    setProfAvatar(dataUri);
     try {
-      const res = await api.put<{ user?: { avatar?: string } }>('/api/customer/profile', { avatar: dataUri });
-      if (res?.user?.avatar) setProfAvatar(res.user.avatar);
+      const asset = await pickImageWithFallback(source, {
+        allowsEditing: true,
+        aspect: [1, 1],
+        quality: 0.45,
+        base64: true,
+      });
+      if (!asset) return;
+
+      const prevAvatar = profAvatar;
+      if (asset.base64) {
+        const dataUri = `data:${asset.mimeType || 'image/jpeg'};base64,${asset.base64}`;
+        setProfAvatar(dataUri);
+        const res = await api.put<{ user?: { avatar?: string } }>('/api/customer/profile', { avatar: dataUri });
+        if (res?.user?.avatar) setProfAvatar(res.user.avatar);
+      } else {
+        setProfAvatar(asset.uri);
+        const token = await getStoredToken();
+        const form = new FormData();
+        form.append('file', {
+          uri: asset.uri,
+          name: asset.fileName || `avatar_${Date.now()}.jpg`,
+          type: asset.mimeType || 'image/jpeg',
+        } as any);
+        const upRes = await fetch(`${API_BASE}/api/customer/profile/avatar`, {
+          method: 'POST',
+          headers: {
+            Accept: 'application/json',
+            ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          },
+          body: form,
+        });
+        const json = await upRes.json().catch(() => ({}));
+        if (!upRes.ok || (!json?.url && !json?.user?.avatar)) {
+          setProfAvatar(prevAvatar);
+          throw new Error(json?.error || `Upload failed (${upRes.status})`);
+        }
+        setProfAvatar(json.user?.avatar || json.url);
+      }
       showInAppBanner({ title: 'Avatar Updated', body: 'Your profile photo has been saved.' });
     } catch (err: any) {
-      setProfAvatar(prevAvatar);
       Alert.alert('Upload Error', err?.message || 'Could not update profile photo.');
     }
   };

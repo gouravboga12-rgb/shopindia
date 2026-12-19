@@ -20,9 +20,9 @@ import {
   isSuccessResponse,
   statusCodes,
 } from '@react-native-google-signin/google-signin';
-import * as ImagePicker from 'expo-image-picker';
 import * as Location from 'expo-location';
 import Constants from 'expo-constants';
+import { pickImageWithFallback } from '../../utils/imagePicker';
 import {
   ShoppingBag,
   Bike,
@@ -390,29 +390,13 @@ export const PortalHubLoginScreen: React.FC = () => {
     setError(null);
     setSuccessNotice(null);
     try {
-      if (source === 'camera') {
-        const perm = await ImagePicker.requestCameraPermissionsAsync();
-        if (!perm.granted) {
-          const msg = 'Camera permission is required to take a photo. Enable it in Phone Settings or choose from Gallery.';
-          setError(msg);
-          Alert.alert('Camera Permission Required', msg);
-          return;
-        }
-      }
-
-      const pickerOpts: ImagePicker.ImagePickerOptions = {
-        mediaTypes: ['images'],
+      const asset = await pickImageWithFallback(source, {
         allowsEditing: false,
         quality: 0.35,
         base64: true,
-      };
-      const result =
-        source === 'camera'
-          ? await ImagePicker.launchCameraAsync(pickerOpts)
-          : await ImagePicker.launchImageLibraryAsync(pickerOpts);
-      if (result.canceled || !result.assets?.[0]) return;
+      });
+      if (!asset) return;
 
-      const asset = result.assets[0];
       setUploadingDoc(docType);
       const url = await uploadRiderDoc(
         {

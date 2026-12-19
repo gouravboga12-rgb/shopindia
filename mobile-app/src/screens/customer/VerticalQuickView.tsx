@@ -8,7 +8,7 @@ import {
   Alert,
   StyleSheet,
 } from 'react-native';
-import * as ImagePicker from 'expo-image-picker';
+import { pickImageWithFallback } from '../../utils/imagePicker';
 import { Clock, Zap, Plus, Minus, FileText, Heart, Store } from 'lucide-react-native';
 import { API_BASE } from '../../api/client';
 import { COLORS } from '../../constants/theme';
@@ -118,22 +118,19 @@ export const VerticalQuickView: React.FC<Props> = ({
   }, [deptProducts, activeCat, subDept, dietFilter]);
 
   const handleUploadPrescription = async () => {
-    const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (!perm.granted) {
-      Alert.alert('Permission needed', 'Allow photo access to upload your prescription.');
-      return;
-    }
-    const res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.8 });
-    if (res.canceled || !res.assets?.[0]) return;
-    const asset = res.assets[0];
-    const form = new FormData();
-    form.append('prescription', {
-      uri: asset.uri,
-      name: asset.fileName || `rx_${Date.now()}.jpg`,
-      type: asset.mimeType || 'image/jpeg',
-    } as any);
-
     try {
+      const asset = await pickImageWithFallback('gallery', {
+        quality: 0.8,
+        base64: false,
+      });
+      if (!asset) return;
+      const form = new FormData();
+      form.append('prescription', {
+        uri: asset.uri,
+        name: asset.fileName || `rx_${Date.now()}.jpg`,
+        type: asset.mimeType || 'image/jpeg',
+      } as any);
+
       const upRes = await fetch(`${API_BASE}/api/orders/upload-prescription`, {
         method: 'POST',
         body: form,

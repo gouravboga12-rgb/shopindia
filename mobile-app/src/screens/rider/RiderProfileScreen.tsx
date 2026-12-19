@@ -13,7 +13,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRoute } from '@react-navigation/native';
-import * as ImagePicker from 'expo-image-picker';
+import { pickImageWithFallback } from '../../utils/imagePicker';
 import {
   User,
   Bike,
@@ -262,22 +262,14 @@ export const RiderProfileScreen: React.FC = () => {
   };
 
   const handleUploadDoc = async (docType: 'aadhaar' | 'rc' | 'license' | 'pan' | 'profile_photo') => {
-    const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (!perm.granted) {
-      Alert.alert('Permission Needed', 'Allow photo library access to upload photos & KYC documents.');
-      return;
-    }
-    const pick = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ['images'],
-      allowsEditing: false,
-      quality: 0.45,
-      base64: true,
-    });
-    if (pick.canceled || !pick.assets?.[0]) return;
-
     setUploading(docType);
     try {
-      const asset = pick.assets[0];
+      const asset = await pickImageWithFallback('gallery', {
+        allowsEditing: false,
+        quality: 0.45,
+        base64: true,
+      });
+      if (!asset) return;
       let json: any = null;
 
       if (asset.base64) {

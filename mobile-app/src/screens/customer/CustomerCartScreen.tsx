@@ -13,7 +13,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
-import * as ImagePicker from 'expo-image-picker';
+import { pickImageWithFallback } from '../../utils/imagePicker';
 import {
   Trash2,
   Plus,
@@ -425,20 +425,13 @@ export const CustomerCartScreen: React.FC = () => {
   };
 
   const handleUploadItemRx = async (product: any) => {
-    const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (!perm.granted) {
-      Alert.alert('Permission Needed', 'Allow photo access to upload prescription.');
-      return;
-    }
-    const pick = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ['images'],
-      quality: 0.85,
-    });
-    if (pick.canceled || !pick.assets?.[0]) return;
-
     setUploadingRxId(product.id);
     try {
-      const asset = pick.assets[0];
+      const asset = await pickImageWithFallback('gallery', {
+        quality: 0.85,
+        base64: false,
+      });
+      if (!asset) return;
       const form = new FormData();
       form.append('prescription', {
         uri: asset.uri,

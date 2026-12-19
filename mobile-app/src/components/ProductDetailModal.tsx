@@ -14,7 +14,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { WebView } from 'react-native-webview';
-import * as ImagePicker from 'expo-image-picker';
+import { pickImageWithFallback } from '../utils/imagePicker';
 import {
   ChevronLeft,
   Play,
@@ -282,20 +282,13 @@ export const ProductDetailModal: React.FC<Props> = ({
   };
 
   const handleUploadRx = async () => {
-    const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (!perm.granted) {
-      Alert.alert('Permission Needed', 'Allow gallery access to upload a prescription.');
-      return;
-    }
-    const pick = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ['images'],
-      quality: 0.85,
-    });
-    if (pick.canceled || !pick.assets?.[0]) return;
-
     setUploadingRx(true);
     try {
-      const asset = pick.assets[0];
+      const asset = await pickImageWithFallback('gallery', {
+        quality: 0.85,
+        base64: false,
+      });
+      if (!asset) return;
       const form = new FormData();
       form.append('prescription', {
         uri: asset.uri,

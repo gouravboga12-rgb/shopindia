@@ -1,8 +1,14 @@
 const express = require('express');
 const bcrypt = require('bcryptjs');
+const multer = require('multer');
 const prisma = require('../../lib/prisma');
 const customerAuth = require('../../middleware/customerAuth');
 const { uploadToS3 } = require('../../lib/s3');
+
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 10 * 1024 * 1024 },
+});
 
 const router = express.Router();
 
@@ -34,6 +40,31 @@ router.get('/', async (req, res) => {
     });
   } catch (err) {
     res.status(500).json({ error: err.message });
+  }
+});
+
+/** POST /api/customer/profile/avatar — multipart avatar upload to S3 */
+router.post('/avatar', upload.single('file'), async (req, res) => {
+  try {
+    if (!req.file) {
+      return res.status(400).json({ error: 'No image file provided.' });
+    }
+    const cleanName = String(req.file.originalname || 'avatar.jpg').replace(/[^a-zA-Z0-9.-]/g, '_');
+    const uploaded = await uploadToS3({
+      key: `customers/avatars/${req.user.userId}_${Date.now()}_${cleanName}`,
+      body: req.file.buffer,
+      contentType: req.file.mimetype || 'image/jpeg',
+      isPrivate: false,
+    });
+    const user = await prisma.user.update({
+      where: { id: req.user.userId },
+      data: { avatar: uploaded.url },
+      select: PUBLIC_FIELDS,
+    });
+    res.json({ user, url: uploaded.url });
+  } catch (err) {
+    console.error('[CustomerProfile] Multipart avatar upload error:', err);
+    res.status(500).json({ error: err.message || 'Avatar upload failed.' });
   }
 });
 
