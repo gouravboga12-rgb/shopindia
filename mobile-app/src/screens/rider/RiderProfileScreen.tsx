@@ -53,7 +53,9 @@ const RadiusRangeSlider: React.FC<{
   max?: number;
   step?: number;
   onChange: (val: number) => void;
-}> = ({ value, min = 5, max = 100, step = 5, onChange }) => {
+  onDragStart?: () => void;
+  onDragEnd?: () => void;
+}> = ({ value, min = 5, max = 100, step = 5, onChange, onDragStart, onDragEnd }) => {
   const trackRef = useRef<View>(null);
   const trackWidthRef = useRef(0);
   const trackPageXRef = useRef(0);
@@ -78,6 +80,7 @@ const RadiusRangeSlider: React.FC<{
         onMoveShouldSetPanResponder: () => true,
         onPanResponderTerminationRequest: () => false,
         onPanResponderGrant: (evt) => {
+          onDragStart?.();
           const px = evt.nativeEvent.pageX;
           trackRef.current?.measureInWindow((x, _y, width) => {
             if (width > 0) {
@@ -90,8 +93,14 @@ const RadiusRangeSlider: React.FC<{
         onPanResponderMove: (evt) => {
           updateFromPageX(evt.nativeEvent.pageX);
         },
+        onPanResponderRelease: () => {
+          onDragEnd?.();
+        },
+        onPanResponderTerminate: () => {
+          onDragEnd?.();
+        },
       }),
-    [min, max, step, onChange]
+    [min, max, step, onChange, onDragStart, onDragEnd]
   );
 
   const pct = Math.max(0, Math.min(100, ((value - min) / (max - min)) * 100));
@@ -146,7 +155,6 @@ const RadiusRangeSlider: React.FC<{
 type ProfileTab = 'identity' | 'vehicle' | 'kyc' | 'bank' | 'skills' | 'alerts';
 type EditableSection = 'identity' | 'vehicle' | 'kyc' | 'bank' | 'skills';
 
-const RADIUS_CHOICES = [5, 10, 15, 25, 40];
 const VEHICLE_TYPES = ['bike', 'scooter', 'cycle', 'van'] as const;
 const PARTNER_TYPES = [
   { id: 'delivery', label: 'Delivery Partner', sub: 'Quick & Local Orders' },
@@ -230,6 +238,7 @@ export const RiderProfileScreen: React.FC = () => {
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState<string | null>(null);
   const [editingSection, setEditingSection] = useState<EditableSection | null>(null);
+  const [sliderDragging, setSliderDragging] = useState(false);
 
   useEffect(() => {
     api
@@ -541,7 +550,7 @@ export const RiderProfileScreen: React.FC = () => {
         </TouchableOpacity>
       </View>
 
-      <ScrollView contentContainerStyle={styles.body}>
+      <ScrollView contentContainerStyle={styles.body} scrollEnabled={!sliderDragging}>
         {/* Header Profile Summary Card Matching Website RiderProfile.tsx */}
         <View style={styles.summaryCard}>
           <TouchableOpacity
@@ -1044,7 +1053,15 @@ export const RiderProfileScreen: React.FC = () => {
                     {radius} km
                   </Text>
                 </View>
-                <RadiusRangeSlider value={radius} min={5} max={100} step={5} onChange={setRadius} />
+                <RadiusRangeSlider
+                  value={radius}
+                  min={5}
+                  max={100}
+                  step={5}
+                  onChange={setRadius}
+                  onDragStart={() => setSliderDragging(true)}
+                  onDragEnd={() => setSliderDragging(false)}
+                />
 
                 <Text style={styles.fieldLbl}>Experience (Years)</Text>
                 <TextInput
@@ -1364,16 +1381,6 @@ const styles = StyleSheet.create({
   roleRowActive: { borderColor: COLORS.quickOrange, backgroundColor: '#FFF7ED' },
   roleTitle: { fontSize: 12.5, fontWeight: '800', color: COLORS.graphite },
   roleSub: { fontSize: 11, color: COLORS.slate },
-  radiusRow: { flexDirection: 'row', gap: 8, marginTop: 2 },
-  radPill: {
-    flex: 1,
-    paddingVertical: 8,
-    borderRadius: 8,
-    backgroundColor: '#F1F5F9',
-    alignItems: 'center',
-  },
-  radPillActive: { backgroundColor: COLORS.quickOrange },
-  radText: { fontSize: 11.5, fontWeight: '800', color: COLORS.graphite },
   skillWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 4 },
   skillPill: {
     borderWidth: 1,
