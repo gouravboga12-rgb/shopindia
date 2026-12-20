@@ -14,17 +14,12 @@ import {
   Calendar,
   Clock,
   MapPin,
-  Phone,
-  MessageSquare,
   ChevronDown,
   AlertCircle,
   Sparkles,
   ShieldCheck,
   Check,
 } from 'lucide-react-native';
-import { api } from '../api/client';
-import { useAuth } from '../context/AuthContext';
-import { useCart } from '../context/CartContext';
 import {
   OperatingHoursModal,
   OperatingShuttersBanner,
@@ -71,8 +66,6 @@ export const ServiceBookingModal: React.FC<Props> = ({
   onClose,
   onConfirm,
 }) => {
-  const { user, isAuthenticated, isGuest } = useAuth();
-  const { selectedLocation } = useCart();
   const { operatingStatus, refreshOperatingStatus } = useOperatingStatus();
   const [operatingModalOpen, setOperatingModalOpen] = useState(false);
 
@@ -88,14 +81,6 @@ export const ServiceBookingModal: React.FC<Props> = ({
     : 'both';
 
   const [bookingMode, setBookingMode] = useState<'instant' | 'scheduled'>('instant');
-  const [savedAddresses, setSavedAddresses] = useState<any[]>([]);
-  const [selectedAddrId, setSelectedAddrId] = useState<string>('__current__');
-  const [showAddressPicker, setShowAddressPicker] = useState(false);
-  const [checkingServiceability, setCheckingServiceability] = useState(false);
-  const [isSelectedAddrServiceable, setIsSelectedAddrServiceable] = useState<boolean | null>(null);
-  const [addressDetails, setAddressDetails] = useState('');
-  const [contactPhone, setContactPhone] = useState('');
-  const [whatsappPhone, setWhatsappPhone] = useState('');
   const [specialNotes, setSpecialNotes] = useState('');
 
   const [selectedDateIdx, setSelectedDateIdx] = useState(0);
@@ -132,101 +117,9 @@ export const ServiceBookingModal: React.FC<Props> = ({
     setSelectedMinute('00');
     setSelectedPeriod('AM');
     setPickerOpen(null);
-    setShowAddressPicker(false);
-    setAddressDetails('');
-    setSelectedAddrId('__current__');
-    setContactPhone(service.specs?.['Contact Phone'] || user?.phone || '');
-    setWhatsappPhone(service.specs?.['WhatsApp Number'] || user?.phone || '');
     setSpecialNotes(service.specs?.['Special Notes'] || '');
     refreshOperatingStatus();
-
-    if (isAuthenticated && !isGuest) {
-      api
-        .get<{ addresses?: any[] }>('/api/customer/addresses')
-        .then((res) => {
-          const list = Array.isArray(res?.addresses) ? res.addresses : [];
-          setSavedAddresses(list);
-          if (list.length > 0) {
-            const def = list.find((a) => a.isDefault) || list[0];
-            if (def?.id) {
-              setSelectedAddrId(def.id);
-              if (def.mobile) {
-                setContactPhone(def.mobile);
-                setWhatsappPhone(def.mobile);
-              }
-            }
-          }
-        })
-        .catch(() => setSavedAddresses([]));
-    } else {
-      setSavedAddresses([]);
-    }
-  }, [visible, service?.id, supportedBookingModes, user?.phone, isAuthenticated, isGuest, refreshOperatingStatus]);
-
-  const selectedAddrObj = useMemo(
-    () => (selectedAddrId !== '__current__' ? savedAddresses.find((a) => a.id === selectedAddrId) || null : null),
-    [savedAddresses, selectedAddrId]
-  );
-
-  // Live technician availability check for the chosen saved address (or current header location)
-  useEffect(() => {
-    if (!visible || !service) return;
-    const params = new URLSearchParams({ vertical: 'services' });
-    if (selectedAddrObj) {
-      if (selectedAddrObj.latitude != null && selectedAddrObj.longitude != null) {
-        params.set('lat', String(selectedAddrObj.latitude));
-        params.set('lng', String(selectedAddrObj.longitude));
-      }
-      if (selectedAddrObj.city) params.set('city', selectedAddrObj.city);
-      if (selectedAddrObj.pincode) params.set('pincode', selectedAddrObj.pincode);
-    } else {
-      if (selectedLocation?.lat != null && selectedLocation?.lng != null) {
-        params.set('lat', String(selectedLocation.lat));
-        params.set('lng', String(selectedLocation.lng));
-      }
-      if (selectedLocation?.city) params.set('city', selectedLocation.city);
-      if (selectedLocation?.pincode) params.set('pincode', selectedLocation.pincode);
-    }
-
-    let cancelled = false;
-    const controller = new AbortController();
-    setCheckingServiceability(true);
-    api
-      .get<any[]>(`/api/products?${params.toString()}`, { signal: controller.signal })
-      .then((list) => {
-        if (cancelled) return;
-        const arr = Array.isArray(list) ? list : [];
-        const match = arr.find((p) => p.id === service.id);
-        setIsSelectedAddrServiceable(
-          match ? match.isServiceAvailable !== false : arr.some((p) => p.isServiceAvailable !== false)
-        );
-      })
-      .catch((err: any) => {
-        if (!cancelled && err?.name !== 'AbortError') {
-          setIsSelectedAddrServiceable(null);
-        }
-      })
-      .finally(() => {
-        if (!cancelled) setCheckingServiceability(false);
-      });
-
-    return () => {
-      cancelled = true;
-      controller.abort();
-    };
-  }, [
-    visible,
-    service?.id,
-    selectedAddrObj?.id,
-    selectedAddrObj?.latitude,
-    selectedAddrObj?.longitude,
-    selectedAddrObj?.city,
-    selectedAddrObj?.pincode,
-    selectedLocation?.lat,
-    selectedLocation?.lng,
-    selectedLocation?.city,
-    selectedLocation?.pincode,
-  ]);
+  }, [visible, service?.id, supportedBookingModes, refreshOperatingStatus]);
 
   const currentDateOption = dateOptions[selectedDateIdx] || dateOptions[0];
   const formattedSelectedTime = `${selectedHour}:${selectedMinute} ${selectedPeriod}`;
@@ -324,7 +217,7 @@ export const ServiceBookingModal: React.FC<Props> = ({
   };
 
   const handleConfirm = () => {
-    if (!service || isSelectedAddrServiceable === false) return;
+    if (!service) return;
     if (bookingMode === 'instant') {
       if (isShuttersDown) {
         setOperatingModalOpen(true);
@@ -334,10 +227,9 @@ export const ServiceBookingModal: React.FC<Props> = ({
         mode: 'instant',
         date: 'Today',
         time: 'Instant Match (15–30 Min ETA)',
-        selectedAddressId: selectedAddrObj?.id,
-        addressDetails: addressDetails.trim(),
-        contactPhone: contactPhone.trim(),
-        whatsappPhone: whatsappPhone.trim(),
+        addressDetails: '',
+        contactPhone: '',
+        whatsappPhone: '',
         notes: specialNotes.trim(),
       });
     } else {
@@ -346,10 +238,9 @@ export const ServiceBookingModal: React.FC<Props> = ({
         mode: 'scheduled',
         date: `${currentDateOption.label} (${currentDateOption.subLabel})`,
         time: formattedSelectedTime,
-        selectedAddressId: selectedAddrObj?.id,
-        addressDetails: addressDetails.trim(),
-        contactPhone: contactPhone.trim(),
-        whatsappPhone: whatsappPhone.trim(),
+        addressDetails: '',
+        contactPhone: '',
+        whatsappPhone: '',
         notes: specialNotes.trim(),
       });
     }
@@ -445,182 +336,12 @@ export const ServiceBookingModal: React.FC<Props> = ({
               </View>
             )}
 
-            {/* Unified Saved Address Picker & Contact Info Card */}
-            <View style={styles.locationCard}>
-              <View style={styles.locationTop}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                  <MapPin size={12} color="#FF6B00" />
-                  <Text style={styles.microLabel}>SERVICE LOCATION</Text>
-                </View>
-                {savedAddresses.length > 0 ? (
-                  <TouchableOpacity
-                    onPress={() => setShowAddressPicker((v) => !v)}
-                    style={styles.changeBtn}
-                  >
-                    <Text style={styles.changeBtnTxt}>
-                      {showAddressPicker ? 'Done' : 'Change'}
-                    </Text>
-                    <ChevronDown
-                      size={12}
-                      color="#115E59"
-                      style={showAddressPicker ? { transform: [{ rotate: '180deg' }] } : undefined}
-                    />
-                  </TouchableOpacity>
-                ) : (
-                  <View style={styles.autoBadge}>
-                    <Text style={styles.autoBadgeTxt}>Auto-Fetched</Text>
-                  </View>
-                )}
-              </View>
-
-              {selectedAddrObj ? (
-                <View style={{ gap: 4 }}>
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                    <View style={styles.addrTypePill}>
-                      <Text style={styles.addrTypePillTxt}>
-                        {(selectedAddrObj.label || 'Saved').toUpperCase()}
-                      </Text>
-                    </View>
-                    {selectedAddrObj.isDefault && (
-                      <View style={styles.defaultPill}>
-                        <Text style={styles.defaultPillTxt}>Default</Text>
-                      </View>
-                    )}
-                  </View>
-                  <Text style={styles.locationValue}>
-                    {[selectedAddrObj.line1, selectedAddrObj.line2, selectedAddrObj.city, selectedAddrObj.pincode]
-                      .filter(Boolean)
-                      .join(', ')}
-                  </Text>
-                </View>
-              ) : (
-                <View style={{ gap: 4 }}>
-                  <View style={styles.currentLocPill}>
-                    <Text style={styles.currentLocPillTxt}>Current Location</Text>
-                  </View>
-                  <Text style={styles.locationValue}>
-                    {selectedLocation?.label || 'Detecting address...'}
-                  </Text>
-                </View>
-              )}
-
-              {/* Live Technician Coverage Status for Selected Address */}
-              {checkingServiceability ? (
-                <Text style={styles.checkingTxt}>Checking technician coverage at this address...</Text>
-              ) : isSelectedAddrServiceable === true ? (
-                <View style={styles.availPill}>
-                  <Check size={11} color="#047857" />
-                  <Text style={styles.availPillTxt}>Technician Available Here</Text>
-                </View>
-              ) : isSelectedAddrServiceable === false ? (
-                <View style={styles.unavailBox}>
-                  <AlertCircle size={13} color="#D97706" style={{ marginTop: 1 }} />
-                  <Text style={styles.unavailTxt}>
-                    Service not available at this saved address — tap Change to pick another address.
-                  </Text>
-                </View>
-              ) : null}
-
-              {/* Expandable Saved Addresses List */}
-              {showAddressPicker && savedAddresses.length > 0 && (
-                <View style={styles.addrDropdown}>
-                  {savedAddresses.map((addr, idx) => {
-                    const active = selectedAddrObj?.id === addr.id;
-                    return (
-                      <TouchableOpacity
-                        key={addr.id}
-                        onPress={() => {
-                          setSelectedAddrId(addr.id);
-                          if (addr.mobile) {
-                            setContactPhone(addr.mobile);
-                            setWhatsappPhone(addr.mobile);
-                          }
-                          setShowAddressPicker(false);
-                        }}
-                        style={[
-                          styles.addrRow,
-                          active && styles.addrRowActive,
-                          idx < savedAddresses.length && styles.addrRowBorder,
-                        ]}
-                      >
-                        <MapPin
-                          size={14}
-                          color={active ? '#0F766E' : '#94A3B8'}
-                          style={{ marginTop: 2 }}
-                        />
-                        <View style={{ flex: 1, gap: 1 }}>
-                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-                            <Text style={styles.addrRowTitle}>{addr.label || 'Address'}</Text>
-                            {addr.isDefault && (
-                              <Text style={styles.addrRowDefault}>Default</Text>
-                            )}
-                          </View>
-                          <Text style={styles.addrRowSub} numberOfLines={2}>
-                            {[addr.line1, addr.line2, addr.city, addr.pincode].filter(Boolean).join(', ')}
-                          </Text>
-                        </View>
-                        {active && <Check size={15} color="#0F766E" />}
-                      </TouchableOpacity>
-                    );
-                  })}
-                  <TouchableOpacity
-                    onPress={() => {
-                      setSelectedAddrId('__current__');
-                      setShowAddressPicker(false);
-                    }}
-                    style={[styles.addrRow, !selectedAddrObj && styles.addrRowCurrentActive]}
-                  >
-                    <MapPin size={14} color="#2563EB" />
-                    <View style={{ flex: 1 }}>
-                      <Text style={[styles.addrRowTitle, { color: '#1D4ED8' }]}>Use Current Location</Text>
-                      <Text style={styles.addrRowSub} numberOfLines={1}>
-                        {selectedLocation?.label || 'Header GPS location'}
-                      </Text>
-                    </View>
-                    {!selectedAddrObj && <Check size={15} color="#2563EB" />}
-                  </TouchableOpacity>
-                </View>
-              )}
-
-              <TextInput
-                value={addressDetails}
-                onChangeText={setAddressDetails}
-                placeholder="Floor / Gate / Landmark hint (Optional)"
-                placeholderTextColor="#94A3B8"
-                style={styles.input}
-              />
-
-              <View style={styles.phoneDivider} />
-
-              <View style={styles.fieldGroup}>
-                <View style={styles.fieldLabelRow}>
-                  <Phone size={11} color="#94A3B8" />
-                  <Text style={styles.microLabel}>CONTACT PHONE</Text>
-                </View>
-                <TextInput
-                  value={contactPhone}
-                  onChangeText={setContactPhone}
-                  placeholder="+91 Mobile number"
-                  placeholderTextColor="#94A3B8"
-                  keyboardType="phone-pad"
-                  style={[styles.input, styles.phoneInput]}
-                />
-              </View>
-
-              <View style={styles.fieldGroup}>
-                <View style={styles.fieldLabelRow}>
-                  <MessageSquare size={11} color="#10B981" />
-                  <Text style={styles.microLabel}>WHATSAPP NUMBER</Text>
-                </View>
-                <TextInput
-                  value={whatsappPhone}
-                  onChangeText={setWhatsappPhone}
-                  placeholder="+91 WhatsApp updates"
-                  placeholderTextColor="#94A3B8"
-                  keyboardType="phone-pad"
-                  style={[styles.input, styles.phoneInput]}
-                />
-              </View>
+            {/* Option A: Address is confirmed once at Checkout */}
+            <View style={styles.checkoutHintBanner}>
+              <MapPin size={14} color="#FF6B00" />
+              <Text style={styles.checkoutHintTxt}>
+                You will confirm your saved service address on the next Checkout step.
+              </Text>
             </View>
 
             {/* MODE 1: INSTANT DISPATCH */}
@@ -922,30 +643,24 @@ export const ServiceBookingModal: React.FC<Props> = ({
             </TouchableOpacity>
 
             <TouchableOpacity
-              disabled={isSelectedAddrServiceable === false || (bookingMode === 'scheduled' && hasScheduleConflict)}
+              disabled={bookingMode === 'scheduled' && hasScheduleConflict}
               onPress={handleConfirm}
               style={[
                 styles.confirmBtn,
-                isSelectedAddrServiceable === false
-                  ? styles.confirmDisabled
-                  : bookingMode === 'instant'
+                bookingMode === 'instant'
                   ? styles.confirmInstant
                   : hasScheduleConflict
                   ? styles.confirmDisabled
                   : styles.confirmScheduled,
               ]}
             >
-              {isSelectedAddrServiceable === false ? (
-                <MapPin size={14} color="#FFFFFF" />
-              ) : bookingMode === 'instant' ? (
+              {bookingMode === 'instant' ? (
                 <Zap size={14} color="#FFFFFF" fill="#FFFFFF" />
               ) : (
                 <Calendar size={14} color="#FFFFFF" />
               )}
               <Text style={styles.confirmTxt} numberOfLines={2}>
-                {isSelectedAddrServiceable === false
-                  ? 'SWITCH TO SERVICEABLE ADDRESS'
-                  : bookingMode === 'instant'
+                {bookingMode === 'instant'
                   ? `CONFIRM INSTANT DISPATCH (₹${price})`
                   : hasScheduleConflict
                   ? 'SELECT VALID DAYTIME HOUR'
@@ -1150,6 +865,24 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     padding: 13,
     gap: 8,
+  },
+  checkoutHintBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    borderRadius: 14,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  checkoutHintTxt: {
+    flex: 1,
+    fontSize: 11.5,
+    fontWeight: '600',
+    color: '#475569',
+    lineHeight: 16,
   },
   locationTop: {
     flexDirection: 'row',

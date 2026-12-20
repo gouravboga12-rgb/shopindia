@@ -1,12 +1,10 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import {
   X, Calendar, Clock, Sparkles, ShieldCheck,
-  Zap, MapPin, Phone, MessageSquare, AlertCircle, ChevronDown, Check
+  Zap, MapPin, AlertCircle
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { api } from '../../lib/api';
-import { useApp } from '../../context/AppContext';
-import { useCustomer } from '../../context/CustomerContext';
 
 export interface SlotConfirmationData {
   mode: 'instant' | 'scheduled';
@@ -49,134 +47,25 @@ const QUICK_TIME_PRESETS = [
 export const TimeSlotWheelPickerModal: React.FC<TimeSlotWheelPickerModalProps> = ({
   isOpen,
   onClose,
-  serviceId,
   serviceTitle,
   price,
   supportedBookingModes = 'both',
   onConfirm,
 }) => {
-  const { location, userCoords } = useApp();
-  const { profile, addresses } = useCustomer();
-
   // Mode Selection: 'instant' vs 'scheduled' (Parrow Skills Model)
   const initialMode = supportedBookingModes === 'scheduled' ? 'scheduled' : 'instant';
   const [bookingMode, setBookingMode] = useState<'instant' | 'scheduled'>(initialMode);
-
-  // Unified Saved Address Picker + Optional Landmark Hint (Never mixes two cities!)
-  const [selectedAddrId, setSelectedAddrId] = useState<string>('__current__');
-  const [showAddressPicker, setShowAddressPicker] = useState(false);
-  const [addressDetails, setAddressDetails] = useState('');
-  const [contactPhone, setContactPhone] = useState(profile?.phone || '');
-  const [whatsappPhone, setWhatsappPhone] = useState(profile?.phone || '');
   const [specialNotes, setSpecialNotes] = useState('');
-  const [checkingServiceability, setCheckingServiceability] = useState(false);
-  const [isSelectedAddrServiceable, setIsSelectedAddrServiceable] = useState<boolean | null>(null);
 
   // Dynamic Customer Time Selection
   const [selectedHour, setSelectedHour] = useState<string>('10');
   const [selectedMinute, setSelectedMinute] = useState<string>('00');
   const [selectedPeriod, setSelectedPeriod] = useState<'AM' | 'PM'>('AM');
 
-  // Initialize selected address cleanly on open (Default Saved Address or Current Location)
   useEffect(() => {
     if (!isOpen) return;
     setBookingMode(supportedBookingModes === 'scheduled' ? 'scheduled' : 'instant');
-    setShowAddressPicker(false);
-    setAddressDetails('');
-    const def = addresses.find((a) => a.isDefault) || addresses[0];
-    if (def?.id) {
-      setSelectedAddrId(def.id);
-      const phone = def.mobile || profile?.phone || '';
-      setContactPhone(phone);
-      setWhatsappPhone(phone);
-    } else {
-      setSelectedAddrId('__current__');
-      setContactPhone(profile?.phone || '');
-      setWhatsappPhone(profile?.phone || '');
-    }
   }, [isOpen, supportedBookingModes]);
-
-  // If saved addresses finish loading while modal is open and still on fallback
-  useEffect(() => {
-    if (!isOpen || selectedAddrId !== '__current__' || addresses.length === 0) return;
-    const def = addresses.find((a) => a.isDefault) || addresses[0];
-    if (def?.id) {
-      setSelectedAddrId(def.id);
-      if (def.mobile) {
-        setContactPhone(def.mobile);
-        setWhatsappPhone(def.mobile);
-      }
-    }
-  }, [addresses, isOpen, selectedAddrId]);
-
-  const selectedAddrObj = useMemo(
-    () => (selectedAddrId !== '__current__' ? addresses.find((a) => a.id === selectedAddrId) || null : null),
-    [addresses, selectedAddrId]
-  );
-
-  // Live serviceability check for the chosen saved address (or current header location)
-  useEffect(() => {
-    if (!isOpen) return;
-    const params = new URLSearchParams({ vertical: 'services' });
-    if (selectedAddrObj) {
-      if (selectedAddrObj.latitude != null && selectedAddrObj.longitude != null) {
-        params.set('lat', String(selectedAddrObj.latitude));
-        params.set('lng', String(selectedAddrObj.longitude));
-      }
-      if (selectedAddrObj.city) params.set('city', selectedAddrObj.city);
-      if (selectedAddrObj.pincode) params.set('pincode', selectedAddrObj.pincode);
-    } else {
-      if (userCoords?.lat != null && userCoords?.lng != null) {
-        params.set('lat', String(userCoords.lat));
-        params.set('lng', String(userCoords.lng));
-      }
-      if (userCoords?.city) params.set('city', userCoords.city);
-      if (userCoords?.pincode) params.set('pincode', userCoords.pincode);
-    }
-
-    let cancelled = false;
-    const controller = new AbortController();
-    setCheckingServiceability(true);
-    api
-      .get<any[]>(`/api/products?${params.toString()}`, { signal: controller.signal })
-      .then((list) => {
-        if (cancelled) return;
-        const arr = Array.isArray(list) ? list : [];
-        if (serviceId) {
-          const match = arr.find((p) => p.id === serviceId);
-          setIsSelectedAddrServiceable(
-            match ? match.isServiceAvailable !== false : arr.some((p) => p.isServiceAvailable !== false)
-          );
-        } else {
-          setIsSelectedAddrServiceable(arr.some((p) => p.isServiceAvailable !== false));
-        }
-      })
-      .catch((err: any) => {
-        if (!cancelled && err?.name !== 'AbortError') {
-          setIsSelectedAddrServiceable(null);
-        }
-      })
-      .finally(() => {
-        if (!cancelled) setCheckingServiceability(false);
-      });
-
-    return () => {
-      cancelled = true;
-      controller.abort();
-    };
-  }, [
-    isOpen,
-    serviceId,
-    selectedAddrObj?.id,
-    selectedAddrObj?.latitude,
-    selectedAddrObj?.longitude,
-    selectedAddrObj?.city,
-    selectedAddrObj?.pincode,
-    userCoords?.lat,
-    userCoords?.lng,
-    userCoords?.city,
-    userCoords?.pincode,
-  ]);
 
   // Fetch real-time platform operating status (respecting Super Admin Friday break & midnight blackout)
   const [operatingStatus, setOperatingStatus] = useState<any>(null);
@@ -323,16 +212,11 @@ export const TimeSlotWheelPickerModal: React.FC<TimeSlotWheelPickerModalProps> =
   };
 
   const handleConfirm = () => {
-    if (isSelectedAddrServiceable === false) return;
     if (bookingMode === 'instant') {
       onConfirm({
         mode: 'instant',
         date: 'Today',
         time: 'Instant Match (15–30 Min ETA)',
-        selectedAddressId: selectedAddrObj?.id,
-        addressDetails: addressDetails.trim(),
-        contactPhone: contactPhone.trim(),
-        whatsappPhone: whatsappPhone.trim(),
         notes: specialNotes.trim(),
       });
     } else {
@@ -342,10 +226,6 @@ export const TimeSlotWheelPickerModal: React.FC<TimeSlotWheelPickerModalProps> =
         mode: 'scheduled',
         date: formattedDate,
         time: formattedSelectedTime,
-        selectedAddressId: selectedAddrObj?.id,
-        addressDetails: addressDetails.trim(),
-        contactPhone: contactPhone.trim(),
-        whatsappPhone: whatsappPhone.trim(),
         notes: specialNotes.trim(),
       });
     }
@@ -419,175 +299,10 @@ export const TimeSlotWheelPickerModal: React.FC<TimeSlotWheelPickerModalProps> =
               </div>
             )}
 
-            {/* Unified Saved Address Picker & Contact Info Section */}
-            <div className="p-3.5 bg-slate-50 border border-slate-200/80 rounded-2xl space-y-3">
-              <div>
-                <div className="flex items-center justify-between mb-1.5">
-                  <span className="text-[10px] font-black uppercase tracking-wider text-slate-500 flex items-center gap-1">
-                    <MapPin size={12} className="text-[#FF6B00]" />
-                    <span>Service Location</span>
-                  </span>
-                  {addresses.length > 0 ? (
-                    <button
-                      type="button"
-                      onClick={() => setShowAddressPicker((v) => !v)}
-                      className="text-[10px] font-black text-teal-800 bg-teal-50 hover:bg-teal-100 px-2.5 py-0.5 rounded-md border border-teal-200 flex items-center gap-1 cursor-pointer transition-colors"
-                    >
-                      <span>{showAddressPicker ? 'Done' : 'Change'}</span>
-                      <ChevronDown size={11} className={`transition-transform ${showAddressPicker ? 'rotate-180' : ''}`} />
-                    </button>
-                  ) : (
-                    <span className="text-[9.5px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200">
-                      Auto-Fetched
-                    </span>
-                  )}
-                </div>
-
-                {selectedAddrObj ? (
-                  <div className="space-y-1">
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      <span className="text-[9.5px] font-black uppercase px-1.5 py-0.5 rounded bg-slate-800 text-white">
-                        {selectedAddrObj.label || 'Saved'}
-                      </span>
-                      {selectedAddrObj.isDefault && (
-                        <span className="text-[9.5px] font-bold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800">
-                          Default
-                        </span>
-                      )}
-                    </div>
-                    <p className="text-xs font-bold text-slate-900 leading-snug">
-                      {[selectedAddrObj.line1, selectedAddrObj.line2, selectedAddrObj.city, selectedAddrObj.pincode]
-                        .filter(Boolean)
-                        .join(', ')}
-                    </p>
-                  </div>
-                ) : (
-                  <div className="space-y-1">
-                    <span className="text-[9.5px] font-bold px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200 inline-block">
-                      Current Location
-                    </span>
-                    <p className="text-xs font-bold text-slate-900 leading-snug">
-                      {location || 'Detecting address...'}
-                    </p>
-                  </div>
-                )}
-
-                {/* Live Technician Coverage Status for Selected Address */}
-                {checkingServiceability ? (
-                  <p className="text-[10.5px] font-semibold text-slate-500 mt-1.5">
-                    Checking technician coverage at this address...
-                  </p>
-                ) : isSelectedAddrServiceable === true ? (
-                  <span className="mt-1.5 inline-flex items-center gap-1 text-[10px] font-extrabold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-md">
-                    <Check size={11} /> Technician Available Here
-                  </span>
-                ) : isSelectedAddrServiceable === false ? (
-                  <div className="mt-1.5 p-2 rounded-xl bg-amber-50 border border-amber-300 flex items-start gap-1.5">
-                    <AlertCircle size={13} className="text-amber-600 shrink-0 mt-0.5" />
-                    <span className="text-[10.5px] font-bold text-amber-900 leading-snug">
-                      Service not available at this saved address — tap <strong>Change</strong> to pick another address.
-                    </span>
-                  </div>
-                ) : null}
-
-                {/* Expandable Saved Addresses Switcher */}
-                {showAddressPicker && addresses.length > 0 && (
-                  <div className="mt-2.5 bg-white border border-slate-200 rounded-xl overflow-hidden divide-y divide-slate-100 max-h-48 overflow-y-auto shadow-xs">
-                    {addresses.map((addr) => {
-                      const active = selectedAddrObj?.id === addr.id;
-                      return (
-                        <button
-                          key={addr.id}
-                          type="button"
-                          onClick={() => {
-                            setSelectedAddrId(addr.id);
-                            if (addr.mobile) {
-                              setContactPhone(addr.mobile);
-                              setWhatsappPhone(addr.mobile);
-                            }
-                            setShowAddressPicker(false);
-                          }}
-                          className={`w-full text-left px-3 py-2 flex items-start gap-2 cursor-pointer transition-colors ${
-                            active ? 'bg-teal-50/80' : 'hover:bg-slate-50'
-                          }`}
-                        >
-                          <MapPin size={13} className={`mt-0.5 shrink-0 ${active ? 'text-teal-700' : 'text-slate-400'}`} />
-                          <div className="flex-1 min-w-0">
-                            <div className="flex items-center gap-1.5">
-                              <span className="text-[11px] font-black text-slate-900">{addr.label || 'Address'}</span>
-                              {addr.isDefault && (
-                                <span className="text-[9px] font-bold text-emerald-700 bg-emerald-100 px-1.5 py-0.2 rounded">
-                                  Default
-                                </span>
-                              )}
-                            </div>
-                            <p className="text-[10.5px] text-slate-600 truncate">
-                              {[addr.line1, addr.line2, addr.city, addr.pincode].filter(Boolean).join(', ')}
-                            </p>
-                          </div>
-                          {active && <Check size={14} className="text-teal-700 shrink-0 mt-1" />}
-                        </button>
-                      );
-                    })}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSelectedAddrId('__current__');
-                        setShowAddressPicker(false);
-                      }}
-                      className={`w-full text-left px-3 py-2 flex items-center gap-2 cursor-pointer transition-colors ${
-                        !selectedAddrObj ? 'bg-blue-50/80' : 'hover:bg-slate-50'
-                      }`}
-                    >
-                      <MapPin size={13} className="text-blue-600 shrink-0" />
-                      <div className="flex-1 min-w-0">
-                        <span className="text-[11px] font-extrabold text-blue-700 block">Use Current Location</span>
-                        <span className="text-[10px] text-slate-500 truncate block">{location || 'Header GPS location'}</span>
-                      </div>
-                      {!selectedAddrObj && <Check size={14} className="text-blue-600 shrink-0" />}
-                    </button>
-                  </div>
-                )}
-              </div>
-
-              <div>
-                <input
-                  type="text"
-                  value={addressDetails}
-                  onChange={e => setAddressDetails(e.target.value)}
-                  placeholder="Floor / Gate / Landmark hint (Optional)"
-                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-medium text-slate-800 placeholder-slate-400 focus:outline-none focus:border-[#FF6B00] transition-all"
-                />
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1 border-t border-slate-200/60">
-                <div>
-                  <label className="block text-[10px] font-black uppercase tracking-wider text-slate-500 mb-1 flex items-center gap-1">
-                    <Phone size={11} className="text-slate-400" />
-                    <span>Contact Phone</span>
-                  </label>
-                  <input
-                    type="tel"
-                    value={contactPhone}
-                    onChange={e => setContactPhone(e.target.value)}
-                    placeholder="+91 Mobile number"
-                    className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-900 focus:outline-none focus:border-[#FF6B00]"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[10px] font-black uppercase tracking-wider text-slate-500 mb-1 flex items-center gap-1">
-                    <MessageSquare size={11} className="text-emerald-500" />
-                    <span>WhatsApp Number</span>
-                  </label>
-                  <input
-                    type="tel"
-                    value={whatsappPhone}
-                    onChange={e => setWhatsappPhone(e.target.value)}
-                    placeholder="+91 WhatsApp updates"
-                    className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-900 focus:outline-none focus:border-[#FF6B00]"
-                  />
-                </div>
-              </div>
+            {/* Option A: Address is confirmed once at Checkout */}
+            <div className="px-3.5 py-2.5 bg-slate-50 border border-slate-200/80 rounded-2xl flex items-center gap-2 text-[11.5px] font-semibold text-slate-600">
+              <MapPin size={14} className="text-[#FF6B00] shrink-0" />
+              <span>You will confirm your saved service address on the next Checkout step.</span>
             </div>
 
             {/* MODE 1: INSTANT DISPATCH BADGE */}
@@ -873,24 +588,17 @@ export const TimeSlotWheelPickerModal: React.FC<TimeSlotWheelPickerModalProps> =
             </button>
             <button
               type="button"
-              disabled={isSelectedAddrServiceable === false || (bookingMode === 'scheduled' && hasScheduleConflict)}
+              disabled={bookingMode === 'scheduled' && hasScheduleConflict}
               onClick={handleConfirm}
               className={`flex-1 py-3 px-6 rounded-2xl text-white text-xs font-black uppercase tracking-wider shadow-lg active:scale-95 transition-all flex items-center justify-center gap-2 cursor-pointer ${
-                isSelectedAddrServiceable === false
-                  ? 'bg-slate-300 text-slate-500 cursor-not-allowed shadow-none'
-                  : bookingMode === 'instant'
+                bookingMode === 'instant'
                   ? 'bg-[#FF6B00] hover:bg-orange-600 shadow-orange-500/25'
                   : hasScheduleConflict
                   ? 'bg-slate-300 text-slate-500 cursor-not-allowed shadow-none'
                   : 'bg-teal-700 hover:bg-teal-800 shadow-teal-700/25'
               }`}
             >
-              {isSelectedAddrServiceable === false ? (
-                <>
-                  <MapPin size={14} />
-                  <span>Switch to Serviceable Address</span>
-                </>
-              ) : bookingMode === 'instant' ? (
+              {bookingMode === 'instant' ? (
                 <>
                   <Zap size={14} className="fill-white" />
                   <span>Confirm Instant Dispatch (₹{price})</span>

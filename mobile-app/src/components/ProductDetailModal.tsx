@@ -833,59 +833,12 @@ export const ProductDetailModal: React.FC<Props> = ({
                   </View>
                 )}
 
-                {/* Auto-Location & Contact Info (Both Instant & Scheduled) */}
-                <View style={styles.svcLocationCard}>
-                  <View style={styles.svcLocHeader}>
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-                      <MapPin size={12} color="#FF6B00" />
-                      <Text style={styles.svcMicroLabel}>SERVICE LOCATION</Text>
-                    </View>
-                    <View style={styles.autoFetchPill}>
-                      <Text style={styles.autoFetchTxt}>Auto-Fetched</Text>
-                    </View>
-                  </View>
-                  <Text style={styles.svcLocValue} numberOfLines={2}>
-                    {selectedLocation?.label || 'Detecting location...'}
+                {/* Option A: Address is confirmed once at Checkout */}
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: '#F8FAFC', borderWidth: 1, borderColor: '#E2E8F0', borderRadius: 10, paddingHorizontal: 10, paddingVertical: 8, marginTop: 4 }}>
+                  <MapPin size={13} color="#FF6B00" />
+                  <Text style={{ flex: 1, fontSize: 11.5, color: '#475569', fontWeight: '600' }}>
+                    You will confirm your saved service address on the next Checkout step.
                   </Text>
-
-                  <TextInput
-                    value={serviceAddress}
-                    onChangeText={setServiceAddress}
-                    placeholder="Flat / House No, Apartment, Landmark (Optional)"
-                    placeholderTextColor={COLORS.slate}
-                    style={styles.input}
-                  />
-
-                  <View style={styles.svcPhoneRow}>
-                    <View style={{ flex: 1 }}>
-                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 4 }}>
-                        <Phone size={10} color={COLORS.slate} />
-                        <Text style={styles.svcMicroLabel}>CONTACT PHONE</Text>
-                      </View>
-                      <TextInput
-                        value={serviceContactPhone}
-                        onChangeText={setServiceContactPhone}
-                        placeholder="+91 Mobile number"
-                        placeholderTextColor={COLORS.slate}
-                        keyboardType="phone-pad"
-                        style={styles.input}
-                      />
-                    </View>
-                    <View style={{ flex: 1 }}>
-                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 4 }}>
-                        <MessageSquare size={10} color={COLORS.quickGreen} />
-                        <Text style={styles.svcMicroLabel}>WHATSAPP</Text>
-                      </View>
-                      <TextInput
-                        value={serviceWhatsappPhone}
-                        onChangeText={setServiceWhatsappPhone}
-                        placeholder="+91 WhatsApp"
-                        placeholderTextColor={COLORS.slate}
-                        keyboardType="phone-pad"
-                        style={styles.input}
-                      />
-                    </View>
-                  </View>
                 </View>
 
                 {bookingMode === 'instant' && (
