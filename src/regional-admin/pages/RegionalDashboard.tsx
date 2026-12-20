@@ -216,22 +216,19 @@ export const RegionalDashboard: React.FC = () => {
     if (!token) return;
     setLoading(true);
     try {
-      const res = await fetch('/api/regional-admin/dashboard', {
-        headers: { Authorization: `Bearer ${token}` },
+      const data = await api.get<{ metrics?: RegionalMetrics; recentDeliveries?: any[] }>('/api/regional-admin/dashboard');
+      setMetrics(data.metrics || {
+        activeDeliveries: 0,
+        onlineRidersCount: 0,
+        totalRegionalRiders: 0,
+        pendingApprovalRiders: 0,
+        regionalGmv: 0,
+        totalOrdersCount: 0,
       });
-      if (res.ok) {
-        const data = await res.json();
-        setMetrics(data.metrics || {});
-        setRecentDeliveries(data.recentDeliveries || []);
-      }
+      setRecentDeliveries(data.recentDeliveries || []);
 
-      const leadsRes = await fetch('/api/regional-admin/demand-leads', {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (leadsRes.ok) {
-        const leadsData = await leadsRes.json();
-        setDemandLeads(Array.isArray(leadsData) ? leadsData : []);
-      }
+      const leadsData = await api.get<any[]>('/api/regional-admin/demand-leads');
+      setDemandLeads(Array.isArray(leadsData) ? leadsData : []);
     } catch (e) {
       console.error('Regional dashboard error', e);
     } finally {

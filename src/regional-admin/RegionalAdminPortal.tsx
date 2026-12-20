@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { AuthProvider, useAuth } from '../context/AuthContext';
+import { joinPanelRooms } from '../lib/socket';
 import { RegionalAdminSidebar } from './RegionalAdminSidebar';
 import { RegionalAdminHeader } from './components/RegionalAdminHeader';
 import { RegionalAdminBottomNav } from './components/RegionalAdminBottomNav';
@@ -16,12 +17,24 @@ import { RegionalSettings } from './pages/RegionalSettings';
 import { AccountStatementPage } from '../admin/pages/AccountStatementPage';
 
 const RegionalAdminContent: React.FC = () => {
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, user } = useAuth();
   const [tab, setTab] = useState('dashboard');
   const [statementTarget, setStatementTarget] = useState<{ partyType: string; partyId: string; name?: string } | null>(null);
   const [showRegister, setShowRegister] = useState(() => {
     return window.location.pathname.includes('/register') || window.location.hash.includes('/register');
   });
+
+  // Join regional admin Socket.IO room immediately upon authentication (no reload needed)
+  useEffect(() => {
+    if (!isAuthenticated || !user?.id) return;
+    const token = localStorage.getItem('shopindia_regional_admin_token') || undefined;
+    joinPanelRooms({
+      role: 'regional_admin',
+      userId: user.id,
+      branchId: (user as any).branchId,
+      token,
+    });
+  }, [isAuthenticated, user?.id, (user as any)?.branchId]);
 
   if (!isAuthenticated) {
     if (showRegister) {

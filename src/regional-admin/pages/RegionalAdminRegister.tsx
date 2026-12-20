@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ShieldCheck, CheckCircle2, AlertCircle, Building2, MapPin, RefreshCw } from 'lucide-react';
+import { ShieldCheck, CheckCircle2, AlertCircle, Building2, MapPin, RefreshCw, MailCheck } from 'lucide-react';
 import { detectCurrentLocationWithMapbox, type GeocodedAddress } from '../../lib/mapbox';
 import { api } from '../../lib/api';
 
@@ -53,6 +53,15 @@ export const RegionalAdminRegister: React.FC<RegionalAdminRegisterProps> = ({ on
   const [success, setSuccess] = useState<string | null>(null);
   const [detectedLocation, setDetectedLocation] = useState<GeocodedAddress | null>(null);
 
+  // Email OTP Verification State
+  const [otpCode, setOtpCode] = useState('');
+  const [otpSent, setOtpSent] = useState(false);
+  const [otpSending, setOtpSending] = useState(false);
+  const [otpVerifying, setOtpVerifying] = useState(false);
+  const [emailVerified, setEmailVerified] = useState(false);
+  const [verificationToken, setVerificationToken] = useState<string | null>(null);
+  const [otpMessage, setOtpMessage] = useState<string | null>(null);
+
   const [formData, setFormData] = useState({
     name: '',
     email: '',
@@ -65,7 +74,72 @@ export const RegionalAdminRegister: React.FC<RegionalAdminRegisterProps> = ({ on
   });
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
-    setFormData((prev) => ({ ...prev, [e.target.name]: e.target.value }));
+    const { name, value } = e.target;
+    setFormData((prev) => ({ ...prev, [name]: value }));
+    if (name === 'email') {
+      setEmailVerified(false);
+      setVerificationToken(null);
+      setOtpSent(false);
+      setOtpCode('');
+      setOtpMessage(null);
+    }
+  };
+
+  const handleSendOtp = async () => {
+    const cleanEmail = formData.email.trim().toLowerCase();
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      setError('Please enter a valid official email address first.');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+    setOtpSending(true);
+    setError(null);
+    setOtpMessage(null);
+    try {
+      const res = await api.post<{ success: boolean; message: string; devOtp?: string }>(
+        '/api/regional-admin/auth/send-otp',
+        { email: cleanEmail, name: formData.name.trim() }
+      );
+      setOtpSent(true);
+      setOtpMessage(
+        res.devOtp
+          ? `OTP sent (dev code: ${res.devOtp}).`
+          : (res.message || `Verification OTP sent to ${cleanEmail}.`)
+      );
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Failed to send verification OTP.');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    } finally {
+      setOtpSending(false);
+    }
+  };
+
+  const handleVerifyOtp = async () => {
+    const cleanEmail = formData.email.trim().toLowerCase();
+    const cleanOtp = otpCode.trim();
+    if (cleanOtp.length !== 6) {
+      setError('Please enter the 6-digit OTP sent to your email.');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+    setOtpVerifying(true);
+    setError(null);
+    try {
+      const res = await api.post<{ success: boolean; verificationToken: string }>(
+        '/api/regional-admin/auth/verify-otp',
+        { email: cleanEmail, otp: cleanOtp }
+      );
+      if (res?.verificationToken) {
+        setVerificationToken(res.verificationToken);
+        setEmailVerified(true);
+        setOtpMessage('Email verified successfully!');
+      }
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Invalid or expired OTP.');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    } finally {
+      setOtpVerifying(false);
+    }
   };
 
   // Mapbox Reverse Geocoding to auto-fill Road, Area, Mandal, City, District, State, Country, and Pincode
@@ -104,6 +178,13 @@ export const RegionalAdminRegister: React.FC<RegionalAdminRegisterProps> = ({ on
     e.preventDefault();
     setError(null);
     setSuccess(null);
+
+    if (!emailVerified || !verificationToken) {
+      setError('Please verify your official email with OTP before submitting your application.');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+
     setLoading(true);
 
     try {
@@ -115,12 +196,14 @@ export const RegionalAdminRegister: React.FC<RegionalAdminRegisterProps> = ({ on
       await api.post('/api/regional-admin/auth/register', {
         ...formData,
         assignedPincodes: pincodeList,
+        verificationToken,
       });
 
       setSuccess('Application submitted! Once approved by Super Admin, your login credentials will be activated.');
       setTimeout(() => onSwitchToLogin(), 2500);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'An error occurred');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
     } finally {
       setLoading(false);
     }
@@ -185,31 +268,75 @@ export const RegionalAdminRegister: React.FC<RegionalAdminRegisterProps> = ({ on
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Official Email</label>
-              <input
-                type="email"
-                name="email"
-                required
-                placeholder="zone.lead@shopindia.com"
-                value={formData.email}
-                onChange={handleChange}
-                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:border-blue-500 focus:bg-white transition-colors"
-              />
+          <div className="space-y-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Official Email</label>
+                <div className="flex gap-1.5">
+                  <input
+                    type="email"
+                    name="email"
+                    required
+                    disabled={emailVerified}
+                    placeholder="zone.lead@shopindia.com"
+                    value={formData.email}
+                    onChange={handleChange}
+                    className="flex-1 min-w-0 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:border-blue-500 focus:bg-white transition-colors disabled:opacity-70"
+                  />
+                  {!emailVerified && (
+                    <button
+                      type="button"
+                      onClick={handleSendOtp}
+                      disabled={otpSending}
+                      className="px-3 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shrink-0 cursor-pointer disabled:opacity-60"
+                    >
+                      {otpSending ? '...' : otpSent ? 'Resend' : 'Send OTP'}
+                    </button>
+                  )}
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Password</label>
+                <input
+                  type="password"
+                  name="password"
+                  required
+                  placeholder="••••••••"
+                  value={formData.password}
+                  onChange={handleChange}
+                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:border-blue-500 focus:bg-white transition-colors"
+                />
+              </div>
             </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Password</label>
-              <input
-                type="password"
-                name="password"
-                required
-                placeholder="••••••••"
-                value={formData.password}
-                onChange={handleChange}
-                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:border-blue-500 focus:bg-white transition-colors"
-              />
-            </div>
+
+            {otpSent && !emailVerified && (
+              <div className="p-3 bg-blue-50/70 border border-blue-200 rounded-xl flex flex-col sm:flex-row sm:items-center gap-2">
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={6}
+                  placeholder="Enter 6-digit email OTP"
+                  value={otpCode}
+                  onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                  className="flex-1 bg-white border border-blue-200 rounded-lg px-3 py-1.5 text-sm font-mono tracking-widest text-slate-900 focus:outline-none focus:border-blue-500"
+                />
+                <button
+                  type="button"
+                  onClick={handleVerifyOtp}
+                  disabled={otpVerifying}
+                  className="px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer disabled:opacity-60 shrink-0"
+                >
+                  {otpVerifying ? 'Verifying...' : 'Verify OTP'}
+                </button>
+              </div>
+            )}
+
+            {otpMessage && (
+              <p className={`text-[11px] font-semibold flex items-center gap-1.5 ${emailVerified ? 'text-emerald-700' : 'text-blue-700'}`}>
+                <MailCheck className="w-3.5 h-3.5 shrink-0" />
+                <span>{otpMessage}</span>
+              </p>
+            )}
           </div>
 
           <div className="pt-2 border-t border-slate-200 space-y-3">
@@ -338,7 +465,7 @@ export const RegionalAdminRegister: React.FC<RegionalAdminRegisterProps> = ({ on
 
           <button
             type="submit"
-            disabled={loading}
+            disabled={loading || !emailVerified}
             className="w-full mt-2 py-3 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white font-bold rounded-xl shadow-md transition-all active:scale-95 disabled:opacity-60 flex items-center justify-center gap-2 cursor-pointer"
           >
             {loading ? (

@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../../context/AuthContext';
+import { api } from '../../lib/api';
 import {
   CheckCircle2,
   Star,
@@ -67,13 +68,8 @@ export const RegionalRiders: React.FC = () => {
     if (!token) return;
     setLoading(true);
     try {
-      const res = await fetch('/api/regional-admin/riders', {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (res.ok) {
-        const data = await res.json();
-        setRiders(data.riders || []);
-      }
+      const data = await api.get<{ riders?: RiderItem[] }>('/api/regional-admin/riders');
+      setRiders(data.riders || []);
     } catch (e) {
       console.error('Failed to fetch regional riders', e);
     } finally {
@@ -93,41 +89,29 @@ export const RegionalRiders: React.FC = () => {
     setErrorMsg(null);
     setSuccessMsg(null);
     try {
-      const res = await fetch(`/api/regional-admin/riders/${riderId}/verify`, {
-        method: 'PATCH',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({ approved: approve }),
-      });
-      const data = await res.json();
-      if (res.ok) {
-        setRiders((prev) =>
-          prev.map((r) =>
-            r.id === riderId
-              ? {
-                  ...r,
-                  isApproved: approve,
-                  isActive: approve,
-                  isRejected: !approve,
-                  user: { ...r.user, status: approve ? 'active' : 'suspended' },
-                }
-              : r
-          )
-        );
-        setSuccessMsg(
-          approve
-            ? `✓ ${partnerName} KYC has been approved and partner is now activated!`
-            : `✕ ${partnerName} KYC has been rejected.`
-        );
-        setTimeout(() => setSuccessMsg(null), 5000);
-      } else {
-        setErrorMsg(data.error || 'Failed to update partner verification.');
-      }
+      await api.patch(`/api/regional-admin/riders/${riderId}/verify`, { approved: approve });
+      setRiders((prev) =>
+        prev.map((r) =>
+          r.id === riderId
+            ? {
+                ...r,
+                isApproved: approve,
+                isActive: approve,
+                isRejected: !approve,
+                user: { ...r.user, status: approve ? 'active' : 'suspended' },
+              }
+            : r
+        )
+      );
+      setSuccessMsg(
+        approve
+          ? `✓ ${partnerName} KYC has been approved and partner is now activated!`
+          : `✕ ${partnerName} KYC has been rejected.`
+      );
+      setTimeout(() => setSuccessMsg(null), 5000);
     } catch (e: any) {
       console.error('Failed to verify rider', e);
-      setErrorMsg(e.message || 'Network error while updating partner verification.');
+      setErrorMsg(e.message || 'Failed to update partner verification.');
     } finally {
       setActionLoading(null);
     }

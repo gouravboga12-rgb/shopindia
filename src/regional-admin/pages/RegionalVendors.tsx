@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '../../context/AuthContext';
+import { api } from '../../lib/api';
 import { useSocketEvent } from '../../lib/socket';
 import { Store, Phone, Package, MapPin, MessageCircle, ExternalLink, Zap, ShoppingBag, FileText, ShieldCheck, X, Eye } from 'lucide-react';
 import { VendorLedgerModal } from '../../admin/components/VendorLedgerModal';
@@ -55,13 +56,8 @@ export const RegionalVendors: React.FC<RegionalVendorsProps> = ({ onOpenStatemen
     if (!token) return;
     setLoading(true);
     try {
-      const res = await fetch('/api/regional-admin/vendors', {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (res.ok) {
-        const data = await res.json();
-        setVendors(data.vendors || []);
-      }
+      const data = await api.get<{ vendors?: VendorItem[] }>('/api/regional-admin/vendors');
+      setVendors(data.vendors || []);
     } catch (e) {
       console.error('Failed to fetch regional vendors', e);
     } finally {

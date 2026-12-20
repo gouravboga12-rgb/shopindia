@@ -9,6 +9,7 @@ const router = express.Router();
 const prisma = require('../../lib/prisma');
 const { verifyToken } = require('../../middleware/auth');
 const { requireRole } = require('../../middleware/rbac');
+const { getRegionalScope, isVendorInTerritory, isRiderInTerritory } = require('../../lib/regionalScope');
 
 router.use(verifyToken, requireRole('regional_admin', 'super_admin'));
 
@@ -303,9 +304,16 @@ router.get('/statement/:partyType/:partyId', async (req, res) => {
     let accountName = '';
     let currentBalance = 0;
 
+    const scope = req.user?.role !== 'super_admin'
+      ? await getRegionalScope(req.user?.userId || req.user?.id)
+      : null;
+
     if (normalizedParty === 'VENDOR') {
       const v = await prisma.vendor.findUnique({ where: { id: partyId } });
       if (!v) return res.status(404).json({ error: 'Vendor not found.' });
+      if (scope && !isVendorInTerritory(v, scope)) {
+        return res.status(403).json({ error: 'Access denied: vendor is outside your regional territory.' });
+      }
       accountName = v.businessName;
       currentBalance = v.walletBalance;
     } else if (normalizedParty === 'RIDER') {
@@ -314,6 +322,9 @@ router.get('/statement/:partyType/:partyId', async (req, res) => {
         include: { user: { select: { name: true } } },
       });
       if (!r) return res.status(404).json({ error: 'Rider profile not found.' });
+      if (scope && !isRiderInTerritory(r, scope)) {
+        return res.status(403).json({ error: 'Access denied: rider is outside your regional territory.' });
+      }
       accountName = r.user?.name || 'Rider';
       currentBalance = r.walletBalance;
     }

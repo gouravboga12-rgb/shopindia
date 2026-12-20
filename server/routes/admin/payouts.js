@@ -10,6 +10,7 @@ const router = express.Router();
 const prisma = require('../../lib/prisma');
 const { verifyToken } = require('../../middleware/auth');
 const { requireRole } = require('../../middleware/rbac');
+const { getRegionalScope, isVendorInTerritory, isRiderInTerritory } = require('../../lib/regionalScope');
 const { postLedgerEntries } = require('../../lib/ledger');
 const { getPlatformTreasuryStats } = require('../../lib/treasury');
 const { notifyTreasuryUpdate, notifyPayoutStatus, notifyWalletUpdate } = require('../../lib/socket');
@@ -310,6 +311,12 @@ router.get('/vendor/:vendorId/ledger', async (req, res) => {
       include: { user: { select: { name: true, phone: true, email: true } } }
     });
     if (!vendor) return res.status(404).json({ error: 'Vendor not found.' });
+    if (req.user?.role === 'regional_admin') {
+      const scope = await getRegionalScope(req.user?.userId || req.user?.id);
+      if (!isVendorInTerritory(vendor, scope)) {
+        return res.status(403).json({ error: 'Access denied: partner is outside your regional territory.' });
+      }
+    }
 
     // 1. Fetch delivered orders strictly
     const deliveredOrders = await prisma.order.findMany({
@@ -669,9 +676,16 @@ router.get('/statement/:partyType/:partyId', async (req, res) => {
     let accountName = '';
     let currentBalance = 0;
 
+    const regionalScope = req.user?.role === 'regional_admin'
+      ? await getRegionalScope(req.user?.userId || req.user?.id)
+      : null;
+
     if (normalizedParty === 'VENDOR') {
       const v = await prisma.vendor.findUnique({ where: { id: partyId } });
       if (!v) return res.status(404).json({ error: 'Vendor not found.' });
+      if (regionalScope && !isVendorInTerritory(v, regionalScope)) {
+        return res.status(403).json({ error: 'Access denied: partner is outside your regional territory.' });
+      }
       accountName = v.businessName;
       currentBalance = v.walletBalance;
     } else if (normalizedParty === 'RIDER') {
@@ -680,6 +694,9 @@ router.get('/statement/:partyType/:partyId', async (req, res) => {
         include: { user: { select: { name: true } } },
       });
       if (!r) return res.status(404).json({ error: 'Rider profile not found.' });
+      if (regionalScope && !isRiderInTerritory(r, regionalScope)) {
+        return res.status(403).json({ error: 'Access denied: partner is outside your regional territory.' });
+      }
       accountName = r.user?.name || 'Rider';
       currentBalance = r.walletBalance;
     }

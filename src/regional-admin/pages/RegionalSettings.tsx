@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../../context/AuthContext';
+import { api } from '../../lib/api';
 import {
   Building2,
   MapPin,
@@ -65,32 +66,27 @@ export const RegionalSettings: React.FC = () => {
     if (!token) return;
     setLoading(true);
     try {
-      const res = await fetch('/api/regional-admin/profile', {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (res.ok) {
-        const data = await res.json();
-        if (data.user) {
-          setName(data.user.name || '');
-          setEmail(data.user.email || '');
-          setPhone(data.user.phone || '');
-        }
-        if (data.profile) {
-          setRegionName(data.profile.regionName || '');
-          setDistrict(data.profile.district || '');
-          setState(data.profile.state || 'Telangana');
-          setAddress(data.profile.address || '');
-          setLatitude(data.profile.currentLat || null);
-          setLongitude(data.profile.currentLng || null);
-          setIdProofUrl(data.profile.idProofUrl || null);
-          setStatus(data.profile.status || 'pending_approval');
-          setApprovedAt(data.profile.approvedAt || null);
+      const data = await api.get<{ user?: any; profile?: any }>('/api/regional-admin/profile');
+      if (data.user) {
+        setName(data.user.name || '');
+        setEmail(data.user.email || '');
+        setPhone(data.user.phone || '');
+      }
+      if (data.profile) {
+        setRegionName(data.profile.regionName || '');
+        setDistrict(data.profile.district || '');
+        setState(data.profile.state || 'Telangana');
+        setAddress(data.profile.address || '');
+        setLatitude(data.profile.currentLat || null);
+        setLongitude(data.profile.currentLng || null);
+        setIdProofUrl(data.profile.idProofUrl || null);
+        setStatus(data.profile.status || 'pending_approval');
+        setApprovedAt(data.profile.approvedAt || null);
 
-          const pins = Array.isArray(data.profile.assignedPincodes)
-            ? data.profile.assignedPincodes.join(', ')
-            : '';
-          setPincodesInput(pins);
-        }
+        const pins = Array.isArray(data.profile.assignedPincodes)
+          ? data.profile.assignedPincodes.join(', ')
+          : '';
+        setPincodesInput(pins);
       }
     } catch (err) {
       console.error('Error fetching regional admin profile:', err);
@@ -173,14 +169,8 @@ export const RegionalSettings: React.FC = () => {
       const formData = new FormData();
       formData.append('document', file);
 
-      const res = await fetch('/api/regional-admin/upload-doc', {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${token}` },
-        body: formData,
-      });
-
-      const data = await res.json();
-      if (res.ok && data.url) {
+      const data = await api.post<{ url?: string; error?: string }>('/api/regional-admin/upload-doc', formData);
+      if (data.url) {
         setIdProofUrl(data.url);
         setSaveSuccessMsg('ID Document successfully uploaded to AWS S3 & auto-saved to profile!');
         setTimeout(() => setSaveSuccessMsg(null), 4000);
@@ -222,17 +212,8 @@ export const RegionalSettings: React.FC = () => {
         idProofUrl,
       };
 
-      const res = await fetch('/api/regional-admin/profile', {
-        method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify(payload),
-      });
-
-      const data = await res.json();
-      if (res.ok && data.success) {
+      const data = await api.put<{ success?: boolean; error?: string }>('/api/regional-admin/profile', payload);
+      if (data.success) {
         setSaveSuccessMsg('Hub profile and territory jurisdiction saved! Super Admin notified.');
         setTimeout(() => setSaveSuccessMsg(null), 4000);
       } else {
@@ -268,17 +249,8 @@ export const RegionalSettings: React.FC = () => {
     setPasswordSuccessMsg(null);
 
     try {
-      const res = await fetch('/api/regional-admin/profile', {
-        method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({ currentPassword, newPassword }),
-      });
-
-      const data = await res.json();
-      if (res.ok && data.success) {
+      const data = await api.put<{ success?: boolean; error?: string }>('/api/regional-admin/profile', { currentPassword, newPassword });
+      if (data.success) {
         setPasswordSuccessMsg('Password updated successfully! Keep your credentials secure.');
         setCurrentPassword('');
         setNewPassword('');

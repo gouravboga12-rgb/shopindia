@@ -6,6 +6,17 @@ const { verifyToken } = require('../../middleware/auth');
 const { requireRole } = require('../../middleware/rbac');
 const { uploadToS3 } = require('../../lib/s3');
 const { getIo } = require('../../lib/socket');
+const {
+  haversineDistanceKm: haversineScopeKm,
+  getRegionalScope,
+  isVendorInTerritory,
+  buildVendorTerritoryWhere,
+  isRiderInTerritory,
+  buildRiderTerritoryWhere,
+  getTerritoryVendorIds,
+  buildOrderTerritoryWhere,
+} = require('../../lib/regionalScope');
+const { findEligibleRidersForDispatch } = require('../../lib/riderEligibility');
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -33,46 +44,50 @@ async function getAdminProfile(userId) {
  */
 router.get('/dashboard', async (req, res) => {
   try {
-    const profile = await getAdminProfile(req.user?.userId || req.user?.id);
-    const branchFilter = profile?.branchId ? { branchId: profile.branchId } : {};
+    const userId = req.user?.userId || req.user?.id;
+    const isSuperAdmin = req.user?.role === 'super_admin';
+    const scope = await getRegionalScope(userId);
+    const profile = scope.profile;
+    const bypassScope = isSuperAdmin && !profile;
 
-    // Parallel fetch scoped statistics
+    const vendorIds = bypassScope ? [] : await getTerritoryVendorIds(scope);
+    const orderWhere = bypassScope ? {} : buildOrderTerritoryWhere(scope, vendorIds);
+    const riderPreWhere = bypassScope ? {} : buildRiderTerritoryWhere(scope);
+
+    // Parallel fetch scoped statistics with PostgreSQL aggregate GMV (no take:100 cap)
     const [
       activeDeliveries,
-      onlineRidersCount,
-      totalRegionalRiders,
-      pendingApprovalRiders,
+      candidateRiders,
       recentDeliveries,
-      regionalOrders,
+      gmvAgg,
     ] = await Promise.all([
-      // Active deliveries (quick commerce)
+      // Active deliveries (quick commerce / service) strictly in territory
       prisma.delivery.count({
         where: {
           status: { in: ['broadcasted', 'assigned', 'arrived_pickup', 'picked_up', 'arrived_customer'] },
+          ...(bypassScope ? {} : { order: orderWhere }),
         },
       }),
-      // Online riders
-      prisma.riderProfile.count({
-        where: {
+      // Territory riders (narrow select, refined precisely with Haversine)
+      prisma.riderProfile.findMany({
+        where: riderPreWhere,
+        select: {
+          id: true,
+          branchId: true,
+          address: true,
+          currentLat: true,
+          currentLng: true,
+          serviceRadiusKm: true,
           isOnline: true,
-          ...branchFilter,
+          isApproved: true,
+          isActive: true,
         },
       }),
-      // Total riders
-      prisma.riderProfile.count({
-        where: branchFilter,
-      }),
-      // Pending KYC verification riders
-      prisma.riderProfile.count({
-        where: {
-          isApproved: false,
-          ...branchFilter,
-        },
-      }),
-      // Recent deliveries list - exclude cancelled deliveries from active dispatch pulse
+      // Recent deliveries list strictly in territory - exclude cancelled
       prisma.delivery.findMany({
         where: {
           status: { notIn: ['cancelled'] },
+          ...(bypassScope ? {} : { order: orderWhere }),
         },
         take: 10,
         orderBy: { createdAt: 'desc' },
@@ -88,19 +103,27 @@ router.get('/dashboard', async (req, res) => {
           },
         },
       }),
-      // Regional orders for GMV calculation - strictly exclude cancelled and refunded orders
-      prisma.order.findMany({
+      // Exact PostgreSQL GMV aggregate - strictly exclude cancelled/refunded/returned orders
+      prisma.order.aggregate({
         where: {
-          ...branchFilter,
+          ...orderWhere,
           status: { notIn: ['cancelled', 'refunded', 'returned'] },
           paymentStatus: 'paid',
         },
-        select: { total: true, createdAt: true, status: true },
-        take: 100,
+        _sum: { total: true },
+        _count: { _all: true },
       }),
     ]);
 
-    const regionalGmv = Math.round(regionalOrders.reduce((sum, o) => sum + (o.total || 0), 0) * 100) / 100;
+    const scopedRiders = bypassScope
+      ? candidateRiders
+      : candidateRiders.filter((r) => isRiderInTerritory(r, scope));
+
+    const onlineRidersCount = scopedRiders.filter((r) => r.isOnline).length;
+    const totalRegionalRiders = scopedRiders.length;
+    const pendingApprovalRiders = scopedRiders.filter((r) => !r.isApproved && r.isActive !== false).length;
+    const regionalGmv = Math.round((gmvAgg._sum?.total || 0) * 100) / 100;
+    const totalOrdersCount = gmvAgg._count?._all || 0;
 
     res.json({
       profile,
@@ -110,7 +133,7 @@ router.get('/dashboard', async (req, res) => {
         totalRegionalRiders,
         pendingApprovalRiders,
         regionalGmv,
-        totalOrdersCount: regionalOrders.length,
+        totalOrdersCount,
       },
       recentDeliveries,
     });
@@ -142,16 +165,15 @@ function haversineDistanceKm(lat1, lon1, lat2, lon2) {
  */
 router.get('/vendors', async (req, res) => {
   try {
-    const profile = await getAdminProfile(req.user?.userId || req.user?.id);
-    const assignedPins = Array.isArray(profile?.assignedPincodes) ? profile.assignedPincodes : [];
-    const hubLat = profile?.currentLat;
-    const hubLng = profile?.currentLng;
-    const district = (profile?.district || '').toLowerCase().trim();
-    const regionName = (profile?.regionName || '').toLowerCase().trim();
+    const userId = req.user?.userId || req.user?.id;
+    const isSuperAdmin = req.user?.role === 'super_admin';
+    const scope = await getRegionalScope(userId);
+    const bypassScope = isSuperAdmin && !scope.profile;
 
-    const allVendors = await prisma.vendor.findMany({
+    const candidateVendors = await prisma.vendor.findMany({
       where: {
         isActive: true,
+        ...(bypassScope ? {} : buildVendorTerritoryWhere(scope)),
       },
       include: {
         user: { select: { avatar: true } },
@@ -172,27 +194,10 @@ router.get('/vendors', async (req, res) => {
       orderBy: { createdAt: 'desc' },
     });
 
-    // Strictly scope vendors to the regional territory
-    const scopedVendors = allVendors.filter((v) => {
-      // 1. If assigned pincodes exist, check if vendor's pincode matches
-      if (v.pincode && assignedPins.length > 0 && assignedPins.includes(v.pincode)) {
-        return true;
-      }
-      // 2. If both hub and vendor have GPS coordinates, check if within 15 km coverage radius
-      if (hubLat && hubLng && v.lat && v.lng) {
-        const dist = haversineDistanceKm(hubLat, hubLng, v.lat, v.lng);
-        if (dist <= 15) return true;
-      }
-      // 3. If vendor's city/state matches the hub territory name or district
-      if (v.city && district && (district.includes(v.city.toLowerCase()) || v.city.toLowerCase().includes(district))) {
-        return true;
-      }
-      if (v.city && regionName && regionName.includes(v.city.toLowerCase())) {
-        return true;
-      }
-      // Unmapped vendors or out-of-territory vendors are excluded
-      return false;
-    });
+    // Refine exact <= 15 km Haversine match after PostgreSQL pre-filter
+    const scopedVendors = bypassScope
+      ? candidateVendors
+      : candidateVendors.filter((v) => isVendorInTerritory(v, scope));
 
     res.json({ vendors: scopedVendors, total: scopedVendors.length });
   } catch (err) {
@@ -203,15 +208,17 @@ router.get('/vendors', async (req, res) => {
 
 /**
  * GET /api/regional-admin/riders
- * Regional rider fleet, approval queue, and active statuses
+ * Regional rider fleet, approval queue, and active statuses strictly scoped to territory
  */
 router.get('/riders', async (req, res) => {
   try {
-    const profile = await getAdminProfile(req.user?.userId || req.user?.id);
-    const branchFilter = profile?.branchId ? { branchId: profile.branchId } : {};
+    const userId = req.user?.userId || req.user?.id;
+    const isSuperAdmin = req.user?.role === 'super_admin';
+    const scope = await getRegionalScope(userId);
+    const bypassScope = isSuperAdmin && !scope.profile;
 
-    const riders = await prisma.riderProfile.findMany({
-      where: branchFilter,
+    const candidates = await prisma.riderProfile.findMany({
+      where: bypassScope ? {} : buildRiderTerritoryWhere(scope),
       include: {
         user: { select: { id: true, name: true, email: true, phone: true, avatar: true, status: true } },
         branch: { select: { id: true, name: true, city: true } },
@@ -222,6 +229,10 @@ router.get('/riders', async (req, res) => {
       orderBy: { createdAt: 'desc' },
     });
 
+    const riders = bypassScope
+      ? candidates
+      : candidates.filter((r) => isRiderInTerritory(r, scope));
+
     res.json({ riders });
   } catch (err) {
     console.error('Regional admin riders error:', err);
@@ -231,12 +242,33 @@ router.get('/riders', async (req, res) => {
 
 /**
  * PATCH /api/regional-admin/riders/:id/verify
- * Approve or reject regional rider KYC
+ * Approve or reject regional rider KYC (enforces territory ownership for regional admins)
  */
 router.patch('/riders/:id/verify', async (req, res) => {
   try {
     const { id } = req.params;
     const { approved } = req.body;
+
+    if (req.user?.role !== 'super_admin') {
+      const scope = await getRegionalScope(req.user?.userId || req.user?.id);
+      const targetRider = await prisma.riderProfile.findUnique({
+        where: { id },
+        select: {
+          id: true,
+          branchId: true,
+          address: true,
+          currentLat: true,
+          currentLng: true,
+          serviceRadiusKm: true,
+        },
+      });
+      if (!targetRider) {
+        return res.status(404).json({ error: 'Rider not found.' });
+      }
+      if (!isRiderInTerritory(targetRider, scope)) {
+        return res.status(403).json({ error: 'This rider is outside your assigned regional territory.' });
+      }
+    }
 
     const rider = await prisma.riderProfile.update({
       where: { id },
@@ -304,16 +336,21 @@ router.patch('/riders/:id/verify', async (req, res) => {
  */
 router.get('/deliveries/live', async (req, res) => {
   try {
-    const profile = await getAdminProfile(req.user?.userId || req.user?.id);
-    const hubLat = profile?.currentLat;
-    const hubLng = profile?.currentLng;
+    const userId = req.user?.userId || req.user?.id;
+    const isSuperAdmin = req.user?.role === 'super_admin';
+    const scope = await getRegionalScope(userId);
+    const bypassScope = isSuperAdmin && !scope.profile;
+
+    const vendorIds = bypassScope ? [] : await getTerritoryVendorIds(scope);
+    const orderWhere = bypassScope ? {} : buildOrderTerritoryWhere(scope, vendorIds);
 
     const [quickCommerceDeliveries, rawOnlineRiders, shiprocketShipments] = await Promise.all([
-      // Only active, non-cancelled, non-refunded deliveries
+      // Only active, non-cancelled, non-refunded deliveries strictly in territory
       prisma.delivery.findMany({
         where: {
           status: { in: ['broadcasted', 'assigned', 'arrived_pickup', 'picked_up', 'arrived_customer'] },
           order: {
+            ...orderWhere,
             status: { notIn: ['cancelled', 'refunded', 'returned'] },
           },
         },
@@ -340,16 +377,19 @@ router.get('/deliveries/live', async (req, res) => {
           },
         },
       }),
-      // Query strictly approved, active, online riders only
+      // Query strictly approved, active, online riders pre-filtered to territory
       prisma.riderProfile.findMany({
         where: {
           isOnline: true,
           isApproved: true,
           isActive: true,
+          ...(bypassScope ? {} : buildRiderTerritoryWhere(scope)),
         },
         select: {
           id: true,
           userId: true,
+          branchId: true,
+          address: true,
           currentLat: true,
           currentLng: true,
           vehicleType: true,
@@ -359,7 +399,13 @@ router.get('/deliveries/live', async (req, res) => {
           user: { select: { id: true, name: true, phone: true, avatar: true } },
         },
       }),
+      // Shiprocket shipments scoped strictly to territory orders/vendors
       prisma.shiprocketShipment.findMany({
+        where: bypassScope
+          ? {}
+          : (vendorIds.length > 0
+            ? { OR: [{ order: orderWhere }, { vendorId: { in: vendorIds } }] }
+            : { order: orderWhere }),
         take: 20,
         orderBy: { createdAt: 'desc' },
         include: {
@@ -369,7 +415,7 @@ router.get('/deliveries/live', async (req, res) => {
       }),
     ]);
 
-    // Deduplicate riders by phone number or userId so the same rider never appears multiple times
+    // Deduplicate riders by phone number or userId and refine territory match
     const seenRiders = new Set();
     const onlineRiders = [];
 
@@ -378,15 +424,10 @@ router.get('/deliveries/live', async (req, res) => {
       const uniqueKey = phoneKey || r.userId || r.id;
 
       if (!seenRiders.has(uniqueKey)) {
-        seenRiders.add(uniqueKey);
-
-        // If hub has coordinates and rider has coordinates, check if within regional radius (30km)
-        if (hubLat && hubLng && r.currentLat && r.currentLng) {
-          const dist = haversineDistanceKm(hubLat, hubLng, r.currentLat, r.currentLng);
-          if (dist > (r.serviceRadiusKm || 30)) {
-            continue; // Skip out-of-territory rider
-          }
+        if (!bypassScope && !isRiderInTerritory(r, scope)) {
+          continue;
         }
+        seenRiders.add(uniqueKey);
         onlineRiders.push(r);
       }
     }
@@ -404,11 +445,43 @@ router.get('/deliveries/live', async (req, res) => {
 
 /**
  * POST /api/regional-admin/deliveries/:id/reassign
- * Emergency reassignment or re-broadcasting of delayed order
+ * Emergency reassignment or re-broadcasting of delayed order to eligible nearby riders
  */
 router.post('/deliveries/:id/reassign', async (req, res) => {
   try {
     const { id } = req.params;
+
+    const existing = await prisma.delivery.findUnique({
+      where: { id },
+      include: {
+        order: {
+          include: {
+            vendor: true,
+            items: true,
+          },
+        },
+      },
+    });
+    if (!existing) {
+      return res.status(404).json({ error: 'Delivery not found.' });
+    }
+
+    if (req.user?.role !== 'super_admin') {
+      const scope = await getRegionalScope(req.user?.userId || req.user?.id);
+      const order = existing.order;
+      const inBranch = scope.branchId && order?.branchId === scope.branchId;
+      const inPin = order?.deliveryPincode && scope.assignedPincodes.includes(String(order.deliveryPincode).trim());
+      const vendorInScope = order?.vendor ? isVendorInTerritory(order.vendor, scope) : false;
+      const pickupInScope =
+        scope.hubLat != null &&
+        scope.hubLng != null &&
+        existing.pickupLat != null &&
+        existing.pickupLng != null &&
+        haversineScopeKm(scope.hubLat, scope.hubLng, existing.pickupLat, existing.pickupLng) <= 30;
+      if (!inBranch && !inPin && !vendorInScope && !pickupInScope) {
+        return res.status(403).json({ error: 'This delivery is outside your assigned regional territory.' });
+      }
+    }
 
     const delivery = await prisma.delivery.update({
       where: { id },
@@ -424,26 +497,57 @@ router.post('/deliveries/:id/reassign', async (req, res) => {
       const { getIo } = require('../../lib/socket');
       const { pushRideBroadcastToNearbyRiders } = require('../../lib/expoPush');
       const io = getIo();
+      const order = existing.order || delivery.order;
+      const isService = order?.type === 'hvac_service';
+      const pickupLat = delivery.pickupLat ?? (isService ? order?.deliveryLat : order?.vendor?.lat) ?? null;
+      const pickupLng = delivery.pickupLng ?? (isService ? order?.deliveryLng : order?.vendor?.lng) ?? null;
+      const pickupName = delivery.pickupName || order?.vendor?.businessName || (isService ? 'Customer Site' : 'Nearby Store');
+      const items = order?.items || [];
+      const notes = order?.notes || '';
+
+      // Emit WebSocket radar alert ONLY to eligible riders matching radius & skills
       if (io) {
-        io.to('panel:rider:radar').emit('radar:new_dispatch', {
-          deliveryId: delivery.id,
-          orderId: delivery.orderId,
-          orderNumber: delivery.order?.orderNumber,
-          type: delivery.order?.type,
-          total: delivery.order?.total,
-        });
+        findEligibleRidersForDispatch({
+          prisma,
+          isService,
+          pickupLat,
+          pickupLng,
+          items,
+          pickupName,
+          notes,
+          requireFreeForDelivery: !isService,
+        }).then((eligibleRiders) => {
+          for (const r of eligibleRiders) {
+            if (r.riderProfile?.id) {
+              io.to(`panel:rider:${r.riderProfile.id}`).emit('radar:new_dispatch', {
+                deliveryId: delivery.id,
+                orderId: delivery.orderId,
+                orderNumber: order?.orderNumber,
+                type: order?.type,
+                total: order?.total,
+                deliveryFee: delivery.deliveryFee,
+                pickupName,
+                dropoffAddress: delivery.dropoffAddress,
+                pickupLat,
+                pickupLng,
+                isRebroadcast: true,
+              });
+            }
+          }
+        }).catch(() => {});
       }
+
       pushRideBroadcastToNearbyRiders({
         orderId: delivery.orderId,
         deliveryId: delivery.id,
-        orderNumber: delivery.order?.orderNumber,
-        type: delivery.order?.type || 'quick_commerce',
-        total: delivery.order?.total,
+        orderNumber: order?.orderNumber,
+        type: order?.type || 'quick_commerce',
+        total: order?.total,
         deliveryFee: delivery.deliveryFee,
-        pickupName: delivery.pickupName,
+        pickupName,
         dropoffAddress: delivery.dropoffAddress,
-        pickupLat: delivery.pickupLat,
-        pickupLng: delivery.pickupLng,
+        pickupLat,
+        pickupLng,
         isRebroadcast: true,
       }).catch(() => {});
     } catch (_) {}

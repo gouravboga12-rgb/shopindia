@@ -1,20 +1,52 @@
 const express = require('express');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
-const nodemailer = require('nodemailer');
 const prisma = require('../../lib/prisma');
 const loginRateLimiter = require('../../middleware/loginRateLimiter');
+const { sendPasswordResetEmail } = require('../../lib/mailer');
+const {
+  sendRegistrationOtp,
+  verifyRegistrationOtp,
+  assertVerifiedRegistrationEmail,
+} = require('../../lib/registrationOtp');
 
 const router = express.Router();
 const JWT_SECRET = process.env.JWT_SECRET || 'shopindia_dev_secret';
 
-// Configure Nodemailer transporter with Gmail credentials
-const transporter = nodemailer.createTransport({
-  service: 'gmail',
-  auth: {
-    user: process.env.EMAIL_USER || 'shopindia36@gmail.com',
-    pass: process.env.EMAIL_PASS || 'fhpdjjlceuzfppni',
-  },
+/**
+ * POST /api/regional-admin/auth/send-otp
+ * Sends a 6-digit email verification OTP before Regional Admin registration.
+ */
+router.post('/send-otp', async (req, res) => {
+  try {
+    const { email, name } = req.body || {};
+    const cleanEmail = String(email || '').toLowerCase().trim();
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      return res.status(400).json({ error: 'Please enter a valid email address.' });
+    }
+    const existing = await prisma.user.findUnique({ where: { email: cleanEmail } });
+    if (existing) {
+      return res.status(409).json({ error: 'An account with this email already exists.' });
+    }
+    const result = await sendRegistrationOtp({ email: cleanEmail, name, role: 'regional_admin' });
+    res.json(result);
+  } catch (err) {
+    res.status(err.status || 500).json({ error: err.message || 'Failed to send verification OTP.' });
+  }
+});
+
+/**
+ * POST /api/regional-admin/auth/verify-otp
+ * Verifies the 6-digit email OTP and returns a short-lived verification token.
+ */
+router.post('/verify-otp', async (req, res) => {
+  try {
+    const { email, otp } = req.body || {};
+    const result = verifyRegistrationOtp({ email, otp, role: 'regional_admin' });
+    res.json(result);
+  } catch (err) {
+    res.status(err.status || 400).json({ error: err.message || 'Invalid or expired OTP.' });
+  }
 });
 
 /**
@@ -35,6 +67,8 @@ router.post('/register', async (req, res) => {
       assignedPincodes = [],
       idProofUrl,
       branchId,
+      otp,
+      verificationToken,
     } = req.body;
 
     if (!name || !email || !password || !regionName) {
@@ -46,6 +80,14 @@ router.post('/register', async (req, res) => {
     if (existing) {
       return res.status(409).json({ error: 'An account with this email already exists.' });
     }
+
+    // Require verified email OTP before creating pending Regional Admin application
+    await assertVerifiedRegistrationEmail({
+      email: normalizedEmail,
+      role: 'regional_admin',
+      otp,
+      verificationToken,
+    });
 
     const hashedPassword = await bcrypt.hash(password, 10);
 
@@ -203,23 +245,10 @@ router.post('/forgot-password', async (req, res) => {
     });
 
     try {
-      await transporter.sendMail({
-        from: process.env.EMAIL_FROM || '"ShopIndia Regional Operations" <shopindia36@gmail.com>',
+      await sendPasswordResetEmail({
         to: normalizedEmail,
-        subject: `ShopIndia Regional Admin Password Reset OTP: ${otp}`,
-        html: `
-          <div style="font-family: Arial, sans-serif; max-width: 500px; padding: 24px; border: 1px solid #bfdbfe; border-radius: 12px; background: #ffffff;">
-            <h2 style="color: #1d4ed8; margin-bottom: 8px;">Regional Hub Command Center Security</h2>
-            <p style="color: #475569; font-size: 14px;">You requested to reset your password for your ShopIndia Regional Administrator account.</p>
-            <p style="color: #475569; font-size: 14px;">Your 6-digit verification code is:</p>
-            <div style="text-align: center; margin: 24px 0;">
-              <span style="font-size: 32px; font-weight: 800; letter-spacing: 6px; color: #1d4ed8; background: #eff6ff; padding: 12px 28px; border-radius: 8px; border: 1px dashed #1d4ed8; display: inline-block;">
-                ${otp}
-              </span>
-            </div>
-            <p style="color: #94a3b8; font-size: 12px;">This OTP will expire in 10 minutes. If you did not request this code, your account remains secure.</p>
-          </div>
-        `,
+        name: user.name || 'Regional Administrator',
+        otp,
       });
     } catch (mailErr) {
       console.warn('SMTP send failed (continuing with dev OTP):', mailErr.message);

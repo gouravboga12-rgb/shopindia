@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../../context/AuthContext';
+import { api } from '../../lib/api';
 import { useSocketEvent } from '../../lib/socket';
 import {
   MapPin,
@@ -22,14 +23,9 @@ export const RegionalLiveMap: React.FC = () => {
     if (!token) return;
     setLoading(true);
     try {
-      const res = await fetch('/api/regional-admin/deliveries/live', {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (res.ok) {
-        const data = await res.json();
-        setDeliveries(data.deliveries || []);
-        setOnlineRiders(data.onlineRiders || []);
-      }
+      const data = await api.get<{ deliveries?: any[]; onlineRiders?: any[] }>('/api/regional-admin/deliveries/live');
+      setDeliveries(data.deliveries || []);
+      setOnlineRiders(data.onlineRiders || []);
     } catch (e) {
       console.error('Failed to fetch live regional map data', e);
     } finally {
@@ -54,13 +50,8 @@ export const RegionalLiveMap: React.FC = () => {
     if (!token) return;
     setReassigningId(deliveryId);
     try {
-      const res = await fetch(`/api/regional-admin/deliveries/${deliveryId}/reassign`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (res.ok) {
-        await fetchLive();
-      }
+      await api.post(`/api/regional-admin/deliveries/${deliveryId}/reassign`, {});
+      await fetchLive();
     } catch (e) {
       console.error('Failed to reassign delivery', e);
     } finally {
