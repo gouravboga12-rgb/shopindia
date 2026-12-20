@@ -1,6 +1,7 @@
 import React from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useVendor } from './context/VendorContext';
+import { disableVendorPush } from './lib/vendorPush';
 import { LayoutDashboard, Package, ShoppingBag, BarChart3, Wallet, LogOut, Store, Headphones, Settings, X } from 'lucide-react';
 
 interface SidebarProps {
@@ -18,6 +19,12 @@ export const VendorSidebar: React.FC<SidebarProps> = ({
 }) => {
   const { user, logout } = useAuth();
   const { vendor, isOnline } = useVendor();
+
+  const handleLogout = async () => {
+    // Detach this browser endpoint so the logged-out device stops receiving push alerts
+    await disableVendorPush({ keepBrowserPermission: true }).catch(() => {});
+    logout();
+  };
 
   const navItems = [
     { id: 'dashboard', label: 'Overview', icon: LayoutDashboard },
@@ -101,7 +108,7 @@ export const VendorSidebar: React.FC<SidebarProps> = ({
           </div>
         </div>
         <button
-          onClick={logout}
+          onClick={handleLogout}
           className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold bg-red-50 text-red-600 hover:bg-red-100 transition-colors cursor-pointer"
         >
           <LogOut className="w-3.5 h-3.5" /> Sign Out

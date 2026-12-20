@@ -17,7 +17,7 @@ function initSocket(server) {
         'https://shopindia-three.vercel.app',
         'https://shopindia.co.in',
         'https://www.shopindia.co.in',
-        'https://api.codetechawsurl1.shop',
+        'https://api.shopindia.co.in',
       ],
       methods: ['GET', 'POST'],
       credentials: true,
@@ -236,6 +236,11 @@ function notifyNewOrder(order, dispatchMeta = null) {
   // Vendor
   if (order.vendorId) {
     io.to(`panel:vendor:${order.vendorId}`).emit('order:created', order);
+    // Browser Web Push across all logged-in vendor devices (non-blocking, zero email)
+    try {
+      const { sendVendorOrderPush } = require('./webPush');
+      sendVendorOrderPush(order).catch(() => {});
+    } catch (_) {}
   }
 
   // External Expo Push Notifications + Radius-Targeted Rider Radar (non-blocking)

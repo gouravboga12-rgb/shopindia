@@ -76,13 +76,9 @@ export const VendorOrders: React.FC = () => {
     load();
   }, []);
 
-  // Instant real-time updates without polling
+  // Instant real-time table refresh (sound + popup handled globally in VendorPortal)
   useSocketEvent('order:created', () => {
     load();
-    try {
-      const audio = new Audio('https://assets.mixkit.co/active_storage/sfx/2869/2869-preview.mp3');
-      audio.play().catch(() => {});
-    } catch (_) {}
   });
 
   useSocketEvent('order:status_changed', () => {

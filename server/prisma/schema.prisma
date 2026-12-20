@@ -212,6 +212,7 @@ model User {
   wishlistItems   WishlistItem[]     @relation("CustomerWishlist")
   cart            Cart?              @relation("CustomerCartOwner")
   wishlist        Wishlist?          @relation("CustomerWishlistOwner")
+  webPushSubscriptions VendorWebPushSubscription[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -274,6 +275,7 @@ model Vendor {
   shiprocketShipments ShiprocketShipment[]
   ledgerEntries LedgerEntry[]  @relation("VendorLedger")
   payoutRequests PayoutRequest[] @relation("VendorPayouts")
+  webPushSubscriptions VendorWebPushSubscription[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -292,6 +294,24 @@ model VendorDocument {
   uploadedAt DateTime @default(now())
 
   @@map("vendor_documents")
+}
+
+model VendorWebPushSubscription {
+  id        String   @id @default(uuid())
+  vendorId  String
+  vendor    Vendor   @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  endpoint  String   @unique
+  p256dh    String
+  auth      String
+  userAgent String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([vendorId])
+  @@index([userId])
+  @@map("vendor_web_push_subscriptions")
 }
 
 model Product {
