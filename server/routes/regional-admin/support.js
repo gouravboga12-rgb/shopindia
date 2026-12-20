@@ -201,7 +201,7 @@ router.get('/tickets', async (req, res) => {
       success: true,
       tickets: enriched,
       total,
-      regionName: profile.regionName,
+      regionName: profile?.regionName || 'All Regions',
       page: pageNum,
       pages: Math.ceil(total / limitNum)
     });
