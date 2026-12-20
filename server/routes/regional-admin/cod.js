@@ -11,34 +11,13 @@ const router = express.Router();
 const prisma = require('../../lib/prisma');
 const { verifyToken } = require('../../middleware/auth');
 const { requireRole } = require('../../middleware/rbac');
+const {
+  getRegionalScope,
+  buildRiderTerritoryWhere,
+  isRiderInTerritory,
+} = require('../../lib/regionalScope');
 
 router.use(verifyToken, requireRole('super_admin', 'regional_admin', 'branch_manager'));
-
-/**
- * Helper to compute great-circle distance between two GPS coordinates in km
- */
-function haversineDistanceKm(lat1, lon1, lat2, lon2) {
-  if (lat1 == null || lon1 == null || lat2 == null || lon2 == null) return 999999;
-  const toRad = (x) => (x * Math.PI) / 180;
-  const R = 6371;
-  const dLat = toRad(lat2 - lat1);
-  const dLon = toRad(lon2 - lon1);
-  const a =
-    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) * Math.sin(dLon / 2);
-  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-  return R * c;
-}
-
-/**
- * Helper to fetch Regional Admin profile
- */
-async function getAdminProfile(userId) {
-  return prisma.regionalAdminProfile.findUnique({
-    where: { userId },
-    include: { branch: true },
-  });
-}
 
 /**
  * GET /api/regional-admin/cod
@@ -47,18 +26,17 @@ async function getAdminProfile(userId) {
 router.get('/', async (req, res) => {
   try {
     const userId = req.user?.userId || req.user?.id;
-    const profile = await getAdminProfile(userId);
+    const isSuperAdmin = req.user?.role === 'super_admin';
+    const scope = await getRegionalScope(userId);
+    const profile = scope.profile;
+    const bypassScope = isSuperAdmin && !profile;
 
-    const hubLat = profile?.currentLat;
-    const hubLng = profile?.currentLng;
-    const branchFilter = profile?.branchId ? { branchId: profile.branchId } : {};
-
-    // Fetch all active/approved riders in this territory
+    // Fetch approved/active riders pre-filtered in PostgreSQL to this territory
     const rawRiders = await prisma.riderProfile.findMany({
       where: {
         isApproved: true,
         isActive: true,
-        ...branchFilter,
+        ...(bypassScope ? {} : buildRiderTerritoryWhere(scope)),
       },
       include: {
         user: {
@@ -113,16 +91,10 @@ router.get('/', async (req, res) => {
     const riders = [];
 
     for (const r of rawRiders) {
+      if (!bypassScope && !isRiderInTerritory(r, scope)) continue;
       const phone = (r.user?.phone || '').replace(/\D/g, '');
-      const riderId = r.userId || r.id;
       if (phone && seenPhones.has(phone)) continue;
       if (phone) seenPhones.add(phone);
-
-      // Check GPS distance if coordinates available
-      if (hubLat && hubLng && r.currentLat && r.currentLng) {
-        const dist = haversineDistanceKm(hubLat, hubLng, r.currentLat, r.currentLng);
-        if (dist > 50) continue; // Outside territory operational radius
-      }
 
       const floatAmount = Number(r.codCashFloat || 0);
       const floatLimit = Number(r.codFloatLimit || 3000);
@@ -209,6 +181,13 @@ router.post('/riders/:id/send-alert', async (req, res) => {
       return res.status(404).json({ error: 'Rider profile not found.' });
     }
 
+    if (req.user?.role !== 'super_admin') {
+      const scope = await getRegionalScope(req.user?.userId || req.user?.id);
+      if (!isRiderInTerritory(rider, scope)) {
+        return res.status(403).json({ error: 'This rider is outside your assigned regional territory.' });
+      }
+    }
+
     const floatAmount = Number(rider.codCashFloat || 0);
     const recipientPhone = rider.user?.phone || rider.user?.email || 'Rider';
     const message =
@@ -256,6 +235,13 @@ router.patch('/riders/:id/contact', async (req, res) => {
 
     if (!rider) {
       return res.status(404).json({ error: 'Rider profile not found.' });
+    }
+
+    if (req.user?.role !== 'super_admin') {
+      const scope = await getRegionalScope(req.user?.userId || req.user?.id);
+      if (!isRiderInTerritory(rider, scope)) {
+        return res.status(403).json({ error: 'This rider is outside your assigned regional territory.' });
+      }
     }
 
     const updateData = {};

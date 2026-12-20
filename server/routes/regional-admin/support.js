@@ -3,30 +3,53 @@ const router = express.Router();
 const prisma = require('../../lib/prisma');
 const { verifyToken } = require('../../middleware/auth');
 const { requireRole } = require('../../middleware/rbac');
+const {
+  getRegionalScope,
+  getTerritoryVendorIds,
+  isVendorInTerritory,
+} = require('../../lib/regionalScope');
 
 router.use(verifyToken, requireRole('regional_admin', 'branch_manager', 'super_admin'));
 
-function getHaversineDistanceKm(lat1, lon1, lat2, lon2) {
-  if (!lat1 || !lon1 || !lat2 || !lon2) return 999999;
-  const R = 6371;
-  const dLat = (lat2 - lat1) * Math.PI / 180;
-  const dLon = (lon2 - lon1) * Math.PI / 180;
-  const a =
-    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-    Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) *
-    Math.sin(dLon / 2) * Math.sin(dLon / 2);
-  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-  return R * c;
+function isTicketInTerritory(ticket, scope, vendorIds = []) {
+  if (!ticket || !scope?.hasTerritory) return false;
+  if (ticket.regionId && scope.profile?.id && ticket.regionId === scope.profile.id) return true;
+  if (ticket.vendorId && vendorIds.includes(ticket.vendorId)) return true;
+  if (ticket.order?.vendorId && vendorIds.includes(ticket.order.vendorId)) return true;
+  const delPin = ticket.order?.deliveryPincode ? String(ticket.order.deliveryPincode).trim() : '';
+  if (delPin && scope.assignedPincodes.includes(delPin)) return true;
+  if (ticket.order?.vendor && isVendorInTerritory(ticket.order.vendor, scope)) return true;
+  return false;
 }
 
-/**
- * Helper to fetch regional admin profile for logged-in user
- */
-async function getRegionalProfile(userId) {
-  if (!userId) return null;
-  return await prisma.regionalAdminProfile.findUnique({
-    where: { userId }
+async function assertTicketAccess(req, res, ticketId) {
+  if (req.user?.role === 'super_admin') return true;
+  const scope = await getRegionalScope(req.user?.userId || req.user?.id);
+  const vendorIds = await getTerritoryVendorIds(scope);
+  const ticket = await prisma.ticket.findUnique({
+    where: { id: ticketId },
+    select: {
+      id: true,
+      regionId: true,
+      vendorId: true,
+      order: {
+        select: {
+          vendorId: true,
+          deliveryPincode: true,
+          vendor: { select: { id: true, pincode: true, city: true, lat: true, lng: true } },
+        },
+      },
+    },
   });
+  if (!ticket) {
+    res.status(404).json({ error: 'Ticket not found' });
+    return false;
+  }
+  if (!isTicketInTerritory(ticket, scope, vendorIds)) {
+    res.status(403).json({ error: 'This ticket is outside your assigned regional territory.' });
+    return false;
+  }
+  return true;
 }
 
 /**
@@ -36,46 +59,32 @@ async function getRegionalProfile(userId) {
 router.get('/tickets', async (req, res) => {
   try {
     const userId = req.user?.userId || req.user?.id;
-    const profile = await getRegionalProfile(userId);
+    const scope = await getRegionalScope(userId);
+    const profile = scope.profile;
     if (!profile && req.user?.role !== 'super_admin') {
       return res.status(403).json({ error: 'Regional admin profile not found' });
     }
 
     const { status, tier, priority, page = 1, limit = 25 } = req.query;
-    
-    // Find tickets assigned directly to this region OR matching assigned pincodes OR nearby vendors
+
+    // Find tickets assigned directly to this region OR matching assigned pincodes OR territory vendors
     const where = {};
     if (profile) {
-      const orConditions = [
-        { regionId: profile.id },
-        {
-          order: {
-            deliveryPincode: { in: profile.assignedPincodes || [] }
-          }
-        },
-        {
-          order: {
-            vendor: {
-              pincode: { in: profile.assignedPincodes || [] }
-            }
-          }
-        }
-      ];
-
-      // Also check vendors within regional admin's radius
-      if (profile.currentLat && profile.currentLng) {
-        const allVendors = await prisma.vendor.findMany({
-          where: { lat: { not: null }, lng: { not: null } },
-          select: { id: true, lat: true, lng: true }
+      const orConditions = [{ regionId: profile.id }];
+      if (scope.assignedPincodes.length > 0) {
+        orConditions.push({
+          order: { deliveryPincode: { in: scope.assignedPincodes } },
         });
-        const nearbyVendorIds = allVendors
-          .filter(v => getHaversineDistanceKm(profile.currentLat, profile.currentLng, v.lat, v.lng) <= 25)
-          .map(v => v.id);
+        orConditions.push({
+          order: { vendor: { pincode: { in: scope.assignedPincodes } } },
+        });
+      }
 
-        if (nearbyVendorIds.length > 0) {
-          orConditions.push({ vendorId: { in: nearbyVendorIds } });
-          orConditions.push({ order: { vendorId: { in: nearbyVendorIds } } });
-        }
+      // PostgreSQL bounding-box pre-filtered territory vendors (no full-table scan)
+      const nearbyVendorIds = await getTerritoryVendorIds(scope);
+      if (nearbyVendorIds.length > 0) {
+        orConditions.push({ vendorId: { in: nearbyVendorIds } });
+        orConditions.push({ order: { vendorId: { in: nearbyVendorIds } } });
       }
 
       where.OR = orConditions;
@@ -207,6 +216,7 @@ router.get('/tickets', async (req, res) => {
  */
 router.get('/tickets/:id', async (req, res) => {
   try {
+    if (!(await assertTicketAccess(req, res, req.params.id))) return;
     const ticket = await prisma.ticket.findUnique({
       where: { id: req.params.id },
       include: {
@@ -292,6 +302,7 @@ router.post('/tickets/:id/reply', async (req, res) => {
   try {
     const { text } = req.body;
     if (!text || !text.trim()) return res.status(400).json({ error: 'Reply text cannot be empty' });
+    if (!(await assertTicketAccess(req, res, req.params.id))) return;
 
     const message = await prisma.ticketMessage.create({
       data: {
@@ -338,6 +349,7 @@ router.post('/tickets/:id/internal-note', async (req, res) => {
   try {
     const { note } = req.body;
     if (!note || !note.trim()) return res.status(400).json({ error: 'Note is required' });
+    if (!(await assertTicketAccess(req, res, req.params.id))) return;
 
     const ticket = await prisma.ticket.findUnique({ where: { id: req.params.id } });
     if (!ticket) return res.status(404).json({ error: 'Ticket not found' });
@@ -362,6 +374,7 @@ router.post('/tickets/:id/internal-note', async (req, res) => {
 router.post('/tickets/:id/escalate', async (req, res) => {
   try {
     const { reason } = req.body;
+    if (!(await assertTicketAccess(req, res, req.params.id))) return;
     const existing = await prisma.ticket.findUnique({ where: { id: req.params.id } });
     if (!existing) return res.status(404).json({ error: 'Ticket not found' });
 

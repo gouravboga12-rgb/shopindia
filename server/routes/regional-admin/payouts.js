@@ -9,7 +9,12 @@ const router = express.Router();
 const prisma = require('../../lib/prisma');
 const { verifyToken } = require('../../middleware/auth');
 const { requireRole } = require('../../middleware/rbac');
-const { getRegionalScope, isVendorInTerritory, isRiderInTerritory } = require('../../lib/regionalScope');
+const {
+  getRegionalScope,
+  getTerritoryVendorIds,
+  isVendorInTerritory,
+  isRiderInTerritory,
+} = require('../../lib/regionalScope');
 
 router.use(verifyToken, requireRole('regional_admin', 'super_admin'));
 
@@ -21,46 +26,50 @@ router.use(verifyToken, requireRole('regional_admin', 'super_admin'));
 router.get('/', async (req, res) => {
   try {
     const userId = req.user?.userId || req.user?.id;
+    const isSuperAdmin = req.user?.role === 'super_admin';
+    const scope = await getRegionalScope(userId);
+    const profile = scope.profile;
+    const bypassScope = isSuperAdmin && !profile;
 
-    const profile = await prisma.regionalAdminProfile.findUnique({
-      where: { userId },
-      include: { branch: true },
-    });
+    const assignedPincodes = scope.assignedPincodes;
+    const branchId = scope.branchId;
 
-    const assignedPincodes = profile?.assignedPincodes || [];
-    const branchId = profile?.branchId;
+    let where = { status: { in: ['pending', 'under_review', 'approved'] } };
 
-    // Strict territory conditions: partner must reside in Regional Admin's assigned branch or pincodes
-    const orConditions = [];
-    if (branchId) {
-      orConditions.push({ vendor: { branchId } });
-      orConditions.push({ riderProfile: { branchId } });
+    if (!bypassScope) {
+      const vendorIds = await getTerritoryVendorIds(scope);
+      // Strict territory conditions using ONLY valid PostgreSQL columns (Vendor has no branchId)
+      const orConditions = [];
+      if (branchId) {
+        orConditions.push({ riderProfile: { branchId } });
+      }
+      if (vendorIds.length > 0) {
+        orConditions.push({ vendorId: { in: vendorIds } });
+      }
+      if (assignedPincodes.length > 0) {
+        orConditions.push({ vendor: { pincode: { in: assignedPincodes } } });
+        assignedPincodes.forEach((pin) => {
+          if (pin) {
+            orConditions.push({ riderProfile: { address: { contains: pin } } });
+          }
+        });
+      }
+
+      if (orConditions.length === 0) {
+        return res.json({
+          success: true,
+          territory: profile?.regionName || 'Unassigned Hub',
+          assignedPincodes: [],
+          requests: [],
+          totalInScope: 0,
+        });
+      }
+
+      where = {
+        status: { in: ['pending', 'under_review', 'approved'] },
+        OR: orConditions,
+      };
     }
-    if (assignedPincodes.length > 0) {
-      orConditions.push({ vendor: { pincode: { in: assignedPincodes } } });
-      // Match the rider's address containing the assigned 6-digit pincode
-      assignedPincodes.forEach((pin) => {
-        if (pin && pin.trim()) {
-          orConditions.push({ riderProfile: { address: { contains: pin.trim() } } });
-        }
-      });
-    }
-
-    // If Regional Admin has no assigned branch and no assigned pincodes, return empty queue
-    if (orConditions.length === 0) {
-      return res.json({
-        success: true,
-        territory: profile?.regionName || 'Unassigned Hub',
-        assignedPincodes: [],
-        requests: [],
-        totalInScope: 0,
-      });
-    }
-
-    const where = {
-      status: { in: ['pending', 'under_review', 'approved'] },
-      OR: orConditions,
-    };
 
     const requests = await prisma.payoutRequest.findMany({
       where,
@@ -123,8 +132,29 @@ router.post('/:id/verify', async (req, res) => {
     const { id } = req.params;
     const { note, action = 'approve' } = req.body;
 
-    const request = await prisma.payoutRequest.findUnique({ where: { id } });
+    const request = await prisma.payoutRequest.findUnique({
+      where: { id },
+      include: {
+        vendor: { select: { id: true, pincode: true, city: true, lat: true, lng: true } },
+        riderProfile: { select: { id: true, branchId: true, address: true, currentLat: true, currentLng: true, serviceRadiusKm: true } },
+      },
+    });
     if (!request) return res.status(404).json({ error: 'Payout request not found.' });
+
+    if (req.user?.role !== 'super_admin') {
+      const scope = await getRegionalScope(req.user?.userId || req.user?.id);
+      const isVendorReq = request.partyType === 'VENDOR' || Boolean(request.vendor);
+      const isRiderReq = request.partyType === 'RIDER' || Boolean(request.riderProfile);
+      if (isVendorReq && !isVendorInTerritory(request.vendor, scope)) {
+        return res.status(403).json({ error: 'Access denied: payout vendor is outside your regional territory.' });
+      }
+      if (!isVendorReq && isRiderReq && !isRiderInTerritory(request.riderProfile, scope)) {
+        return res.status(403).json({ error: 'Access denied: payout rider is outside your regional territory.' });
+      }
+      if (!isVendorReq && !isRiderReq) {
+        return res.status(403).json({ error: 'Access denied: payout partner is outside your regional territory.' });
+      }
+    }
 
     if (request.status === 'completed') {
       return res.status(400).json({ error: 'Payout is already completed.' });
@@ -205,13 +235,7 @@ router.post('/partner/toggle-suspend', async (req, res) => {
     const normalizedParty = String(partyType).toUpperCase();
     const userId = req.user?.userId || req.user?.id;
 
-    const profile = await prisma.regionalAdminProfile.findUnique({
-      where: { userId },
-      include: { branch: true },
-    });
-
-    const assignedPincodes = profile?.assignedPincodes || [];
-    const branchId = profile?.branchId;
+    const scope = await getRegionalScope(userId);
 
     let targetUserId = null;
     let partnerName = 'Partner';
@@ -224,9 +248,7 @@ router.post('/partner/toggle-suspend', async (req, res) => {
       });
       if (!vendor) return res.status(404).json({ error: 'Vendor not found.' });
 
-      if (branchId && vendor.branchId === branchId) isInsideTerritory = true;
-      if (vendor.pincode && assignedPincodes.includes(vendor.pincode)) isInsideTerritory = true;
-
+      isInsideTerritory = isVendorInTerritory(vendor, scope);
       targetUserId = vendor.userId;
       partnerName = vendor.businessName;
     } else {
@@ -236,9 +258,7 @@ router.post('/partner/toggle-suspend', async (req, res) => {
       });
       if (!rider) return res.status(404).json({ error: 'Rider not found.' });
 
-      if (branchId && rider.branchId === branchId) isInsideTerritory = true;
-      if (assignedPincodes.some(p => (rider.address || '').includes(p))) isInsideTerritory = true;
-
+      isInsideTerritory = isRiderInTerritory(rider, scope);
       targetUserId = rider.userId;
       partnerName = rider.user?.name || 'Rider';
     }
