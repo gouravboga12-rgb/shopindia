@@ -86,6 +86,7 @@ export const CustomerCartScreen: React.FC = () => {
   const [showCharges, setShowCharges] = useState(false);
   const scrollRef = useRef<ScrollView>(null);
   const lastDefaultIdRef = useRef<string | null>(null);
+  const appliedServiceAddrIdRef = useRef<string | null>(null);
   const addrSectionYRef = useRef<number>(0);
 
   useEffect(() => {
@@ -251,6 +252,31 @@ export const CustomerCartScreen: React.FC = () => {
       loadAddresses();
     }, [loadAddresses])
   );
+
+  // Auto-select the exact Saved Address chosen inside ServiceBookingModal (once per service address ID)
+  const serviceSelectedAddrId = useMemo(() => {
+    const svc = items.find((it) => it.product.specs?.['Selected Address ID']);
+    return svc?.product.specs?.['Selected Address ID'] || null;
+  }, [items]);
+
+  useEffect(() => {
+    if (!serviceSelectedAddrId || addresses.length === 0) return;
+    if (appliedServiceAddrIdRef.current === serviceSelectedAddrId) return;
+    const match = addresses.find((a) => a.id === serviceSelectedAddrId);
+    if (!match) return;
+    appliedServiceAddrIdRef.current = serviceSelectedAddrId;
+    setIsAddingAddress(false);
+    setSelectedAddressId(match.id);
+    setPinnedCoords(
+      match.latitude && match.longitude ? { lat: Number(match.latitude), lng: Number(match.longitude) } : null
+    );
+    setFullName(match.fullName || user?.name || '');
+    setPhone(match.mobile || user?.phone || '');
+    setAddressLine([match.line1, match.line2, match.landmark].filter(Boolean).join(', '));
+    setCity(match.city || 'Hyderabad');
+    setStateName(match.state || 'Telangana');
+    setPincode(match.pincode || '500060');
+  }, [serviceSelectedAddrId, addresses, user?.name, user?.phone]);
 
   // Pre-fill blank Cart address/phone from ServiceBookingModal specs if provided
   useEffect(() => {

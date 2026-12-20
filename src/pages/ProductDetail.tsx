@@ -283,6 +283,7 @@ export const ProductDetailPage: React.FC = () => {
         ...product.specs,
         'Scheduled Slot': formattedSlot,
         'Booking Mode': isInstant ? 'instant' : 'scheduled',
+        'Selected Address ID': slotData.selectedAddressId || '',
         'Address Details': slotData.addressDetails || '',
         'Customer Phone': slotData.contactPhone || '',
         'Customer WhatsApp': slotData.whatsappPhone || '',
@@ -1513,6 +1514,7 @@ export const ProductDetailPage: React.FC = () => {
       <TimeSlotWheelPickerModal
         isOpen={isSlotPickerOpen}
         onClose={() => setIsSlotPickerOpen(false)}
+        serviceId={product?.id}
         serviceTitle={product?.title || ''}
         price={product?.price || 0}
         supportedBookingModes={

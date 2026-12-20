@@ -134,17 +134,23 @@ export const CheckoutDrawer: React.FC<CheckoutDrawerProps> = ({ isOpen, onClose,
   const [showCharges, setShowCharges] = useState(false);
   const addrSectionRef = React.useRef<HTMLDivElement>(null);
 
-  // Sync selected address to the current default address whenever drawer opens or default changes
+  // Sync selected address to any explicit Service Booking address first, otherwise default address
   const defaultAddrId = React.useMemo(
     () => addresses.find((a) => a.isDefault)?.id || addresses[0]?.id || '',
     [addresses]
   );
+  const serviceSelectedAddrId = React.useMemo(() => {
+    const svc = cart.find((it) => it.product?.specs?.['Selected Address ID']);
+    const id = svc?.product?.specs?.['Selected Address ID'];
+    return id && addresses.some((a) => a.id === id) ? id : '';
+  }, [cart, addresses]);
   React.useEffect(() => {
     if (!isOpen) return;
-    if (defaultAddrId) {
-      setSelectedAddress(defaultAddrId);
+    const preferred = serviceSelectedAddrId || defaultAddrId;
+    if (preferred) {
+      setSelectedAddress(preferred);
     }
-  }, [isOpen, defaultAddrId]);
+  }, [isOpen, serviceSelectedAddrId, defaultAddrId]);
 
   React.useEffect(() => {
     if (!isAddingAddress || addrSearchQuery.trim().length < 2) {

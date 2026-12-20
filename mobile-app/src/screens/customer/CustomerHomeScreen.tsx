@@ -448,6 +448,7 @@ const CustomerHomeContent: React.FC = () => {
       'Booking Mode': slotData.mode,
       'Scheduled Slot': slotLabel,
     };
+    if (slotData.selectedAddressId) nextSpecs['Selected Address ID'] = slotData.selectedAddressId;
     if (slotData.addressDetails) nextSpecs['Service Address'] = slotData.addressDetails;
     if (slotData.contactPhone) nextSpecs['Contact Phone'] = slotData.contactPhone;
     if (slotData.whatsappPhone) nextSpecs['WhatsApp Number'] = slotData.whatsappPhone;

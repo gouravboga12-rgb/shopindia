@@ -452,6 +452,7 @@ export const CartPage: React.FC = () => {
         ...editingServiceForSlot.specs,
         'Scheduled Slot': formattedSlot,
         'Booking Mode': isInstant ? 'instant' : 'scheduled',
+        'Selected Address ID': slotData.selectedAddressId || '',
         'Address Details': slotData.addressDetails || '',
         'Customer Phone': slotData.contactPhone || '',
         'Customer WhatsApp': slotData.whatsappPhone || '',
@@ -1209,6 +1210,7 @@ export const CartPage: React.FC = () => {
       <TimeSlotWheelPickerModal
         isOpen={!!editingServiceForSlot}
         onClose={() => setEditingServiceForSlot(null)}
+        serviceId={editingServiceForSlot?.id}
         serviceTitle={editingServiceForSlot?.title || ''}
         price={editingServiceForSlot?.price || 0}
         supportedBookingModes={

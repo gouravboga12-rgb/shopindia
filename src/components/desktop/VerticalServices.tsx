@@ -134,6 +134,7 @@ export const VerticalServices: React.FC = () => {
         ...selectedServiceForBooking.specs,
         'Scheduled Slot': formattedSlot,
         'Booking Mode': isInstant ? 'instant' : 'scheduled',
+        'Selected Address ID': slotData?.selectedAddressId || '',
         'Address Details': slotData?.addressDetails || '',
         'Customer Phone': slotData?.contactPhone || '',
         'Customer WhatsApp': slotData?.whatsappPhone || '',
@@ -442,6 +443,7 @@ export const VerticalServices: React.FC = () => {
       <TimeSlotWheelPickerModal
         isOpen={!!selectedServiceForBooking}
         onClose={() => setSelectedServiceForBooking(null)}
+        serviceId={selectedServiceForBooking?.id}
         serviceTitle={selectedServiceForBooking?.title || ''}
         price={selectedServiceForBooking?.price || 0}
         supportedBookingModes={

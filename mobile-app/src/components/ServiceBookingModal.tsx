@@ -37,6 +37,7 @@ export interface ServiceBookingConfirmation {
   mode: 'instant' | 'scheduled';
   date: string;
   time: string;
+  selectedAddressId?: string;
   addressDetails: string;
   contactPhone: string;
   whatsappPhone: string;
@@ -87,6 +88,11 @@ export const ServiceBookingModal: React.FC<Props> = ({
     : 'both';
 
   const [bookingMode, setBookingMode] = useState<'instant' | 'scheduled'>('instant');
+  const [savedAddresses, setSavedAddresses] = useState<any[]>([]);
+  const [selectedAddrId, setSelectedAddrId] = useState<string>('__current__');
+  const [showAddressPicker, setShowAddressPicker] = useState(false);
+  const [checkingServiceability, setCheckingServiceability] = useState(false);
+  const [isSelectedAddrServiceable, setIsSelectedAddrServiceable] = useState<boolean | null>(null);
   const [addressDetails, setAddressDetails] = useState('');
   const [contactPhone, setContactPhone] = useState('');
   const [whatsappPhone, setWhatsappPhone] = useState('');
@@ -126,7 +132,9 @@ export const ServiceBookingModal: React.FC<Props> = ({
     setSelectedMinute('00');
     setSelectedPeriod('AM');
     setPickerOpen(null);
-    setAddressDetails(service.specs?.['Service Address'] || '');
+    setShowAddressPicker(false);
+    setAddressDetails('');
+    setSelectedAddrId('__current__');
     setContactPhone(service.specs?.['Contact Phone'] || user?.phone || '');
     setWhatsappPhone(service.specs?.['WhatsApp Number'] || user?.phone || '');
     setSpecialNotes(service.specs?.['Special Notes'] || '');
@@ -137,21 +145,88 @@ export const ServiceBookingModal: React.FC<Props> = ({
         .get<{ addresses?: any[] }>('/api/customer/addresses')
         .then((res) => {
           const list = Array.isArray(res?.addresses) ? res.addresses : [];
-          const def = list.find((a) => a.isDefault) || list[0];
-          if (def?.line1) {
-            const full = `${def.line1}${def.line2 ? ', ' + def.line2 : ''}${
-              def.landmark ? ', Landmark: ' + def.landmark : ''
-            }`;
-            setAddressDetails((prev) => prev || full);
-          }
-          if (def?.mobile) {
-            setContactPhone((prev) => prev || def.mobile);
-            setWhatsappPhone((prev) => prev || def.mobile);
+          setSavedAddresses(list);
+          if (list.length > 0) {
+            const def = list.find((a) => a.isDefault) || list[0];
+            if (def?.id) {
+              setSelectedAddrId(def.id);
+              if (def.mobile) {
+                setContactPhone(def.mobile);
+                setWhatsappPhone(def.mobile);
+              }
+            }
           }
         })
-        .catch(() => {});
+        .catch(() => setSavedAddresses([]));
+    } else {
+      setSavedAddresses([]);
     }
   }, [visible, service?.id, supportedBookingModes, user?.phone, isAuthenticated, isGuest, refreshOperatingStatus]);
+
+  const selectedAddrObj = useMemo(
+    () => (selectedAddrId !== '__current__' ? savedAddresses.find((a) => a.id === selectedAddrId) || null : null),
+    [savedAddresses, selectedAddrId]
+  );
+
+  // Live technician availability check for the chosen saved address (or current header location)
+  useEffect(() => {
+    if (!visible || !service) return;
+    const params = new URLSearchParams({ vertical: 'services' });
+    if (selectedAddrObj) {
+      if (selectedAddrObj.latitude != null && selectedAddrObj.longitude != null) {
+        params.set('lat', String(selectedAddrObj.latitude));
+        params.set('lng', String(selectedAddrObj.longitude));
+      }
+      if (selectedAddrObj.city) params.set('city', selectedAddrObj.city);
+      if (selectedAddrObj.pincode) params.set('pincode', selectedAddrObj.pincode);
+    } else {
+      if (selectedLocation?.lat != null && selectedLocation?.lng != null) {
+        params.set('lat', String(selectedLocation.lat));
+        params.set('lng', String(selectedLocation.lng));
+      }
+      if (selectedLocation?.city) params.set('city', selectedLocation.city);
+      if (selectedLocation?.pincode) params.set('pincode', selectedLocation.pincode);
+    }
+
+    let cancelled = false;
+    const controller = new AbortController();
+    setCheckingServiceability(true);
+    api
+      .get<any[]>(`/api/products?${params.toString()}`, { signal: controller.signal })
+      .then((list) => {
+        if (cancelled) return;
+        const arr = Array.isArray(list) ? list : [];
+        const match = arr.find((p) => p.id === service.id);
+        setIsSelectedAddrServiceable(
+          match ? match.isServiceAvailable !== false : arr.some((p) => p.isServiceAvailable !== false)
+        );
+      })
+      .catch((err: any) => {
+        if (!cancelled && err?.name !== 'AbortError') {
+          setIsSelectedAddrServiceable(null);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setCheckingServiceability(false);
+      });
+
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [
+    visible,
+    service?.id,
+    selectedAddrObj?.id,
+    selectedAddrObj?.latitude,
+    selectedAddrObj?.longitude,
+    selectedAddrObj?.city,
+    selectedAddrObj?.pincode,
+    selectedLocation?.lat,
+    selectedLocation?.lng,
+    selectedLocation?.city,
+    selectedLocation?.pincode,
+  ]);
 
   const currentDateOption = dateOptions[selectedDateIdx] || dateOptions[0];
   const formattedSelectedTime = `${selectedHour}:${selectedMinute} ${selectedPeriod}`;
@@ -249,7 +324,7 @@ export const ServiceBookingModal: React.FC<Props> = ({
   };
 
   const handleConfirm = () => {
-    if (!service) return;
+    if (!service || isSelectedAddrServiceable === false) return;
     if (bookingMode === 'instant') {
       if (isShuttersDown) {
         setOperatingModalOpen(true);
@@ -259,6 +334,7 @@ export const ServiceBookingModal: React.FC<Props> = ({
         mode: 'instant',
         date: 'Today',
         time: 'Instant Match (15–30 Min ETA)',
+        selectedAddressId: selectedAddrObj?.id,
         addressDetails: addressDetails.trim(),
         contactPhone: contactPhone.trim(),
         whatsappPhone: whatsappPhone.trim(),
@@ -270,6 +346,7 @@ export const ServiceBookingModal: React.FC<Props> = ({
         mode: 'scheduled',
         date: `${currentDateOption.label} (${currentDateOption.subLabel})`,
         time: formattedSelectedTime,
+        selectedAddressId: selectedAddrObj?.id,
         addressDetails: addressDetails.trim(),
         contactPhone: contactPhone.trim(),
         whatsappPhone: whatsappPhone.trim(),
@@ -368,25 +445,147 @@ export const ServiceBookingModal: React.FC<Props> = ({
               </View>
             )}
 
-            {/* Auto-Location & Contact Info Card */}
+            {/* Unified Saved Address Picker & Contact Info Card */}
             <View style={styles.locationCard}>
               <View style={styles.locationTop}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
                   <MapPin size={12} color="#FF6B00" />
                   <Text style={styles.microLabel}>SERVICE LOCATION</Text>
                 </View>
-                <View style={styles.autoBadge}>
-                  <Text style={styles.autoBadgeTxt}>Auto-Fetched</Text>
-                </View>
+                {savedAddresses.length > 0 ? (
+                  <TouchableOpacity
+                    onPress={() => setShowAddressPicker((v) => !v)}
+                    style={styles.changeBtn}
+                  >
+                    <Text style={styles.changeBtnTxt}>
+                      {showAddressPicker ? 'Done' : 'Change'}
+                    </Text>
+                    <ChevronDown
+                      size={12}
+                      color="#115E59"
+                      style={showAddressPicker ? { transform: [{ rotate: '180deg' }] } : undefined}
+                    />
+                  </TouchableOpacity>
+                ) : (
+                  <View style={styles.autoBadge}>
+                    <Text style={styles.autoBadgeTxt}>Auto-Fetched</Text>
+                  </View>
+                )}
               </View>
-              <Text style={styles.locationValue} numberOfLines={2}>
-                {selectedLocation?.label || 'Detecting address...'}
-              </Text>
+
+              {selectedAddrObj ? (
+                <View style={{ gap: 4 }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                    <View style={styles.addrTypePill}>
+                      <Text style={styles.addrTypePillTxt}>
+                        {(selectedAddrObj.label || 'Saved').toUpperCase()}
+                      </Text>
+                    </View>
+                    {selectedAddrObj.isDefault && (
+                      <View style={styles.defaultPill}>
+                        <Text style={styles.defaultPillTxt}>Default</Text>
+                      </View>
+                    )}
+                  </View>
+                  <Text style={styles.locationValue}>
+                    {[selectedAddrObj.line1, selectedAddrObj.line2, selectedAddrObj.city, selectedAddrObj.pincode]
+                      .filter(Boolean)
+                      .join(', ')}
+                  </Text>
+                </View>
+              ) : (
+                <View style={{ gap: 4 }}>
+                  <View style={styles.currentLocPill}>
+                    <Text style={styles.currentLocPillTxt}>Current Location</Text>
+                  </View>
+                  <Text style={styles.locationValue}>
+                    {selectedLocation?.label || 'Detecting address...'}
+                  </Text>
+                </View>
+              )}
+
+              {/* Live Technician Coverage Status for Selected Address */}
+              {checkingServiceability ? (
+                <Text style={styles.checkingTxt}>Checking technician coverage at this address...</Text>
+              ) : isSelectedAddrServiceable === true ? (
+                <View style={styles.availPill}>
+                  <Check size={11} color="#047857" />
+                  <Text style={styles.availPillTxt}>Technician Available Here</Text>
+                </View>
+              ) : isSelectedAddrServiceable === false ? (
+                <View style={styles.unavailBox}>
+                  <AlertCircle size={13} color="#D97706" style={{ marginTop: 1 }} />
+                  <Text style={styles.unavailTxt}>
+                    Service not available at this saved address — tap Change to pick another address.
+                  </Text>
+                </View>
+              ) : null}
+
+              {/* Expandable Saved Addresses List */}
+              {showAddressPicker && savedAddresses.length > 0 && (
+                <View style={styles.addrDropdown}>
+                  {savedAddresses.map((addr, idx) => {
+                    const active = selectedAddrObj?.id === addr.id;
+                    return (
+                      <TouchableOpacity
+                        key={addr.id}
+                        onPress={() => {
+                          setSelectedAddrId(addr.id);
+                          if (addr.mobile) {
+                            setContactPhone(addr.mobile);
+                            setWhatsappPhone(addr.mobile);
+                          }
+                          setShowAddressPicker(false);
+                        }}
+                        style={[
+                          styles.addrRow,
+                          active && styles.addrRowActive,
+                          idx < savedAddresses.length && styles.addrRowBorder,
+                        ]}
+                      >
+                        <MapPin
+                          size={14}
+                          color={active ? '#0F766E' : '#94A3B8'}
+                          style={{ marginTop: 2 }}
+                        />
+                        <View style={{ flex: 1, gap: 1 }}>
+                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                            <Text style={styles.addrRowTitle}>{addr.label || 'Address'}</Text>
+                            {addr.isDefault && (
+                              <Text style={styles.addrRowDefault}>Default</Text>
+                            )}
+                          </View>
+                          <Text style={styles.addrRowSub} numberOfLines={2}>
+                            {[addr.line1, addr.line2, addr.city, addr.pincode].filter(Boolean).join(', ')}
+                          </Text>
+                        </View>
+                        {active && <Check size={15} color="#0F766E" />}
+                      </TouchableOpacity>
+                    );
+                  })}
+                  <TouchableOpacity
+                    onPress={() => {
+                      setSelectedAddrId('__current__');
+                      setShowAddressPicker(false);
+                    }}
+                    style={[styles.addrRow, !selectedAddrObj && styles.addrRowCurrentActive]}
+                  >
+                    <MapPin size={14} color="#2563EB" />
+                    <View style={{ flex: 1 }}>
+                      <Text style={[styles.addrRowTitle, { color: '#1D4ED8' }]}>Use Current Location</Text>
+                      <Text style={styles.addrRowSub} numberOfLines={1}>
+                        {selectedLocation?.label || 'Header GPS location'}
+                      </Text>
+                    </View>
+                    {!selectedAddrObj && <Check size={15} color="#2563EB" />}
+                  </TouchableOpacity>
+                </View>
+              )}
 
               <TextInput
                 value={addressDetails}
                 onChangeText={setAddressDetails}
-                placeholder="Flat / House No, Apartment, Landmark details (Optional)"
+                placeholder="Floor / Gate / Landmark hint (Optional)"
                 placeholderTextColor="#94A3B8"
                 style={styles.input}
               />
@@ -723,24 +922,30 @@ export const ServiceBookingModal: React.FC<Props> = ({
             </TouchableOpacity>
 
             <TouchableOpacity
-              disabled={bookingMode === 'scheduled' && hasScheduleConflict}
+              disabled={isSelectedAddrServiceable === false || (bookingMode === 'scheduled' && hasScheduleConflict)}
               onPress={handleConfirm}
               style={[
                 styles.confirmBtn,
-                bookingMode === 'instant'
+                isSelectedAddrServiceable === false
+                  ? styles.confirmDisabled
+                  : bookingMode === 'instant'
                   ? styles.confirmInstant
                   : hasScheduleConflict
                   ? styles.confirmDisabled
                   : styles.confirmScheduled,
               ]}
             >
-              {bookingMode === 'instant' ? (
+              {isSelectedAddrServiceable === false ? (
+                <MapPin size={14} color="#FFFFFF" />
+              ) : bookingMode === 'instant' ? (
                 <Zap size={14} color="#FFFFFF" fill="#FFFFFF" />
               ) : (
-                <Calendar size={14} color={hasScheduleConflict ? '#FFFFFF' : '#FFFFFF'} />
+                <Calendar size={14} color="#FFFFFF" />
               )}
               <Text style={styles.confirmTxt} numberOfLines={2}>
-                {bookingMode === 'instant'
+                {isSelectedAddrServiceable === false
+                  ? 'SWITCH TO SERVICEABLE ADDRESS'
+                  : bookingMode === 'instant'
                   ? `CONFIRM INSTANT DISPATCH (₹${price})`
                   : hasScheduleConflict
                   ? 'SELECT VALID DAYTIME HOUR'
@@ -969,6 +1174,143 @@ const styles = StyleSheet.create({
     fontSize: 9.5,
     fontWeight: '800',
     color: '#047857',
+  },
+  changeBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    backgroundColor: '#F0FDFA',
+    borderWidth: 1,
+    borderColor: '#99F6E4',
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+    borderRadius: 7,
+  },
+  changeBtnTxt: {
+    fontSize: 10.5,
+    fontWeight: '900',
+    color: '#115E59',
+  },
+  addrTypePill: {
+    backgroundColor: '#1E293B',
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 5,
+  },
+  addrTypePillTxt: {
+    fontSize: 9,
+    fontWeight: '900',
+    color: '#FFFFFF',
+    letterSpacing: 0.4,
+  },
+  defaultPill: {
+    backgroundColor: '#D1FAE5',
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 5,
+  },
+  defaultPillTxt: {
+    fontSize: 9,
+    fontWeight: '800',
+    color: '#065F46',
+  },
+  currentLocPill: {
+    alignSelf: 'flex-start',
+    backgroundColor: '#EFF6FF',
+    borderWidth: 1,
+    borderColor: '#BFDBFE',
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 5,
+  },
+  currentLocPillTxt: {
+    fontSize: 9.5,
+    fontWeight: '800',
+    color: '#1D4ED8',
+  },
+  checkingTxt: {
+    fontSize: 10.5,
+    fontWeight: '600',
+    color: '#64748B',
+  },
+  availPill: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#ECFDF5',
+    borderWidth: 1,
+    borderColor: '#A7F3D0',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 6,
+  },
+  availPillTxt: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: '#047857',
+  },
+  unavailBox: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 6,
+    backgroundColor: '#FFFBEB',
+    borderWidth: 1,
+    borderColor: '#FCD34D',
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+  },
+  unavailTxt: {
+    flex: 1,
+    fontSize: 10.5,
+    fontWeight: '700',
+    color: '#92400E',
+    lineHeight: 14.5,
+  },
+  addrDropdown: {
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    borderRadius: 12,
+    overflow: 'hidden',
+  },
+  addrRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 9,
+  },
+  addrRowBorder: {
+    borderBottomWidth: 1,
+    borderBottomColor: '#F1F5F9',
+  },
+  addrRowActive: {
+    backgroundColor: '#F0FDFA',
+  },
+  addrRowCurrentActive: {
+    backgroundColor: '#EFF6FF',
+  },
+  addrRowTitle: {
+    fontSize: 11.5,
+    fontWeight: '900',
+    color: '#0F172A',
+  },
+  addrRowDefault: {
+    fontSize: 9,
+    fontWeight: '800',
+    color: '#047857',
+    backgroundColor: '#D1FAE5',
+    paddingHorizontal: 5,
+    paddingVertical: 1,
+    borderRadius: 4,
+    overflow: 'hidden',
+  },
+  addrRowSub: {
+    fontSize: 10.5,
+    color: '#64748B',
+    lineHeight: 14,
   },
   locationValue: {
     fontSize: 12.5,
