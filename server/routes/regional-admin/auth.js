@@ -147,7 +147,7 @@ router.post('/register', async (req, res) => {
     });
   } catch (err) {
     console.error('Regional admin register error:', err);
-    res.status(500).json({ error: err.message || 'Registration failed' });
+    res.status(err.status || 500).json({ error: err.message || 'Registration failed' });
   }
 });
 
