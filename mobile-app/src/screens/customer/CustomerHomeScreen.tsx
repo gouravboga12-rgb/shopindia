@@ -39,6 +39,7 @@ import { useCart } from '../../context/CartContext';
 import { useNotifications } from '../../context/NotificationContext';
 import { COLORS } from '../../constants/theme';
 import { ProductDetailModal } from '../../components/ProductDetailModal';
+import { ServiceBookingModal, type ServiceBookingConfirmation } from '../../components/ServiceBookingModal';
 import { ScrollViewportProvider, useScrollViewport } from '../../components/AnimatedEntranceCard';
 import { VerticalShopView } from './VerticalShopView';
 import { VerticalQuickView } from './VerticalQuickView';
@@ -100,6 +101,7 @@ const CustomerHomeContent: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
   const [detailProduct, setDetailProduct] = useState<Product | null>(null);
+  const [bookingService, setBookingService] = useState<Product | null>(null);
 
   const [locModalOpen, setLocModalOpen] = useState(false);
   const [locQuery, setLocQuery] = useState('');
@@ -432,6 +434,32 @@ const CustomerHomeContent: React.FC = () => {
       return;
     }
     if (getItemQty(p.id) === 0) addToCart(p, 1);
+    setDetailProduct(null);
+    navigation.navigate('Cart');
+  };
+
+  const handleConfirmServiceBooking = (service: Product, slotData: ServiceBookingConfirmation) => {
+    const slotLabel =
+      slotData.mode === 'instant'
+        ? 'Instant Match (15–30 Min ETA)'
+        : `${slotData.date} • ${slotData.time}`;
+    const nextSpecs: Record<string, string> = {
+      ...(service.specs || {}),
+      'Booking Mode': slotData.mode,
+      'Scheduled Slot': slotLabel,
+    };
+    if (slotData.addressDetails) nextSpecs['Service Address'] = slotData.addressDetails;
+    if (slotData.contactPhone) nextSpecs['Contact Phone'] = slotData.contactPhone;
+    if (slotData.whatsappPhone) nextSpecs['WhatsApp Number'] = slotData.whatsappPhone;
+    if (slotData.notes) nextSpecs['Special Notes'] = slotData.notes;
+
+    const preparedService: Product = {
+      ...service,
+      deliveryTime: slotLabel,
+      specs: nextSpecs,
+    };
+    addToCart(preparedService, 1);
+    setBookingService(null);
     setDetailProduct(null);
     navigation.navigate('Cart');
   };
@@ -863,6 +891,7 @@ const CustomerHomeContent: React.FC = () => {
             city={selectedLocation.city}
             pincode={selectedLocation.pincode}
             onOpenService={setDetailProduct}
+            onBookService={setBookingService}
           />
         ) : (
           <VerticalShopView
@@ -900,6 +929,13 @@ const CustomerHomeContent: React.FC = () => {
         onAddToCart={(p) => addToCart(p, 1)}
         onUpdateQty={updateQty}
         onBuyNow={handleBuyNow}
+      />
+
+      <ServiceBookingModal
+        visible={Boolean(bookingService)}
+        service={bookingService}
+        onClose={() => setBookingService(null)}
+        onConfirm={handleConfirmServiceBooking}
       />
 
       <Modal visible={locModalOpen} transparent animationType="fade" onRequestClose={() => setLocModalOpen(false)}>

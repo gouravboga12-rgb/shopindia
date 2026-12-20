@@ -252,6 +252,20 @@ export const CustomerCartScreen: React.FC = () => {
     }, [loadAddresses])
   );
 
+  // Pre-fill blank Cart address/phone from ServiceBookingModal specs if provided
+  useEffect(() => {
+    const svc = items.find(
+      (it) => it.product.specs?.['Service Address'] || it.product.specs?.['Contact Phone']
+    );
+    if (!svc) return;
+    if (!addressLine.trim() && svc.product.specs?.['Service Address']) {
+      setAddressLine(svc.product.specs['Service Address']);
+    }
+    if (!phone.trim() && svc.product.specs?.['Contact Phone']) {
+      setPhone(svc.product.specs['Contact Phone']);
+    }
+  }, [items, addressLine, phone]);
+
   // Load Admin-created Active Coupons only when cart verticals change (not on every +/- qty tap)
   const cartVerticalsKey = useMemo(
     () => Array.from(new Set(items.map((it) => it.product.vertical || 'shop'))).sort().join(','),

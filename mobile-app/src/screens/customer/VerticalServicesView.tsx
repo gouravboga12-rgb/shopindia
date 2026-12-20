@@ -47,6 +47,7 @@ interface Props {
   city: string;
   pincode: string;
   onOpenService: (p: Product) => void;
+  onBookService?: (p: Product) => void;
 }
 
 function isVehicleService(p: any): boolean {
@@ -66,6 +67,7 @@ export const VerticalServicesView: React.FC<Props> = ({
   city,
   pincode,
   onOpenService,
+  onBookService,
 }) => {
   const [subType, setSubType] = useState<'all' | 'home' | 'vehicle'>('all');
   const [selectedCat, setSelectedCat] = useState<string>('All');
@@ -284,7 +286,7 @@ export const VerticalServicesView: React.FC<Props> = ({
                         </Text>
                       </TouchableOpacity>
                     ) : (
-                      <TouchableOpacity onPress={() => onOpenService(s)} style={styles.bookBtn}>
+                      <TouchableOpacity onPress={() => (onBookService || onOpenService)(s)} style={styles.bookBtn}>
                         <Calendar size={12} color={COLORS.white} />
                         <Text style={styles.bookText}>Book Slot</Text>
                       </TouchableOpacity>
