@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   Modal,
   View,
@@ -32,8 +32,14 @@ import {
   Calendar,
   Truck,
   Share2,
+  MapPin,
+  Phone,
+  MessageSquare,
+  Camera,
+  AlertCircle,
 } from 'lucide-react-native';
 import { API_BASE, api } from '../api/client';
+import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
 import { COLORS } from '../constants/theme';
 import { SafeImage, normalizeImageUri } from './SafeImage';
@@ -50,14 +56,16 @@ export function resolveImageUrl(raw?: string): string {
   return normalizeImageUri(raw, 'shop');
 }
 
-const DEFAULT_SERVICE_SLOTS = [
-  '09:00 AM - 11:00 AM',
-  '11:00 AM - 01:00 PM',
-  '02:00 PM - 04:00 PM',
-  '04:00 PM - 06:00 PM',
-];
+const QUICK_TIME_PRESETS = ['09:30 AM', '11:00 AM', '02:30 PM', '05:00 PM', '07:00 PM'];
+const MINUTE_OPTIONS = ['00', '15', '30', '45'] as const;
 
-const SERVICE_DAYS = ['Today', 'Tomorrow', 'In 2 Days'];
+interface DateOption {
+  key: string;
+  label: string;
+  subLabel: string;
+  dateObj: Date;
+  isFriday: boolean;
+}
 
 interface Props {
   product: Product | null;
@@ -82,14 +90,41 @@ export const ProductDetailModal: React.FC<Props> = ({
   onUpdateQty,
   onBuyNow,
 }) => {
+  const { user, isAuthenticated, isGuest } = useAuth();
   const { selectedLocation, getItemQty } = useCart();
   const { operatingStatus, refreshOperatingStatus } = useOperatingStatus();
   const [operatingModalOpen, setOperatingModalOpen] = useState(false);
   const [selectedVariantId, setSelectedVariantId] = useState<string | null>(null);
   const [bookingMode, setBookingMode] = useState<'instant' | 'scheduled'>('instant');
-  const [selectedDay, setSelectedDay] = useState<string>('Today');
-  const [selectedSlot, setSelectedSlot] = useState<string>(DEFAULT_SERVICE_SLOTS[0]);
+  const [selectedDateIdx, setSelectedDateIdx] = useState<number>(0);
+  const [selectedHour, setSelectedHour] = useState<string>('10');
+  const [selectedMinute, setSelectedMinute] = useState<string>('00');
+  const [selectedPeriod, setSelectedPeriod] = useState<'AM' | 'PM'>('AM');
+  const [serviceAddress, setServiceAddress] = useState('');
+  const [serviceContactPhone, setServiceContactPhone] = useState('');
+  const [serviceWhatsappPhone, setServiceWhatsappPhone] = useState('');
   const [serviceNotes, setServiceNotes] = useState('');
+
+  const dateOptions: DateOption[] = useMemo(() => {
+    const list: DateOption[] = [];
+    const today = new Date();
+    const weekdays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    for (let i = 0; i < 6; i++) {
+      const d = new Date(today);
+      d.setDate(today.getDate() + i);
+      const label = i === 0 ? 'Today' : i === 1 ? 'Tomorrow' : weekdays[d.getDay()];
+      const subLabel = `${d.getDate()} ${months[d.getMonth()]}`;
+      list.push({
+        key: `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`,
+        label,
+        subLabel,
+        dateObj: d,
+        isFriday: d.getDay() === 5,
+      });
+    }
+    return list;
+  }, [visible]);
 
   // Pincode Delivery Check state (ShopIndia only)
   const [pinCheckInput, setPinCheckInput] = useState(selectedLocation?.pincode || '');
@@ -182,12 +217,20 @@ export const ProductDetailModal: React.FC<Props> = ({
   useEffect(() => {
     if (!product) return;
     setActiveMediaIdx(0);
-    const rawSlots = (product as any).serviceSlots as string[] | undefined;
-    setBookingMode('instant');
-    setSelectedDay('Today');
-    setSelectedSlot(
-      Array.isArray(rawSlots) && rawSlots.length > 0 ? rawSlots[0] : DEFAULT_SERVICE_SLOTS[0]
-    );
+    const tagsLower = Array.isArray((product as any).tags)
+      ? (product as any).tags.map((t: any) => String(t).toLowerCase())
+      : [];
+    const initialMode: 'instant' | 'scheduled' = tagsLower.includes('scheduled_only')
+      ? 'scheduled'
+      : 'instant';
+    setBookingMode(initialMode);
+    setSelectedDateIdx(0);
+    setSelectedHour('10');
+    setSelectedMinute('00');
+    setSelectedPeriod('AM');
+    setServiceAddress(product.specs?.['Service Address'] || '');
+    setServiceContactPhone(product.specs?.['Contact Phone'] || user?.phone || '');
+    setServiceWhatsappPhone(product.specs?.['WhatsApp Number'] || user?.phone || '');
     setServiceNotes(product.specs?.['Special Notes'] || '');
     setRxUrl(product.specs?.['Prescription URL'] || '');
     setRxPatientName(product.specs?.['Patient Name'] || '');
@@ -202,7 +245,114 @@ export const ProductDetailModal: React.FC<Props> = ({
     if (visible && (product.vertical === 'quick' || product.vertical === 'services')) {
       refreshOperatingStatus();
     }
-  }, [product?.id, visible, refreshOperatingStatus]);
+    if (visible && product.vertical === 'services' && isAuthenticated && !isGuest) {
+      api
+        .get<{ addresses?: any[] }>('/api/customer/addresses')
+        .then((res) => {
+          const list = Array.isArray(res?.addresses) ? res.addresses : [];
+          const def = list.find((a) => a.isDefault) || list[0];
+          if (def?.line1) {
+            const full = `${def.line1}${def.line2 ? ', ' + def.line2 : ''}${def.landmark ? ', Landmark: ' + def.landmark : ''}`;
+            setServiceAddress((prev) => prev || full);
+          }
+          if (def?.mobile) {
+            setServiceContactPhone((prev) => prev || def.mobile);
+            setServiceWhatsappPhone((prev) => prev || def.mobile);
+          }
+        })
+        .catch(() => {});
+    }
+  }, [product?.id, visible, refreshOperatingStatus, user?.phone, isAuthenticated, isGuest]);
+
+  const currentDateOption = dateOptions[selectedDateIdx] || dateOptions[0];
+  const formattedSelectedTime = `${selectedHour}:${selectedMinute} ${selectedPeriod}`;
+
+  const getSelectedTimeMinutes = () => {
+    let h = parseInt(selectedHour, 10);
+    const m = parseInt(selectedMinute, 10);
+    if (selectedPeriod === 'PM' && h < 12) h += 12;
+    if (selectedPeriod === 'AM' && h === 12) h = 0;
+    return h * 60 + m;
+  };
+
+  const isFridayBreakConfigured = Boolean(
+    operatingStatus?.fridayBreak?.isEnabled &&
+      (!operatingStatus?.fridayBreak?.verticals ||
+        operatingStatus.fridayBreak.verticals === 'both' ||
+        operatingStatus.fridayBreak.verticals === 'services')
+  );
+
+  const scheduleConflict = useMemo(() => {
+    if (!product || product.vertical !== 'services' || bookingMode !== 'scheduled') {
+      return { hasConflict: false, reason: '', windowLabel: '' };
+    }
+    const selMin = getSelectedTimeMinutes();
+
+    // 1. Friday Prayer Break
+    if (currentDateOption?.isFriday && isFridayBreakConfigured) {
+      const fs = (operatingStatus?.fridayBreak?.start || '12:00').split(':').map(Number);
+      const fe = (operatingStatus?.fridayBreak?.end || '14:00').split(':').map(Number);
+      const fStartMin = fs[0] * 60 + (fs[1] || 0);
+      const fEndMin = fe[0] * 60 + (fe[1] || 0);
+      if (selMin >= fStartMin && selMin < fEndMin) {
+        return {
+          hasConflict: true,
+          reason: operatingStatus?.fridayBreak?.title || 'Friday Prayer Break (Jummah)',
+          windowLabel: `${operatingStatus?.fridayBreak?.formattedStart || '12:00 PM'} – ${operatingStatus?.fridayBreak?.formattedEnd || '02:00 PM'} IST`,
+        };
+      }
+    }
+
+    // 2. Midnight Blackout
+    const isMidnightEnabled = Boolean(
+      operatingStatus?.midnightBlackout?.isEnabled &&
+        (!operatingStatus?.midnightBlackout?.verticals ||
+          operatingStatus.midnightBlackout.verticals === 'both' ||
+          operatingStatus.midnightBlackout.verticals === 'services')
+    );
+    if (isMidnightEnabled) {
+      const ms = (operatingStatus?.midnightBlackout?.start || '23:00').split(':').map(Number);
+      const me = (operatingStatus?.midnightBlackout?.end || '07:00').split(':').map(Number);
+      const mStartMin = ms[0] * 60 + (ms[1] || 0);
+      const mEndMin = me[0] * 60 + (me[1] || 0);
+      const inBlackout =
+        mStartMin > mEndMin
+          ? selMin >= mStartMin || selMin < mEndMin
+          : selMin >= mStartMin && selMin < mEndMin;
+      if (inBlackout) {
+        return {
+          hasConflict: true,
+          reason: operatingStatus?.midnightBlackout?.title || 'Overnight Operations Closed',
+          windowLabel: `${operatingStatus?.midnightBlackout?.formattedStart || '11:00 PM'} – ${operatingStatus?.midnightBlackout?.formattedEnd || '07:00 AM'} IST`,
+        };
+      }
+    }
+
+    // 3. Past-Time Safeguard (Today: must be >= 45 mins ahead)
+    if (selectedDateIdx === 0) {
+      const now = new Date();
+      const nowMin = now.getHours() * 60 + now.getMinutes();
+      if (selMin <= nowMin + 45) {
+        return {
+          hasConflict: true,
+          reason: 'Selected time has passed or is within 45 mins',
+          windowLabel: 'Choose a time at least 45 mins ahead, or switch to ⚡ Instant Match (15–30m)',
+        };
+      }
+    }
+
+    return { hasConflict: false, reason: '', windowLabel: '' };
+  }, [
+    product,
+    bookingMode,
+    currentDateOption?.isFriday,
+    isFridayBreakConfigured,
+    operatingStatus,
+    selectedDateIdx,
+    selectedHour,
+    selectedMinute,
+    selectedPeriod,
+  ]);
 
   if (!product) return null;
 
@@ -251,10 +401,14 @@ export const ProductDetailModal: React.FC<Props> = ({
     effectiveProduct.originalPrice > effectiveProduct.price
       ? Math.round(((effectiveProduct.originalPrice - effectiveProduct.price) / effectiveProduct.originalPrice) * 100)
       : 0;
-  const serviceSlots =
-    Array.isArray((product as any).serviceSlots) && (product as any).serviceSlots.length > 0
-      ? ((product as any).serviceSlots as string[])
-      : DEFAULT_SERVICE_SLOTS;
+  const tagsLower = Array.isArray((product as any).tags)
+    ? (product as any).tags.map((t: any) => String(t).toLowerCase())
+    : [];
+  const supportedBookingModes: 'both' | 'instant' | 'scheduled' = tagsLower.includes('instant_only')
+    ? 'instant'
+    : tagsLower.includes('scheduled_only')
+    ? 'scheduled'
+    : 'both';
 
   const isService = product.vertical === 'services';
   const isQuick = product.vertical === 'quick';
@@ -264,10 +418,22 @@ export const ProductDetailModal: React.FC<Props> = ({
     ? getActiveBreakState(operatingStatus, 'services')
     : { isShuttersDown: false };
 
-  const scheduledConflict =
-    isService && bookingMode === 'scheduled'
-      ? getServiceSlotConflict(operatingStatus, selectedDay, selectedSlot)
-      : { hasConflict: false, reason: '', windowLabel: '' };
+  const scheduledConflict = scheduleConflict;
+
+  const stepHour = (delta: number) => {
+    let h = parseInt(selectedHour, 10) + delta;
+    if (h > 12) h = 1;
+    if (h < 1) h = 12;
+    setSelectedHour(String(h).padStart(2, '0'));
+  };
+
+  const applyTimePreset = (preset: string) => {
+    const match = preset.match(/(\d{1,2}):(\d{2})\s*(AM|PM)/i);
+    if (!match) return;
+    setSelectedHour(match[1].padStart(2, '0'));
+    setSelectedMinute(match[2]);
+    setSelectedPeriod(match[3].toUpperCase() as 'AM' | 'PM');
+  };
 
   const showRxSection = Boolean(product.requiresPrescription || product.prescriptionOptional);
   const outOfStock = Boolean(effectiveProduct.isOutOfStock || (typeof effectiveProduct.stock === 'number' && effectiveProduct.stock <= 0));
@@ -281,10 +447,10 @@ export const ProductDetailModal: React.FC<Props> = ({
     }).catch(() => {});
   };
 
-  const handleUploadRx = async () => {
+  const handleUploadRx = async (source: 'camera' | 'gallery' = 'gallery') => {
     setUploadingRx(true);
     try {
-      const asset = await pickImageWithFallback('gallery', {
+      const asset = await pickImageWithFallback(source, {
         quality: 0.85,
         base64: false,
       });
@@ -342,11 +508,14 @@ export const ProductDetailModal: React.FC<Props> = ({
     if (isService) {
       const slotLabel =
         bookingMode === 'instant'
-          ? 'Instant Arrival (Within 45 mins)'
-          : `${selectedDay} • ${selectedSlot}`;
+          ? 'Instant Match (15–30 Min ETA)'
+          : `${currentDateOption.label} (${currentDateOption.subLabel}) • ${formattedSelectedTime}`;
       deliveryTime = slotLabel;
       nextSpecs['Booking Mode'] = bookingMode;
       nextSpecs['Scheduled Slot'] = slotLabel;
+      if (serviceAddress.trim()) nextSpecs['Service Address'] = serviceAddress.trim();
+      if (serviceContactPhone.trim()) nextSpecs['Contact Phone'] = serviceContactPhone.trim();
+      if (serviceWhatsappPhone.trim()) nextSpecs['WhatsApp Number'] = serviceWhatsappPhone.trim();
       if (serviceNotes.trim()) nextSpecs['Special Notes'] = serviceNotes.trim();
     }
 
@@ -619,93 +788,127 @@ export const ProductDetailModal: React.FC<Props> = ({
               </View>
             )}
 
-            {/* Doorstep Service Booking Mode & Time-Slot Selector */}
+            {/* Doorstep Service Booking Mode & Time-Slot Selector (Cloned from Website TimeSlotWheelPickerModal) */}
             {isService && (
               <View style={styles.sectionBox}>
                 <View style={styles.rowIcon}>
-                  <Calendar size={15} color={COLORS.quickGreen} />
-                  <Text style={styles.sectionTitle}>Booking Mode & Preferred Slot</Text>
+                  <Calendar size={15} color="#0F766E" />
+                  <Text style={styles.sectionTitle}>Booking Mode & Doorstep Details</Text>
                 </View>
 
-                <View style={styles.modeRow}>
-                  <TouchableOpacity
-                    onPress={() => setBookingMode('instant')}
-                    style={[styles.modeChip, bookingMode === 'instant' && styles.modeChipActive]}
-                  >
-                    <Text
+                {supportedBookingModes === 'both' && (
+                  <View style={styles.modeRow}>
+                    <TouchableOpacity
+                      onPress={() => setBookingMode('instant')}
                       style={[
-                        styles.modeChipTxt,
-                        bookingMode === 'instant' && { color: COLORS.white },
+                        styles.modeChip,
+                        bookingMode === 'instant' && { backgroundColor: '#FF6B00', borderColor: '#FF6B00' },
                       ]}
                     >
-                      ⚡ Instant (~45 mins)
-                    </Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    onPress={() => setBookingMode('scheduled')}
-                    style={[styles.modeChip, bookingMode === 'scheduled' && styles.modeChipActive]}
-                  >
-                    <Text
+                      <Text
+                        style={[
+                          styles.modeChipTxt,
+                          bookingMode === 'instant' && { color: COLORS.white },
+                        ]}
+                      >
+                        ⚡ Instant Match (15–30m)
+                      </Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      onPress={() => setBookingMode('scheduled')}
                       style={[
-                        styles.modeChipTxt,
-                        bookingMode === 'scheduled' && { color: COLORS.white },
+                        styles.modeChip,
+                        bookingMode === 'scheduled' && { backgroundColor: '#0F766E', borderColor: '#0F766E' },
                       ]}
                     >
-                      📅 Schedule Time Slot
-                    </Text>
-                  </TouchableOpacity>
-                </View>
+                      <Text
+                        style={[
+                          styles.modeChipTxt,
+                          bookingMode === 'scheduled' && { color: COLORS.white },
+                        ]}
+                      >
+                        📅 Schedule for Later
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
+                )}
 
-                {bookingMode === 'scheduled' && (
-                  <>
-                    <View style={[styles.slotGrid, { marginTop: 8 }]}>
-                      {SERVICE_DAYS.map((day) => (
-                        <TouchableOpacity
-                          key={day}
-                          onPress={() => setSelectedDay(day)}
-                          style={[styles.slotChip, selectedDay === day && styles.slotChipActive]}
-                        >
-                          <Text
-                            style={[
-                              styles.slotChipText,
-                              selectedDay === day && styles.slotChipTextActive,
-                            ]}
-                          >
-                            {day}
-                          </Text>
-                        </TouchableOpacity>
-                      ))}
+                {/* Auto-Location & Contact Info (Both Instant & Scheduled) */}
+                <View style={styles.svcLocationCard}>
+                  <View style={styles.svcLocHeader}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                      <MapPin size={12} color="#FF6B00" />
+                      <Text style={styles.svcMicroLabel}>SERVICE LOCATION</Text>
                     </View>
-                    <View style={[styles.slotGrid, { marginTop: 8 }]}>
-                      {serviceSlots.map((slot) => (
-                        <TouchableOpacity
-                          key={slot}
-                          onPress={() => setSelectedSlot(slot)}
-                          style={[styles.slotChip, selectedSlot === slot && styles.slotChipActive]}
-                        >
-                          <Text
-                            style={[
-                              styles.slotChipText,
-                              selectedSlot === slot && styles.slotChipTextActive,
-                            ]}
-                          >
-                            {slot}
-                          </Text>
-                        </TouchableOpacity>
-                      ))}
+                    <View style={styles.autoFetchPill}>
+                      <Text style={styles.autoFetchTxt}>Auto-Fetched</Text>
                     </View>
-                    {scheduledConflict.hasConflict && (
-                      <View style={styles.slotConflictBox}>
-                        <Text style={styles.slotConflictTxt}>
-                          ⏸ {scheduledConflict.reason} ({scheduledConflict.windowLabel} IST) — please pick another slot.
-                        </Text>
+                  </View>
+                  <Text style={styles.svcLocValue} numberOfLines={2}>
+                    {selectedLocation?.label || 'Detecting location...'}
+                  </Text>
+
+                  <TextInput
+                    value={serviceAddress}
+                    onChangeText={setServiceAddress}
+                    placeholder="Flat / House No, Apartment, Landmark (Optional)"
+                    placeholderTextColor={COLORS.slate}
+                    style={styles.input}
+                  />
+
+                  <View style={styles.svcPhoneRow}>
+                    <View style={{ flex: 1 }}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 4 }}>
+                        <Phone size={10} color={COLORS.slate} />
+                        <Text style={styles.svcMicroLabel}>CONTACT PHONE</Text>
                       </View>
-                    )}
-                  </>
+                      <TextInput
+                        value={serviceContactPhone}
+                        onChangeText={setServiceContactPhone}
+                        placeholder="+91 Mobile number"
+                        placeholderTextColor={COLORS.slate}
+                        keyboardType="phone-pad"
+                        style={styles.input}
+                      />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 4 }}>
+                        <MessageSquare size={10} color={COLORS.quickGreen} />
+                        <Text style={styles.svcMicroLabel}>WHATSAPP</Text>
+                      </View>
+                      <TextInput
+                        value={serviceWhatsappPhone}
+                        onChangeText={setServiceWhatsappPhone}
+                        placeholder="+91 WhatsApp"
+                        placeholderTextColor={COLORS.slate}
+                        keyboardType="phone-pad"
+                        style={styles.input}
+                      />
+                    </View>
+                  </View>
+                </View>
+
+                {bookingMode === 'instant' && (
+                  <View style={styles.instantInfoCard}>
+                    <View style={styles.instantIconBox}>
+                      <Text style={{ fontSize: 18 }}>⚡</Text>
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                        <Text style={styles.instantTitle}>Instant Match Active</Text>
+                        <View style={styles.etaOrangePill}>
+                          <Text style={styles.etaOrangeTxt}>15–30 MIN ETA</Text>
+                        </View>
+                      </View>
+                      <Text style={styles.instantDesc}>
+                        Broadcasted immediately to verified technicians nearby with live GPS tracking.
+                      </Text>
+                    </View>
+                  </View>
                 )}
 
                 {bookingMode === 'instant' && isShuttersDown && (
-                  <View style={{ marginTop: 8 }}>
+                  <View style={{ marginTop: 4 }}>
                     <OperatingShuttersBanner
                       status={operatingStatus}
                       vertical="services"
@@ -714,16 +917,146 @@ export const ProductDetailModal: React.FC<Props> = ({
                   </View>
                 )}
 
+                {bookingMode === 'scheduled' && (
+                  <View style={{ gap: 10, marginTop: 4 }}>
+                    {/* 1. 6-Day Dynamic Date Selector */}
+                    <View style={{ gap: 6 }}>
+                      <Text style={styles.svcStepTitle}>1. Select Preferred Date</Text>
+                      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+                        {dateOptions.map((opt, idx) => {
+                          const isSelected = selectedDateIdx === idx;
+                          return (
+                            <TouchableOpacity
+                              key={opt.key}
+                              onPress={() => setSelectedDateIdx(idx)}
+                              style={[
+                                styles.datePill,
+                                isSelected && styles.datePillActive,
+                              ]}
+                            >
+                              <Text style={[styles.datePillTop, isSelected && { color: COLORS.white }]}>
+                                {opt.label}
+                              </Text>
+                              <Text style={[styles.datePillSub, isSelected && { color: '#CCFBF1' }]}>
+                                {opt.subLabel}
+                              </Text>
+                              {opt.isFriday && isFridayBreakConfigured && (
+                                <Text style={[styles.friTag, isSelected && { color: COLORS.white, backgroundColor: 'rgba(255,255,255,0.2)' }]}>
+                                  🕌 Fri
+                                </Text>
+                              )}
+                            </TouchableOpacity>
+                          );
+                        })}
+                      </ScrollView>
+                    </View>
+
+                    {/* 2. Dynamic Custom Time Picker + Quick Presets */}
+                    <View style={{ gap: 6 }}>
+                      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <Text style={styles.svcStepTitle}>2. Choose Arrival Time</Text>
+                        <Text style={styles.selectedTimeBadge}>{formattedSelectedTime}</Text>
+                      </View>
+
+                      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
+                        {QUICK_TIME_PRESETS.map((preset) => {
+                          const activePreset = formattedSelectedTime === preset;
+                          return (
+                            <TouchableOpacity
+                              key={preset}
+                              onPress={() => applyTimePreset(preset)}
+                              style={[styles.presetChip, activePreset && styles.presetChipActive]}
+                            >
+                              <Text style={[styles.presetChipTxt, activePreset && { color: COLORS.white }]}>
+                                {preset}
+                              </Text>
+                            </TouchableOpacity>
+                          );
+                        })}
+                      </ScrollView>
+
+                      <View style={styles.timeWheelCard}>
+                        {/* Hour Stepper */}
+                        <View style={styles.wheelCol}>
+                          <Text style={styles.wheelLabel}>HOUR</Text>
+                          <View style={styles.wheelStepper}>
+                            <TouchableOpacity onPress={() => stepHour(-1)} style={styles.wheelStepBtn}>
+                              <Minus size={14} color={COLORS.navy} />
+                            </TouchableOpacity>
+                            <Text style={styles.wheelValue}>{selectedHour}</Text>
+                            <TouchableOpacity onPress={() => stepHour(1)} style={styles.wheelStepBtn}>
+                              <Plus size={14} color={COLORS.navy} />
+                            </TouchableOpacity>
+                          </View>
+                        </View>
+
+                        <Text style={styles.wheelColon}>:</Text>
+
+                        {/* Minute Pills */}
+                        <View style={[styles.wheelCol, { flex: 1.5 }]}>
+                          <Text style={styles.wheelLabel}>MIN</Text>
+                          <View style={styles.minRow}>
+                            {MINUTE_OPTIONS.map((m) => (
+                              <TouchableOpacity
+                                key={m}
+                                onPress={() => setSelectedMinute(m)}
+                                style={[styles.minChip, selectedMinute === m && styles.minChipActive]}
+                              >
+                                <Text style={[styles.minChipTxt, selectedMinute === m && { color: COLORS.white }]}>
+                                  {m}
+                                </Text>
+                              </TouchableOpacity>
+                            ))}
+                          </View>
+                        </View>
+
+                        {/* AM / PM Toggle */}
+                        <View style={styles.wheelCol}>
+                          <Text style={styles.wheelLabel}>PERIOD</Text>
+                          <View style={styles.periodCol}>
+                            {(['AM', 'PM'] as const).map((p) => (
+                              <TouchableOpacity
+                                key={p}
+                                onPress={() => setSelectedPeriod(p)}
+                                style={[styles.periodBtn, selectedPeriod === p && styles.periodBtnActive]}
+                              >
+                                <Text style={[styles.periodTxt, selectedPeriod === p && { color: COLORS.white }]}>
+                                  {p}
+                                </Text>
+                              </TouchableOpacity>
+                            ))}
+                          </View>
+                        </View>
+                      </View>
+                    </View>
+
+                    {scheduledConflict.hasConflict && (
+                      <View style={styles.slotConflictBox}>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                          <AlertCircle size={14} color="#B91C1C" />
+                          <Text style={[styles.slotConflictTxt, { color: '#B91C1C', fontWeight: '900' }]}>
+                            {scheduledConflict.reason}
+                          </Text>
+                        </View>
+                        <Text style={[styles.slotConflictTxt, { color: '#991B1B', marginTop: 2 }]}>
+                          {scheduledConflict.windowLabel}
+                        </Text>
+                      </View>
+                    )}
+                  </View>
+                )}
+
                 <TextInput
                   value={serviceNotes}
                   onChangeText={setServiceNotes}
-                  placeholder="Optional appliance/problem details or landmark..."
+                  placeholder="Optional appliance/problem details or instructions..."
+                  placeholderTextColor={COLORS.slate}
                   style={styles.input}
                 />
               </View>
             )}
 
-            {/* Pharmacy Doctor Prescription Upload */}
+            {/* Pharmacy Doctor Prescription Upload (Camera + Gallery) */}
             {showRxSection && (
               <View style={styles.rxBox}>
                 <View style={styles.rowIcon}>
@@ -739,37 +1072,52 @@ export const ProductDetailModal: React.FC<Props> = ({
                   value={rxPatientName}
                   onChangeText={setRxPatientName}
                   placeholder="Patient Name (optional)"
+                  placeholderTextColor={COLORS.slate}
                   style={styles.input}
                 />
                 <TextInput
                   value={rxPatientAge}
-                  onChangeText={setRxPatientAge}
+                  onChangeText={(t) => setRxPatientAge(t.replace(/\D/g, '').slice(0, 3))}
                   placeholder="Patient Age (optional)"
+                  placeholderTextColor={COLORS.slate}
                   keyboardType="number-pad"
                   style={styles.input}
                 />
 
-                <TouchableOpacity
-                  disabled={uploadingRx}
-                  onPress={handleUploadRx}
-                  style={styles.rxUploadBtn}
-                >
-                  {uploadingRx ? (
+                <View style={{ flexDirection: 'row', gap: 8, marginTop: 6 }}>
+                  <TouchableOpacity
+                    disabled={uploadingRx}
+                    onPress={() => handleUploadRx('camera')}
+                    style={[styles.rxUploadBtn, { flex: 1, marginTop: 0, backgroundColor: COLORS.shopBlue, borderStyle: 'solid' }]}
+                  >
+                    <Camera size={15} color={COLORS.white} />
+                    <Text style={[styles.rxUploadTxt, { color: COLORS.white }]}>Take Photo</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    disabled={uploadingRx}
+                    onPress={() => handleUploadRx('gallery')}
+                    style={[styles.rxUploadBtn, { flex: 1, marginTop: 0 }]}
+                  >
+                    <Upload size={15} color={COLORS.shopBlue} />
+                    <Text style={styles.rxUploadTxt}>Gallery</Text>
+                  </TouchableOpacity>
+                </View>
+
+                {uploadingRx && (
+                  <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, marginTop: 4 }}>
                     <ActivityIndicator size="small" color={COLORS.shopBlue} />
-                  ) : rxUrl ? (
-                    <>
-                      <CheckCircle2 size={15} color={COLORS.quickGreen} />
-                      <Text style={[styles.rxUploadTxt, { color: COLORS.quickGreen }]}>
-                        Prescription Uploaded ✓ (Tap to change)
-                      </Text>
-                    </>
-                  ) : (
-                    <>
-                      <Upload size={15} color={COLORS.shopBlue} />
-                      <Text style={styles.rxUploadTxt}>Select & Upload Prescription Photo</Text>
-                    </>
-                  )}
-                </TouchableOpacity>
+                    <Text style={{ fontSize: 11.5, color: COLORS.shopBlue, fontWeight: '700' }}>Uploading...</Text>
+                  </View>
+                )}
+
+                {!uploadingRx && rxUrl ? (
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 4 }}>
+                    <CheckCircle2 size={15} color={COLORS.quickGreen} />
+                    <Text style={{ fontSize: 12, fontWeight: '800', color: COLORS.quickGreen }}>
+                      Prescription Attached ✓ (Use Camera/Gallery to replace)
+                    </Text>
+                  </View>
+                ) : null}
               </View>
             )}
 
@@ -1075,15 +1423,252 @@ const styles = StyleSheet.create({
   slotChipText: { fontSize: 11.5, fontWeight: '700', color: COLORS.graphite },
   slotChipTextActive: { color: COLORS.white },
   slotConflictBox: {
-    marginTop: 8,
-    backgroundColor: '#FEF3C7',
+    marginTop: 4,
+    backgroundColor: '#FEF2F2',
     borderWidth: 1,
-    borderColor: '#FDE68A',
+    borderColor: '#FECACA',
     borderRadius: 10,
     paddingHorizontal: 10,
     paddingVertical: 8,
   },
-  slotConflictTxt: { fontSize: 11.5, fontWeight: '700', color: '#92400E' },
+  slotConflictTxt: { fontSize: 11.5, fontWeight: '700', color: '#991B1B' },
+  svcLocationCard: {
+    backgroundColor: COLORS.white,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    borderRadius: 12,
+    padding: 10,
+    gap: 5,
+    marginTop: 4,
+  },
+  svcLocHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  svcMicroLabel: {
+    fontSize: 9.5,
+    fontWeight: '900',
+    color: COLORS.slate,
+    letterSpacing: 0.4,
+  },
+  autoFetchPill: {
+    backgroundColor: '#ECFDF5',
+    borderWidth: 1,
+    borderColor: '#A7F3D0',
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 6,
+  },
+  autoFetchTxt: {
+    fontSize: 9,
+    fontWeight: '800',
+    color: '#047857',
+  },
+  svcLocValue: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: COLORS.graphite,
+  },
+  svcPhoneRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  instantInfoCard: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 10,
+    backgroundColor: '#FFF7ED',
+    borderWidth: 1,
+    borderColor: '#FED7AA',
+    borderRadius: 12,
+    padding: 10,
+    marginTop: 4,
+  },
+  instantIconBox: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    backgroundColor: '#FF6B00',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  instantTitle: {
+    fontSize: 13,
+    fontWeight: '900',
+    color: COLORS.graphite,
+  },
+  etaOrangePill: {
+    backgroundColor: '#FF6B00',
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 5,
+  },
+  etaOrangeTxt: {
+    fontSize: 8.5,
+    fontWeight: '900',
+    color: COLORS.white,
+  },
+  instantDesc: {
+    fontSize: 11,
+    color: '#475569',
+    marginTop: 2,
+    lineHeight: 15,
+  },
+  svcStepTitle: {
+    fontSize: 11,
+    fontWeight: '900',
+    color: COLORS.graphite,
+    textTransform: 'uppercase',
+    letterSpacing: 0.4,
+  },
+  datePill: {
+    minWidth: 70,
+    paddingVertical: 8,
+    paddingHorizontal: 10,
+    borderRadius: 12,
+    backgroundColor: COLORS.white,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    alignItems: 'center',
+    gap: 2,
+  },
+  datePillActive: {
+    backgroundColor: '#0F766E',
+    borderColor: '#0F766E',
+  },
+  datePillTop: {
+    fontSize: 11.5,
+    fontWeight: '800',
+    color: COLORS.graphite,
+  },
+  datePillSub: {
+    fontSize: 10,
+    fontWeight: '600',
+    color: COLORS.slate,
+  },
+  friTag: {
+    fontSize: 8.5,
+    fontWeight: '800',
+    color: '#047857',
+    backgroundColor: '#ECFDF5',
+    paddingHorizontal: 4,
+    paddingVertical: 1,
+    borderRadius: 4,
+    overflow: 'hidden',
+  },
+  selectedTimeBadge: {
+    fontSize: 12,
+    fontWeight: '900',
+    color: '#0F766E',
+    backgroundColor: '#F0FDFA',
+    borderWidth: 1,
+    borderColor: '#99F6E4',
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 8,
+  },
+  presetChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
+    backgroundColor: COLORS.white,
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+  },
+  presetChipActive: {
+    backgroundColor: '#0F766E',
+    borderColor: '#0F766E',
+  },
+  presetChipTxt: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: COLORS.graphite,
+  },
+  timeWheelCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: COLORS.white,
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    borderRadius: 12,
+    padding: 10,
+  },
+  wheelCol: {
+    flex: 1,
+    alignItems: 'center',
+    gap: 4,
+  },
+  wheelLabel: {
+    fontSize: 8.5,
+    fontWeight: '900',
+    color: COLORS.slate,
+    letterSpacing: 0.5,
+  },
+  wheelStepper: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: '#F1F5F9',
+    borderRadius: 8,
+    paddingHorizontal: 6,
+    paddingVertical: 4,
+  },
+  wheelStepBtn: {
+    padding: 3,
+  },
+  wheelValue: {
+    fontSize: 15,
+    fontWeight: '900',
+    color: COLORS.navy,
+    minWidth: 22,
+    textAlign: 'center',
+  },
+  wheelColon: {
+    fontSize: 18,
+    fontWeight: '900',
+    color: COLORS.navy,
+    marginTop: 12,
+  },
+  minRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'center',
+    gap: 4,
+  },
+  minChip: {
+    paddingHorizontal: 7,
+    paddingVertical: 5,
+    borderRadius: 7,
+    backgroundColor: '#F1F5F9',
+  },
+  minChipActive: {
+    backgroundColor: '#0F766E',
+  },
+  minChipTxt: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: COLORS.graphite,
+  },
+  periodCol: {
+    flexDirection: 'row',
+    gap: 4,
+  },
+  periodBtn: {
+    paddingHorizontal: 8,
+    paddingVertical: 6,
+    borderRadius: 7,
+    backgroundColor: '#F1F5F9',
+  },
+  periodBtnActive: {
+    backgroundColor: COLORS.navy,
+  },
+  periodTxt: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: COLORS.graphite,
+  },
   input: {
     borderWidth: 1,
     borderColor: COLORS.border,

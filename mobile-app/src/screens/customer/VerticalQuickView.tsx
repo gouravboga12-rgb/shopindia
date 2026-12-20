@@ -20,6 +20,7 @@ import {
   getActiveBreakState,
   useOperatingStatus,
 } from '../../components/OperatingHoursBannerModal';
+import { PrescriptionUploadModal } from '../../components/PrescriptionUploadModal';
 import type { Product } from '../../types';
 
 const QUICK_DEPARTMENTS = [
@@ -57,6 +58,12 @@ export const VerticalQuickView: React.FC<Props> = ({
   const [activeCat, setActiveCat] = useState<string>('All');
   const [dietFilter, setDietFilter] = useState<'all' | 'veg' | 'non_veg'>('all');
   const [rxUploadedUrl, setRxUploadedUrl] = useState<string | null>(null);
+  const [rxPatientName, setRxPatientName] = useState('');
+  const [rxPatientAge, setRxPatientAge] = useState('');
+  const [rxModalOpen, setRxModalOpen] = useState(false);
+  const [bannerRxModalOpen, setBannerRxModalOpen] = useState(false);
+  const [selectedRxProduct, setSelectedRxProduct] = useState<Product | null>(null);
+  const [pendingBuyAfterRx, setPendingBuyAfterRx] = useState(false);
   const { operatingStatus } = useOperatingStatus();
   const [operatingModalOpen, setOperatingModalOpen] = useState(false);
 
@@ -117,34 +124,43 @@ export const VerticalQuickView: React.FC<Props> = ({
     });
   }, [deptProducts, activeCat, subDept, dietFilter]);
 
-  const handleUploadPrescription = async () => {
-    try {
-      const asset = await pickImageWithFallback('gallery', {
-        quality: 0.8,
-        base64: false,
-      });
-      if (!asset) return;
-      const form = new FormData();
-      form.append('prescription', {
-        uri: asset.uri,
-        name: asset.fileName || `rx_${Date.now()}.jpg`,
-        type: asset.mimeType || 'image/jpeg',
-      } as any);
+  const attachRxSpecs = (
+    p: Product,
+    url: string,
+    patientName?: string,
+    patientAge?: string
+  ): Product => ({
+    ...p,
+    specs: {
+      ...(p.specs || {}),
+      'Prescription URL': url,
+      ...(patientName ? { 'Patient Name': patientName } : {}),
+      ...(patientAge ? { 'Patient Age': patientAge } : {}),
+    },
+  });
 
-      const upRes = await fetch(`${API_BASE}/api/orders/upload-prescription`, {
-        method: 'POST',
-        body: form,
-      });
-      const json = await upRes.json();
-      if (json?.url) {
-        setRxUploadedUrl(json.url);
-        Alert.alert('Prescription Uploaded', 'Verified Rx attached for pharmacy orders.');
-      } else {
-        throw new Error(json?.error || 'Upload failed');
-      }
-    } catch (err: any) {
-      Alert.alert('Upload Failed', err?.message || 'Unable to upload prescription.');
+  const handleQuickAddOrBuy = (p: Product, isBuy: boolean) => {
+    if (isShuttersDown) {
+      setOperatingModalOpen(true);
+      return;
     }
+    const needsPrompt =
+      (p.requiresPrescription || (p as any).prescriptionOptional) &&
+      !p.specs?.['Prescription URL'];
+    if (needsPrompt) {
+      if (rxUploadedUrl) {
+        const rxProd = attachRxSpecs(p, rxUploadedUrl, rxPatientName, rxPatientAge);
+        if (isBuy) onBuyNow(rxProd);
+        else onAddToCart(rxProd);
+        return;
+      }
+      setSelectedRxProduct(p);
+      setPendingBuyAfterRx(isBuy);
+      setRxModalOpen(true);
+      return;
+    }
+    if (isBuy) onBuyNow(p);
+    else onAddToCart(p);
   };
 
   const activeDeptMeta = QUICK_DEPARTMENTS.find((d) => d.id === subDept)!;
@@ -220,10 +236,10 @@ export const VerticalQuickView: React.FC<Props> = ({
       )}
 
       {subDept === 'pharmacy' && (
-        <TouchableOpacity onPress={handleUploadPrescription} style={styles.rxBanner}>
+        <TouchableOpacity onPress={() => setBannerRxModalOpen(true)} style={styles.rxBanner}>
           <FileText size={16} color={COLORS.shopBlue} />
           <Text style={styles.rxText}>
-            {rxUploadedUrl ? 'Prescription Attached ✓ (Tap to replace)' : 'Upload Doctor Prescription (Rx)'}
+            {rxUploadedUrl ? 'Prescription Attached ✓ (Auto-applies • Tap to update)' : 'Upload Doctor Prescription (Rx)'}
           </Text>
         </TouchableOpacity>
       )}
@@ -327,26 +343,14 @@ export const VerticalQuickView: React.FC<Props> = ({
                         </View>
                       ) : (
                         <TouchableOpacity
-                          onPress={() => {
-                            if (isShuttersDown) {
-                              setOperatingModalOpen(true);
-                              return;
-                            }
-                            onAddToCart(p);
-                          }}
+                          onPress={() => handleQuickAddOrBuy(p, false)}
                           style={[styles.addBtn, { borderColor: activeDeptMeta.accent }]}
                         >
                           <Text style={[styles.addText, { color: activeDeptMeta.accent }]}>ADD</Text>
                         </TouchableOpacity>
                       )}
                       <TouchableOpacity
-                        onPress={() => {
-                          if (isShuttersDown) {
-                            setOperatingModalOpen(true);
-                            return;
-                          }
-                          onBuyNow(p);
-                        }}
+                        onPress={() => handleQuickAddOrBuy(p, true)}
                         style={styles.buyBtn}
                       >
                         <Text style={styles.buyBtnText}>⚡ Buy</Text>
@@ -365,6 +369,67 @@ export const VerticalQuickView: React.FC<Props> = ({
         onClose={() => setOperatingModalOpen(false)}
         status={operatingStatus}
         vertical="quick"
+      />
+
+      {/* Top Pharmacy Banner Rx Upload Modal */}
+      <PrescriptionUploadModal
+        visible={bannerRxModalOpen}
+        isRequired={false}
+        initialUrl={rxUploadedUrl || ''}
+        initialPatientName={rxPatientName}
+        initialPatientAge={rxPatientAge}
+        onClose={() => setBannerRxModalOpen(false)}
+        onConfirm={(data) => {
+          setRxUploadedUrl(data.url);
+          setRxPatientName(data.patientName);
+          setRxPatientAge(data.patientAge);
+          setBannerRxModalOpen(false);
+          Alert.alert(
+            'Prescription Attached',
+            'Your Rx will be automatically attached whenever you add or buy pharmacy items.'
+          );
+        }}
+      />
+
+      {/* Medicine Card Add/Buy Rx Prompt Modal */}
+      <PrescriptionUploadModal
+        visible={rxModalOpen}
+        productName={selectedRxProduct?.title}
+        isRequired={Boolean(selectedRxProduct?.requiresPrescription)}
+        initialUrl={rxUploadedUrl || ''}
+        initialPatientName={rxPatientName}
+        initialPatientAge={rxPatientAge}
+        onClose={() => {
+          setRxModalOpen(false);
+          setSelectedRxProduct(null);
+          setPendingBuyAfterRx(false);
+        }}
+        onSkipOptional={() => {
+          const target = selectedRxProduct;
+          const isBuy = pendingBuyAfterRx;
+          setRxModalOpen(false);
+          setSelectedRxProduct(null);
+          setPendingBuyAfterRx(false);
+          if (target) {
+            if (isBuy) onBuyNow(target);
+            else onAddToCart(target);
+          }
+        }}
+        onConfirm={(data) => {
+          setRxUploadedUrl(data.url);
+          setRxPatientName(data.patientName);
+          setRxPatientAge(data.patientAge);
+          const target = selectedRxProduct;
+          const isBuy = pendingBuyAfterRx;
+          setRxModalOpen(false);
+          setSelectedRxProduct(null);
+          setPendingBuyAfterRx(false);
+          if (target) {
+            const rxProd = attachRxSpecs(target, data.url, data.patientName, data.patientAge);
+            if (isBuy) onBuyNow(rxProd);
+            else onAddToCart(rxProd);
+          }
+        }}
       />
     </View>
   );

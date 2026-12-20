@@ -41,6 +41,7 @@ import { COLORS } from '../../constants/theme';
 import { resolveImageUrl } from '../../components/ProductDetailModal';
 import { FreeDeliveryProgressBar } from '../../components/FreeDeliveryProgressBar';
 import { OperatingHoursModal } from '../../components/OperatingHoursBannerModal';
+import { PrescriptionUploadModal } from '../../components/PrescriptionUploadModal';
 import {
   RazorpayCheckoutModal,
   type RazorpaySuccessPayload,
@@ -135,6 +136,7 @@ export const CustomerCartScreen: React.FC = () => {
   const [quote, setQuote] = useState<any>(null);
   const [quoting, setQuoting] = useState(false);
   const [uploadingRxId, setUploadingRxId] = useState<string | null>(null);
+  const [rxModalProduct, setRxModalProduct] = useState<any | null>(null);
 
   // Payment state matching CheckoutDrawer.tsx
   const isShopOrder = useMemo(
@@ -681,6 +683,15 @@ export const CustomerCartScreen: React.FC = () => {
       (scheduledSlotInfo?.includes('Instant') ? 'instant' : serviceItem ? 'scheduled' : undefined);
     const combinedNotes = [
       scheduledSlotInfo,
+      serviceItem?.product.specs?.['Service Address']
+        ? `Service Address: ${serviceItem.product.specs['Service Address']}`
+        : null,
+      serviceItem?.product.specs?.['Contact Phone']
+        ? `Contact: ${serviceItem.product.specs['Contact Phone']}`
+        : null,
+      serviceItem?.product.specs?.['WhatsApp Number']
+        ? `WhatsApp: ${serviceItem.product.specs['WhatsApp Number']}`
+        : null,
       serviceItem?.product.specs?.['Special Notes']
         ? `Note: ${serviceItem.product.specs['Special Notes']}`
         : null,
@@ -852,7 +863,7 @@ export const CustomerCartScreen: React.FC = () => {
               {(needsRx || hasRx) && (
                 <TouchableOpacity
                   disabled={uploadingRxId === product.id}
-                  onPress={() => handleUploadItemRx(product)}
+                  onPress={() => setRxModalProduct(product)}
                   style={[styles.rxInlineBtn, hasRx && styles.rxInlineBtnDone]}
                 >
                   <FileText size={13} color={hasRx ? COLORS.quickGreen : COLORS.danger} />
@@ -1549,6 +1560,31 @@ export const CustomerCartScreen: React.FC = () => {
         onClose={() => setOperatingModalOpen(false)}
         status={operatingStatus}
         vertical={items.some((it) => it.product.vertical === 'services') ? 'services' : 'quick'}
+      />
+
+      <PrescriptionUploadModal
+        visible={Boolean(rxModalProduct)}
+        productName={rxModalProduct?.title}
+        isRequired={Boolean(rxModalProduct?.requiresPrescription)}
+        initialUrl={rxModalProduct?.specs?.['Prescription URL'] || ''}
+        initialPatientName={rxModalProduct?.specs?.['Patient Name'] || ''}
+        initialPatientAge={rxModalProduct?.specs?.['Patient Age'] || ''}
+        onClose={() => setRxModalProduct(null)}
+        onConfirm={(data) => {
+          if (rxModalProduct) {
+            updateCartItemProduct(rxModalProduct.id, {
+              ...rxModalProduct,
+              specs: {
+                ...(rxModalProduct.specs || {}),
+                'Prescription URL': data.url,
+                ...(data.patientName ? { 'Patient Name': data.patientName } : {}),
+                ...(data.patientAge ? { 'Patient Age': data.patientAge } : {}),
+              },
+            });
+            showInAppBanner({ title: 'Prescription Attached', body: 'Verified Rx ready for checkout.' });
+          }
+          setRxModalProduct(null);
+        }}
       />
     </SafeAreaView>
   );
