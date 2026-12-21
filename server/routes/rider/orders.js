@@ -1125,6 +1125,8 @@ router.post(['/:id/complete', '/orders/:id/complete'], async (req, res) => {
         : feeToCredit;
 
     // Atomic transaction: mark delivery completed, update order, credit rider wallet, write ledger entry
+    const payoutOffsets = [];
+    const updatedPayoutRecords = [];
     let updatedDelivery;
     await prisma.$transaction(async (tx) => {
       updatedDelivery = await tx.delivery.update({
@@ -1153,7 +1155,7 @@ router.post(['/:id/complete', '/orders/:id/complete'], async (req, res) => {
       // - When resulting balance is >= 0, all cash liability is 100% RECOVERED (codCashFloat = 0).
       // - When balance is negative, codCashFloat is strictly the remaining unrecovered float.
       const currentBalance = Number(profile.walletBalance) || 0;
-      const newCalculatedBalance = currentBalance + netWalletChange;
+      const newCalculatedBalance = Math.round((currentBalance + netWalletChange) * 100) / 100;
       const newFloat = newCalculatedBalance < 0 ? Math.round(Math.abs(newCalculatedBalance) * 100) / 100 : 0;
 
       await tx.riderProfile.update({
@@ -1164,6 +1166,81 @@ router.post(['/:id/complete', '/orders/:id/complete'], async (req, res) => {
           codCashFloat: newFloat,
         },
       });
+
+      // Auto-offset / cut active pending withdrawal requests whenever COD cash debit drops net balance
+      if (netWalletChange < 0) {
+        const maxAllowablePending = Math.max(0, newCalculatedBalance);
+        const activePayoutReqs = await tx.payoutRequest.findMany({
+          where: {
+            partyType: 'RIDER',
+            riderProfileId: profile.id,
+            status: { in: ['pending', 'approved', 'under_review'] },
+          },
+          orderBy: { requestedAt: 'desc' },
+        });
+        const totalPending =
+          Math.round(activePayoutReqs.reduce((s, r) => s + Number(r.amount || 0), 0) * 100) / 100;
+        let excessToCut =
+          Math.max(0, Math.round((totalPending - maxAllowablePending) * 100) / 100);
+        const ordRef = delivery.order?.orderNumber || delivery.orderId;
+
+        for (const pr of activePayoutReqs) {
+          if (excessToCut <= 0.001) break;
+          const reqAmt = Math.round(Number(pr.amount || 0) * 100) / 100;
+          if (reqAmt <= excessToCut + 0.001) {
+            const reason = `Auto-offset against COD cash collected on Order #${ordRef} (₹${reqAmt.toFixed(2)} settled from cash in hand)`;
+            const updatedPr = await tx.payoutRequest.update({
+              where: { id: pr.id },
+              data: {
+                status: 'rejected',
+                rejectedAt: new Date(),
+                rejectionReason: reason,
+                notes: pr.notes ? `${pr.notes}\n[COD Auto-Offset]: Cancelled — ${reason}` : `[COD Auto-Offset]: Cancelled — ${reason}`,
+              },
+            });
+            updatedPayoutRecords.push(updatedPr);
+
+            const legacyPr = await tx.riderPayout.findFirst({
+              where: { riderProfileId: profile.id, status: 'pending', amount: reqAmt },
+              orderBy: { createdAt: 'desc' },
+            });
+            if (legacyPr) {
+              await tx.riderPayout.update({
+                where: { id: legacyPr.id },
+                data: { status: 'failed', referenceNumber: reason },
+              });
+            }
+
+            excessToCut = Math.max(0, Math.round((excessToCut - reqAmt) * 100) / 100);
+            payoutOffsets.push({ id: pr.id, previousAmount: reqAmt, newAmount: 0, action: 'cancelled' });
+          } else {
+            const newReqAmt = Math.round((reqAmt - excessToCut) * 100) / 100;
+            const noteLine = `[COD Auto-Offset]: Reduced from ₹${reqAmt.toFixed(2)} to ₹${newReqAmt.toFixed(2)} after COD cash collected on Order #${ordRef}`;
+            const updatedPr = await tx.payoutRequest.update({
+              where: { id: pr.id },
+              data: {
+                amount: newReqAmt,
+                notes: pr.notes ? `${pr.notes}\n${noteLine}` : noteLine,
+              },
+            });
+            updatedPayoutRecords.push(updatedPr);
+
+            const legacyPr = await tx.riderPayout.findFirst({
+              where: { riderProfileId: profile.id, status: 'pending', amount: reqAmt },
+              orderBy: { createdAt: 'desc' },
+            });
+            if (legacyPr) {
+              await tx.riderPayout.update({
+                where: { id: legacyPr.id },
+                data: { amount: newReqAmt, referenceNumber: noteLine },
+              });
+            }
+
+            payoutOffsets.push({ id: pr.id, previousAmount: reqAmt, newAmount: newReqAmt, action: 'reduced' });
+            excessToCut = 0;
+          }
+        }
+      }
 
       // If physical cash was collected, log COD_COLLECTION entry in ledger
       if (isCollectedCash && orderCash > 0) {
@@ -1233,7 +1310,7 @@ router.post(['/:id/complete', '/orders/:id/complete'], async (req, res) => {
     cleanDeliveryTracking(req.params.id);
 
     try {
-      const { notifyOrderStatus, notifyWalletUpdate } = require('../../lib/socket');
+      const { notifyOrderStatus, notifyWalletUpdate, notifyPayoutStatus } = require('../../lib/socket');
       const ordNum = delivery.order?.orderNumber || '';
       notifyOrderStatus(delivery.orderId, 'delivered', {
         deliveryId: delivery.id,
@@ -1248,17 +1325,25 @@ router.post(['/:id/complete', '/orders/:id/complete'], async (req, res) => {
             : `Order #${ordNum} has been delivered to your doorstep. Enjoy!`,
       });
       notifyWalletUpdate('RIDER', profile.id, null, { delta: netWalletChange });
+      for (const rec of updatedPayoutRecords) {
+        notifyPayoutStatus(rec);
+      }
       if (delivery.order?.vendorId) {
         notifyWalletUpdate('VENDOR', delivery.order.vendorId, null);
       }
     } catch (_) {}
 
-    const completionMessage =
+    const baseCompletionMessage =
       isCollectedCash && orderCash > 0 && netWalletChange === 0
         ? `Job complete! ₹${feeToCredit} collected directly in cash (COD). Wallet balance unchanged.`
         : isCollectedCash && orderCash > 0 && netWalletChange < 0
           ? `Delivery complete! ₹${feeToCredit} earned against ₹${orderCash} COD cash in hand (wallet offset: -₹${Math.abs(netWalletChange)}).`
           : `Delivery complete! ₹${feeToCredit} credited to your wallet balance.`;
+
+    const completionMessage =
+      payoutOffsets.length > 0
+        ? `${baseCompletionMessage} Pending withdrawal auto-adjusted against COD cash.`
+        : baseCompletionMessage;
 
     res.json({
       success: true,
@@ -1267,6 +1352,7 @@ router.post(['/:id/complete', '/orders/:id/complete'], async (req, res) => {
       payoutAmount: feeToCredit,
       netWalletChange,
       cashCollected: isCollectedCash ? orderCash : 0,
+      payoutOffsets,
     });
   } catch (err) {
     console.error('Complete delivery error:', err);

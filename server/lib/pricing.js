@@ -428,7 +428,17 @@ async function calculateCartTotals({
   const isService = fulfillmentType === 'hvac_service' || fulfillmentType === 'services';
   const rawItemsSubtotal = (items || []).reduce((sum, it) => {
     const q = Number(it.quantity) || 1;
-    const p = Number(it.vendorPrice ?? it.price ?? it.basePrice ?? 0);
+    const isPhys =
+      it.fulfillmentType === 'traditional' ||
+      it.fulfillmentType === 'quick_commerce' ||
+      it.vertical === 'shop' ||
+      it.vertical === 'quick';
+    const isItemSvc =
+      !isPhys &&
+      (isService || it.fulfillmentType === 'hvac_service' || it.vertical === 'services');
+    const p = isItemSvc
+      ? Number(it.basePrice ?? it.price ?? it.vendorPrice ?? 0)
+      : Number(it.vendorPrice ?? it.price ?? it.basePrice ?? 0);
     return sum + p * q;
   }, 0);
   const wholeVerticalSubtotal =
@@ -438,7 +448,6 @@ async function calculateCartTotals({
 
   for (const item of items) {
     const qty = Number(item.quantity) || 1;
-    const basePrice = Number(item.vendorPrice ?? item.price ?? item.basePrice ?? 0);
 
     // Defense-in-depth: Determine if the specific item is a physical good or a service
     const isPhysicalItem = item.fulfillmentType === 'traditional' || 
@@ -446,6 +455,10 @@ async function calculateCartTotals({
                            item.vertical === 'shop' || 
                            item.vertical === 'quick';
     const isItemService = !isPhysicalItem && (isService || item.fulfillmentType === 'hvac_service' || item.vertical === 'services');
+
+    const basePrice = isItemService
+      ? Number(item.basePrice ?? item.price ?? item.vendorPrice ?? 0)
+      : Number(item.vendorPrice ?? item.price ?? item.basePrice ?? 0);
 
     const itemPricing = await calculateItemPricing({
       vendorPrice: basePrice,
@@ -463,16 +476,16 @@ async function calculateCartTotals({
     if (isItemService) {
       // In Services, admin commission is DEDUCTED from the catalog price
       // Customer pays the flat catalog price; technician receives the guaranteed technician pay
-      const itemSubtotal = basePrice * qty;
+      const itemSubtotal = Math.round(basePrice * qty * 100) / 100;
       let technicianPayout = 0;
       let commissionAmount = 0;
 
-      if (Number(item.vendorPrice) > 0) {
-        technicianPayout = Number(item.vendorPrice) * qty;
-        commissionAmount = Math.max(0, itemSubtotal - technicianPayout);
+      if (Number(item.vendorPrice) > 0 && Number(item.vendorPrice) < basePrice) {
+        technicianPayout = Math.round(Number(item.vendorPrice) * qty * 100) / 100;
+        commissionAmount = Math.max(0, Math.round((itemSubtotal - technicianPayout) * 100) / 100);
       } else {
         commissionAmount = Math.round((basePrice * (itemPricing.commissionPct / 100)) * 100) / 100 * qty;
-        technicianPayout = Math.max(0, itemSubtotal - commissionAmount);
+        technicianPayout = Math.max(0, Math.round((itemSubtotal - commissionAmount) * 100) / 100);
       }
 
       subtotal += itemSubtotal;

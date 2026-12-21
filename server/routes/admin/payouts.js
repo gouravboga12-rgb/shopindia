@@ -241,6 +241,13 @@ router.post('/:id/complete', requireRole('super_admin'), async (req, res) => {
           select: { walletBalance: true },
         });
         const curBal = Number(r?.walletBalance || 0);
+        if (curBal + 0.01 < Number(request.amount || 0)) {
+          const err = new Error(
+            `Cannot disburse ₹${Number(request.amount).toFixed(2)}: rider's current net wallet balance is ₹${curBal.toFixed(2)} due to COD cash offset.`
+          );
+          err.statusCode = 400;
+          throw err;
+        }
         const nextBal = Math.max(0, Math.round((curBal - request.amount) * 100) / 100);
 
         await tx.riderProfile.update({
@@ -295,7 +302,7 @@ router.post('/:id/complete', requireRole('super_admin'), async (req, res) => {
     });
   } catch (err) {
     console.error('[AdminPayouts] Complete error:', err);
-    res.status(500).json({ error: err.message });
+    res.status(err.statusCode || 500).json({ error: err.message });
   }
 });
 

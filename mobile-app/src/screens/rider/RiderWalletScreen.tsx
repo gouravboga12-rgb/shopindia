@@ -499,11 +499,35 @@ export const RiderWalletScreen: React.FC = () => {
                   </View>
 
                   {isRej && (p.rejectionReason || p.notes) ? (
-                    <View style={styles.rejBox}>
-                      <AlertCircle size={14} color="#DC2626" />
+                    String(p.rejectionReason || p.notes).toLowerCase().includes('auto-offset') ? (
+                      <View style={styles.negWarnBox}>
+                        <AlertCircle size={14} color="#B45309" />
+                        <View style={{ flex: 1 }}>
+                          <Text style={[styles.rejHead, { color: '#92400E' }]}>COD AUTO-OFFSET:</Text>
+                          <Text style={styles.negWarnTxt}>{p.rejectionReason || p.notes}</Text>
+                        </View>
+                      </View>
+                    ) : (
+                      <View style={styles.rejBox}>
+                        <AlertCircle size={14} color="#DC2626" />
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.rejHead}>REJECTION REASON:</Text>
+                          <Text style={styles.rejMsg}>{p.rejectionReason || p.notes}</Text>
+                        </View>
+                      </View>
+                    )
+                  ) : !isRej && p.notes && String(p.notes).includes('[COD Auto-Offset]') ? (
+                    <View style={styles.negWarnBox}>
+                      <AlertCircle size={14} color="#B45309" />
                       <View style={{ flex: 1 }}>
-                        <Text style={styles.rejHead}>REJECTION REASON:</Text>
-                        <Text style={styles.rejMsg}>{p.rejectionReason || p.notes}</Text>
+                        <Text style={[styles.rejHead, { color: '#92400E' }]}>COD AUTO-OFFSET:</Text>
+                        <Text style={styles.negWarnTxt}>
+                          {String(p.notes)
+                            .split('\n')
+                            .filter((l: string) => l.includes('[COD Auto-Offset]'))
+                            .slice(-1)[0]
+                            .replace(/^\[COD Auto-Offset\]:\s*/i, '')}
+                        </Text>
                       </View>
                     </View>
                   ) : null}

@@ -452,16 +452,40 @@ export const RiderWallet: React.FC = () => {
                   </div>
                 </div>
 
-                {/* Show Rejection Reason if rejected */}
-                {p.status === 'rejected' && (p.rejectionReason || p.notes) && (
-                  <div className="p-2.5 rounded-xl bg-rose-50/90 border border-rose-200/80 text-rose-800 text-[11px] flex items-start gap-2">
-                    <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                {/* Show Rejection Reason or COD Auto-Offset notice */}
+                {p.status === 'rejected' && (p.rejectionReason || p.notes) ? (
+                  String(p.rejectionReason || p.notes).toLowerCase().includes('auto-offset') ? (
+                    <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-[11px] flex items-start gap-2">
+                      <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                      <div>
+                        <span className="font-extrabold uppercase tracking-wider text-[10px] text-amber-900 block">COD Auto-Offset:</span>
+                        <span className="font-medium">{p.rejectionReason || p.notes}</span>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="p-2.5 rounded-xl bg-rose-50/90 border border-rose-200/80 text-rose-800 text-[11px] flex items-start gap-2">
+                      <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                      <div>
+                        <span className="font-extrabold uppercase tracking-wider text-[10px] text-rose-900 block">Rejection Reason:</span>
+                        <span className="font-medium">{p.rejectionReason || p.notes}</span>
+                      </div>
+                    </div>
+                  )
+                ) : p.notes && String(p.notes).includes('[COD Auto-Offset]') ? (
+                  <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-[11px] flex items-start gap-2">
+                    <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
                     <div>
-                      <span className="font-extrabold uppercase tracking-wider text-[10px] text-rose-900 block">Rejection Reason:</span>
-                      <span className="font-medium">{p.rejectionReason || p.notes}</span>
+                      <span className="font-extrabold uppercase tracking-wider text-[10px] text-amber-900 block">COD Auto-Offset:</span>
+                      <span className="font-medium">
+                        {String(p.notes)
+                          .split('\n')
+                          .filter((l: string) => l.includes('[COD Auto-Offset]'))
+                          .slice(-1)[0]
+                          .replace(/^\[COD Auto-Offset\]:\s*/i, '')}
+                      </span>
                     </div>
                   </div>
-                )}
+                ) : null}
               </div>
             ))}
           </div>
