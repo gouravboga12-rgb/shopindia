@@ -116,7 +116,6 @@ export const VerticalShopView: React.FC<Props> = ({
   const [allBrandsModalOpen, setAllBrandsModalOpen] = useState(false);
   const [brandFilter, setBrandFilter] = useState('');
   const bannerScrollRef = useRef<any>(null);
-  const bannerScrollX = useRef(new Animated.Value(0)).current;
   const isBannerDraggingRef = useRef(false);
 
   const bannerParallaxStyle = scrollY
@@ -523,7 +522,7 @@ export const VerticalShopView: React.FC<Props> = ({
         </View>
       </View>
 
-      {/* 2. Animated Swipeable & Auto-Scrolling Hero Banner Carousel */}
+      {/* 2. Static Swipeable & Auto-Scrolling Hero Banner Carousel (no scroll/slide animations) */}
       {banners.length > 0 ? (
         <View
           onLayout={(e) => {
@@ -532,13 +531,12 @@ export const VerticalShopView: React.FC<Props> = ({
           }}
           style={{ position: 'relative' }}
         >
-          <Animated.ScrollView
+          <ScrollView
             ref={bannerScrollRef}
             horizontal
             pagingEnabled
             decelerationRate="fast"
             showsHorizontalScrollIndicator={false}
-            scrollEventThrottle={16}
             onScrollBeginDrag={() => {
               isBannerDraggingRef.current = true;
             }}
@@ -552,109 +550,58 @@ export const VerticalShopView: React.FC<Props> = ({
                 isBannerDraggingRef.current = false;
               }, 1200);
             }}
-            onScroll={Animated.event(
-              [{ nativeEvent: { contentOffset: { x: bannerScrollX } } }],
-              { useNativeDriver: false }
-            )}
           >
-            {banners.map((b, idx) => {
-              const inputRange = [
-                (idx - 1) * bannerWidth,
-                idx * bannerWidth,
-                (idx + 1) * bannerWidth,
-              ];
-              const cardScale = bannerScrollX.interpolate({
-                inputRange,
-                outputRange: [0.94, 1, 0.94],
-                extrapolate: 'clamp',
-              });
-              const cardOpacity = bannerScrollX.interpolate({
-                inputRange,
-                outputRange: [0.72, 1, 0.72],
-                extrapolate: 'clamp',
-              });
-              const imgShiftX = bannerScrollX.interpolate({
-                inputRange,
-                outputRange: [-24, 0, 24],
-                extrapolate: 'clamp',
-              });
-              return (
-                <Animated.View
-                  key={b.id || `banner-${idx}`}
-                  style={{
-                    width: bannerWidth,
-                    opacity: cardOpacity,
-                    transform: [{ scale: cardScale }],
-                  }}
+            {banners.map((b, idx) => (
+              <View
+                key={b.id || `banner-${idx}`}
+                style={{ width: bannerWidth }}
+              >
+                <TouchableOpacity
+                  activeOpacity={0.92}
+                  onPress={onBrowseAllCategories}
+                  style={styles.bannerCard}
                 >
-                  <TouchableOpacity
-                    activeOpacity={0.92}
-                    onPress={onBrowseAllCategories}
-                    style={styles.bannerCard}
-                  >
-                    <Animated.Image
-                      source={{ uri: resolveImageUrl(b.image) }}
-                      style={[
-                        styles.bannerImg,
-                        bannerParallaxStyle,
-                        { transform: [...(bannerParallaxStyle?.transform || []), { translateX: imgShiftX }] },
-                      ]}
-                      resizeMode="cover"
-                    />
-                    <View style={styles.bannerOverlay} />
-                    <View style={styles.bannerContent}>
-                      <View style={styles.superDealPill}>
-                        <Text style={styles.superDealText}>SUPER DEAL</Text>
-                      </View>
-                      <Text style={styles.bannerTitle} numberOfLines={2}>
-                        {b.title}
-                      </Text>
-                      {b.subtitle ? (
-                        <Text style={styles.bannerSub} numberOfLines={1}>
-                          {b.subtitle}
-                        </Text>
-                      ) : null}
+                  <Image
+                    source={{ uri: resolveImageUrl(b.image) }}
+                    style={styles.bannerImg}
+                    resizeMode="cover"
+                  />
+                  <View style={styles.bannerOverlay} />
+                  <View style={styles.bannerContent}>
+                    <View style={styles.superDealPill}>
+                      <Text style={styles.superDealText}>SUPER DEAL</Text>
                     </View>
-                  </TouchableOpacity>
-                </Animated.View>
-              );
-            })}
-          </Animated.ScrollView>
+                    <Text style={styles.bannerTitle} numberOfLines={2}>
+                      {b.title}
+                    </Text>
+                    {b.subtitle ? (
+                      <Text style={styles.bannerSub} numberOfLines={1}>
+                        {b.subtitle}
+                      </Text>
+                    ) : null}
+                  </View>
+                </TouchableOpacity>
+              </View>
+            ))}
+          </ScrollView>
           {banners.length > 1 && (
             <View style={styles.bannerDots}>
-              {banners.map((_, idx) => {
-                const inputRange = [
-                  (idx - 1) * bannerWidth,
-                  idx * bannerWidth,
-                  (idx + 1) * bannerWidth,
-                ];
-                const dotWidth = bannerScrollX.interpolate({
-                  inputRange,
-                  outputRange: [6, 18, 6],
-                  extrapolate: 'clamp',
-                });
-                const dotOpacity = bannerScrollX.interpolate({
-                  inputRange,
-                  outputRange: [0.45, 1, 0.45],
-                  extrapolate: 'clamp',
-                });
-                return (
-                  <TouchableOpacity
-                    key={`bd-${idx}`}
-                    onPress={() => {
-                      setCurrentSlide(idx);
-                      bannerScrollRef.current?.scrollTo({ x: idx * bannerWidth, animated: true });
-                    }}
-                  >
-                    <Animated.View
-                      style={[
-                        styles.bannerDot,
-                        { width: dotWidth, opacity: dotOpacity, backgroundColor: COLORS.white },
-                      ]}
-                    />
-                  </TouchableOpacity>
-                );
-              })}
+              {banners.map((_, idx) => (
+                <TouchableOpacity
+                  key={`bd-${idx}`}
+                  onPress={() => {
+                    setCurrentSlide(idx);
+                    bannerScrollRef.current?.scrollTo({ x: idx * bannerWidth, animated: true });
+                  }}
+                >
+                  <View
+                    style={[
+                      styles.bannerDot,
+                      currentSlide === idx ? styles.bannerDotActive : styles.bannerDotInactive,
+                    ]}
+                  />
+                </TouchableOpacity>
+              ))}
             </View>
           )}
         </View>
