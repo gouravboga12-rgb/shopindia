@@ -43,6 +43,8 @@ export const RiderWallet: React.FC = () => {
   const [success, setSuccess] = useState<string | null>(null);
   const [payouts, setPayouts] = useState<PayoutItem[]>([]);
   const [liveBalance, setLiveBalance] = useState<number | null>(null);
+  const [pendingPayoutTotal, setPendingPayoutTotal] = useState<number>(0);
+  const [withdrawableBalance, setWithdrawableBalance] = useState<number | null>(null);
 
   // Sync profile details
   useEffect(() => {
@@ -54,10 +56,21 @@ export const RiderWallet: React.FC = () => {
   const fetchWallet = async () => {
     if (!token) return;
     try {
-      const data = await api.get<{ walletBalance?: number; payouts: PayoutItem[] }>('/api/rider/wallet');
+      const data = await api.get<{
+        walletBalance?: number;
+        pendingPayoutTotal?: number;
+        withdrawableBalance?: number;
+        payouts: PayoutItem[];
+      }>('/api/rider/wallet');
       setPayouts(data.payouts || []);
       if (typeof data.walletBalance === 'number') {
         setLiveBalance(data.walletBalance);
+      }
+      if (typeof data.pendingPayoutTotal === 'number') {
+        setPendingPayoutTotal(data.pendingPayoutTotal);
+      }
+      if (typeof data.withdrawableBalance === 'number') {
+        setWithdrawableBalance(data.withdrawableBalance);
       }
       if (refreshData) refreshData();
     } catch (e) {
@@ -91,9 +104,15 @@ export const RiderWallet: React.FC = () => {
     setSuccess(null);
 
     const currentBal = liveBalance !== null ? liveBalance : (profile?.walletBalance || 0);
+    const maxWithdrawable = withdrawableBalance !== null ? withdrawableBalance : Math.max(0, currentBal);
 
     if (currentBal <= 0) {
       setError('Withdrawal is only available when your net wallet balance is positive.');
+      return;
+    }
+
+    if (maxWithdrawable <= 0 && pendingPayoutTotal > 0) {
+      setError(`Your ₹${pendingPayoutTotal.toLocaleString('en-IN')} withdrawal request is currently pending admin approval.`);
       return;
     }
 
@@ -102,8 +121,12 @@ export const RiderWallet: React.FC = () => {
       setError('Please enter a valid withdrawal amount.');
       return;
     }
-    if (withdrawAmt > currentBal) {
-      setError(`Withdrawal amount exceeds your available balance of ₹${Math.floor(currentBal)}.`);
+    if (withdrawAmt > maxWithdrawable) {
+      setError(
+        pendingPayoutTotal > 0
+          ? `₹${pendingPayoutTotal.toLocaleString('en-IN')} is pending approval. You can withdraw up to ₹${maxWithdrawable.toFixed(2)}.`
+          : `Withdrawal amount exceeds your available balance of ₹${maxWithdrawable.toFixed(2)}.`
+      );
       return;
     }
 
@@ -141,6 +164,7 @@ export const RiderWallet: React.FC = () => {
   };
 
   const effectiveBalance = liveBalance !== null ? liveBalance : (profile?.walletBalance || 0);
+  const maxWithdrawable = withdrawableBalance !== null ? withdrawableBalance : Math.max(0, effectiveBalance);
   const pocketCash = profile?.codCashFloat || 0;
   const isNegative = effectiveBalance < 0;
 
@@ -180,6 +204,15 @@ export const RiderWallet: React.FC = () => {
                 ? `You hold ₹${Math.round(pocketCash).toLocaleString('en-IN')} customer cash in your pocket. Upcoming order fees will automatically recover this balance.`
                 : 'Available balance can be withdrawn instantly to your bank account or UPI.'}
             </p>
+
+            {!isNegative && pendingPayoutTotal > 0 && (
+              <div className="mt-2.5 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-bold">
+                <AlertCircle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                <span>
+                  ₹{pendingPayoutTotal.toLocaleString('en-IN')} pending approval • ₹{maxWithdrawable.toFixed(2)} available to withdraw
+                </span>
+              </div>
+            )}
           </div>
 
           <div className="flex flex-col sm:items-end gap-2">
@@ -247,6 +280,13 @@ export const RiderWallet: React.FC = () => {
           </div>
         )}
 
+        {!isNegative && maxWithdrawable <= 0 && pendingPayoutTotal > 0 && (
+          <div className="p-3.5 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-900 font-medium flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
+            <span>Your ₹{pendingPayoutTotal.toLocaleString('en-IN')} withdrawal request is currently pending admin approval.</span>
+          </div>
+        )}
+
         {error && (
           <div className="p-3 bg-red-50 border border-red-200 rounded-xl text-xs text-red-700 flex items-center gap-2">
             <AlertCircle className="w-4 h-4 text-red-500 shrink-0" />
@@ -267,10 +307,10 @@ export const RiderWallet: React.FC = () => {
               type="number"
               step="any"
               min="0.01"
-              placeholder={effectiveBalance > 0 ? `Up to ₹${effectiveBalance.toFixed(2)}` : '0'}
+              placeholder={maxWithdrawable > 0 ? `Up to ₹${maxWithdrawable.toFixed(2)}` : '0'}
               value={amount}
               onChange={(e) => setAmount(e.target.value)}
-              disabled={effectiveBalance <= 0}
+              disabled={maxWithdrawable <= 0}
               className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:border-orange-500 focus:bg-white disabled:opacity-50 transition-colors"
             />
           </div>
@@ -282,7 +322,7 @@ export const RiderWallet: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setMethod('upi')}
-                disabled={effectiveBalance <= 0}
+                disabled={maxWithdrawable <= 0}
                 className={`py-2 px-3 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer disabled:opacity-50 ${
                   method === 'upi'
                     ? 'bg-orange-50 border-orange-300 text-orange-700 shadow-2xs'
@@ -295,7 +335,7 @@ export const RiderWallet: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setMethod('bank')}
-                disabled={effectiveBalance <= 0}
+                disabled={maxWithdrawable <= 0}
                 className={`py-2 px-3 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer disabled:opacity-50 ${
                   method === 'bank'
                     ? 'bg-orange-50 border-orange-300 text-orange-700 shadow-2xs'
@@ -316,7 +356,7 @@ export const RiderWallet: React.FC = () => {
                 placeholder="e.g. mobile@upi or username@okhdfcbank"
                 value={upiId}
                 onChange={(e) => setUpiId(e.target.value)}
-                disabled={effectiveBalance <= 0}
+                disabled={maxWithdrawable <= 0}
                 className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:border-orange-500 focus:bg-white disabled:opacity-50 transition-colors"
               />
               <p className="text-[11px] text-slate-400 mt-1">Funds will be credited directly to your UPI-linked bank account.</p>
@@ -330,7 +370,7 @@ export const RiderWallet: React.FC = () => {
                   placeholder="11-16 digit Account No"
                   value={bankAccount}
                   onChange={(e) => setBankAccount(e.target.value)}
-                  disabled={effectiveBalance <= 0}
+                  disabled={maxWithdrawable <= 0}
                   className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:border-orange-500 focus:bg-white disabled:opacity-50 transition-colors"
                 />
               </div>
@@ -341,7 +381,7 @@ export const RiderWallet: React.FC = () => {
                   placeholder="HDFC0001234"
                   value={ifsc}
                   onChange={(e) => setIfsc(e.target.value.toUpperCase())}
-                  disabled={effectiveBalance <= 0}
+                  disabled={maxWithdrawable <= 0}
                   className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:border-orange-500 focus:bg-white uppercase disabled:opacity-50 transition-colors"
                 />
               </div>
@@ -350,7 +390,7 @@ export const RiderWallet: React.FC = () => {
 
           <button
             type="submit"
-            disabled={loading || effectiveBalance <= 0}
+            disabled={loading || maxWithdrawable <= 0}
             className="w-full py-3 bg-orange-500 hover:bg-orange-600 text-white font-bold text-xs sm:text-sm rounded-xl shadow-xs transition-all active:scale-95 disabled:opacity-50 flex items-center justify-center gap-2 cursor-pointer"
           >
             {loading ? (

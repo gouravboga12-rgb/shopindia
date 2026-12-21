@@ -67,7 +67,7 @@ router.get('/', async (req, res) => {
       ...(createdAtFilter ? { createdAt: createdAtFilter } : {}),
     };
 
-    const [prTotal, payoutRequests, recentDeliveries] = await Promise.all([
+    const [prTotal, payoutRequests, recentDeliveries, pendingAgg] = await Promise.all([
       prisma.payoutRequest.count({ where: prWhere }),
       prisma.payoutRequest.findMany({
         where: prWhere,
@@ -87,7 +87,21 @@ router.get('/', async (req, res) => {
         orderBy: { deliveredAt: 'desc' },
         take: 10,
       }),
+      prisma.payoutRequest.aggregate({
+        where: {
+          partyType: 'RIDER',
+          riderProfileId: profile.id,
+          status: { in: ['pending', 'approved', 'under_review'] },
+        },
+        _sum: { amount: true },
+      }),
     ]);
+
+    const pendingPayoutTotal = Math.round(Number(pendingAgg?._sum?.amount || 0) * 100) / 100;
+    const withdrawableBalance = Math.max(
+      0,
+      Math.round((Number(profile.walletBalance || 0) - pendingPayoutTotal) * 100) / 100
+    );
 
     // Format unified payout items for the rider panel
     let unifiedPayouts = [];
@@ -145,6 +159,8 @@ router.get('/', async (req, res) => {
 
     res.json({
       walletBalance: profile.walletBalance,
+      pendingPayoutTotal,
+      withdrawableBalance,
       totalDeliveries: profile.totalDeliveries,
       payouts: unifiedPayouts,
       totalPayouts,
@@ -186,9 +202,26 @@ router.post('/payout-request', async (req, res) => {
 
     if (!profile) return res.status(404).json({ error: 'Rider profile not found.' });
 
-    if (profile.walletBalance < withdrawAmount) {
+    const pendingAgg = await prisma.payoutRequest.aggregate({
+      where: {
+        partyType: 'RIDER',
+        riderProfileId: profile.id,
+        status: { in: ['pending', 'approved', 'under_review'] },
+      },
+      _sum: { amount: true },
+    });
+    const pendingPayoutTotal = Math.round(Number(pendingAgg?._sum?.amount || 0) * 100) / 100;
+    const withdrawableBalance = Math.max(
+      0,
+      Math.round((Number(profile.walletBalance || 0) - pendingPayoutTotal) * 100) / 100
+    );
+
+    if (withdrawAmount > withdrawableBalance) {
       return res.status(400).json({
-        error: `Insufficient wallet balance. Available: ₹${profile.walletBalance}`,
+        error:
+          pendingPayoutTotal > 0
+            ? `Insufficient available balance. Wallet: ₹${Number(profile.walletBalance || 0).toFixed(2)}, pending approval: ₹${pendingPayoutTotal.toFixed(2)}, available to withdraw: ₹${withdrawableBalance.toFixed(2)}.`
+            : `Insufficient wallet balance. Available: ₹${withdrawableBalance.toFixed(2)}`,
       });
     }
 

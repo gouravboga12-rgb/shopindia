@@ -454,11 +454,28 @@ export const RiderOrdersScreen: React.FC = () => {
               const rawNo =
                 t.orderNumber || t.order?.orderNumber || t.orderId?.slice(0, 8) || t.id?.slice(0, 8);
               const tok = String(rawNo).replace(/^OD-/, '').slice(-4) || '9786';
+              const isCancelled = t.status === 'cancelled' || t.settlementType === 'cancelled';
+              const isCodCash = !isCancelled && t.settlementType === 'cod_cash_in_hand';
+              const isCodOffset = !isCancelled && t.settlementType === 'cod_auto_offset';
+              const cleanPickup = String(t.pickupName || 'Store').replace(/glacons/gi, 'ShopIndia');
+              const cleanDrop = String(t.dropoffName || t.dropoffAddress || 'Customer');
               return (
-                <View key={t.id} style={styles.card}>
+                <View
+                  key={t.id}
+                  style={[
+                    styles.card,
+                    isCancelled && { borderColor: '#FECACA', backgroundColor: '#FEF2F2' },
+                  ]}
+                >
                   <View style={[styles.rowBetween, { gap: 10 }]}>
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1, minWidth: 0 }}>
-                      <CheckCircle2 size={15} color={COLORS.quickGreen} />
+                      {isCancelled ? (
+                        <X size={15} color="#DC2626" />
+                      ) : isCodCash ? (
+                        <Banknote size={15} color="#D97706" />
+                      ) : (
+                        <CheckCircle2 size={15} color={COLORS.quickGreen} />
+                      )}
                       <View style={styles.tokenChip}>
                         <Text style={styles.tokenChipTxt}>#{tok}</Text>
                       </View>
@@ -471,12 +488,42 @@ export const RiderOrdersScreen: React.FC = () => {
                       </Text>
                     </View>
                     <View style={{ alignItems: 'flex-end', flexShrink: 0 }}>
-                      <Text style={styles.fee}>+₹{Number(t.deliveryFee || 0)}</Text>
-                      <Text style={styles.meta}>Credited</Text>
+                      {isCancelled ? (
+                        <>
+                          <Text style={[styles.fee, { color: '#DC2626' }]}>₹0</Text>
+                          <Text style={[styles.meta, { color: '#DC2626', fontWeight: '800' }]}>
+                            Cancelled
+                          </Text>
+                        </>
+                      ) : isCodCash ? (
+                        <>
+                          <Text style={[styles.fee, { color: '#B45309' }]}>
+                            ₹{Number(t.deliveryFee || 0)}
+                          </Text>
+                          <Text style={[styles.meta, { color: '#B45309', fontWeight: '800' }]}>
+                            Cash in Hand (COD)
+                          </Text>
+                          <Text style={[styles.meta, { fontSize: 10 }]}>Wallet +₹0</Text>
+                        </>
+                      ) : isCodOffset ? (
+                        <>
+                          <Text style={[styles.fee, { color: '#B45309' }]}>
+                            ₹{Number(t.deliveryFee || 0)}
+                          </Text>
+                          <Text style={[styles.meta, { color: '#B45309', fontWeight: '800' }]}>
+                            COD Offset (-₹{Math.abs(Number(t.walletNetChange || 0))})
+                          </Text>
+                        </>
+                      ) : (
+                        <>
+                          <Text style={styles.fee}>+₹{Number(t.deliveryFee || 0)}</Text>
+                          <Text style={styles.meta}>Wallet Credited</Text>
+                        </>
+                      )}
                     </View>
                   </View>
                   <Text style={styles.sub}>
-                    {t.pickupName || 'Store'} ➔ {t.dropoffName || t.dropoffAddress || 'Customer'}
+                    {cleanPickup} ➔ {cleanDrop}
                   </Text>
                   <Text style={styles.meta}>
                     {new Date(t.deliveredAt || t.createdAt).toLocaleString('en-IN', {

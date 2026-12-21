@@ -136,6 +136,11 @@ export const RiderWalletScreen: React.FC = () => {
   }, [user?.id, user?.riderProfileId, profile?.id, loadData]);
 
   const effectiveBalance = Number(wallet?.walletBalance ?? profile?.walletBalance ?? 0);
+  const pendingPayoutTotal = Number(wallet?.pendingPayoutTotal ?? 0);
+  const withdrawableBalance =
+    wallet?.withdrawableBalance != null
+      ? Number(wallet.withdrawableBalance)
+      : Math.max(0, effectiveBalance);
   const pocketCash = Number(profile?.codCashFloat ?? 0);
   const isNegative = effectiveBalance < 0;
   const payouts: any[] = payoutsList;
@@ -148,15 +153,24 @@ export const RiderWalletScreen: React.FC = () => {
       );
       return;
     }
+    if (withdrawableBalance <= 0 && pendingPayoutTotal > 0) {
+      Alert.alert(
+        'Withdrawal Already Pending',
+        `Your ₹${pendingPayoutTotal.toLocaleString('en-IN')} withdrawal request is currently pending admin approval.`
+      );
+      return;
+    }
     const val = parseFloat(amount);
     if (!val || val <= 0) {
       Alert.alert('Invalid Amount', 'Enter a valid payout amount.');
       return;
     }
-    if (val > effectiveBalance) {
+    if (val > withdrawableBalance) {
       Alert.alert(
-        'Insufficient Balance',
-        `Withdrawal exceeds your available balance of ₹${Math.floor(effectiveBalance)}.`
+        'Insufficient Available Balance',
+        pendingPayoutTotal > 0
+          ? `₹${pendingPayoutTotal.toLocaleString('en-IN')} is pending approval. You can withdraw up to ₹${withdrawableBalance.toFixed(2)}.`
+          : `Withdrawal exceeds your available balance of ₹${withdrawableBalance.toFixed(2)}.`
       );
       return;
     }
@@ -241,6 +255,15 @@ export const RiderWalletScreen: React.FC = () => {
               : 'Available balance can be withdrawn instantly to your bank account or UPI.'}
           </Text>
 
+          {!isNegative && pendingPayoutTotal > 0 && (
+            <View style={styles.negWarnBox}>
+              <AlertCircle size={14} color="#B45309" />
+              <Text style={styles.negWarnTxt}>
+                ₹{pendingPayoutTotal.toLocaleString('en-IN')} pending approval • ₹{withdrawableBalance.toFixed(2)} available to withdraw
+              </Text>
+            </View>
+          )}
+
           <View style={styles.tripsFooterCard}>
             <Text style={styles.tripsFooterLbl}>Lifetime Completed Trips</Text>
             <Text style={styles.tripsFooterVal}>
@@ -289,20 +312,29 @@ export const RiderWalletScreen: React.FC = () => {
             </View>
           )}
 
+          {!isNegative && withdrawableBalance <= 0 && pendingPayoutTotal > 0 && (
+            <View style={styles.negWarnBox}>
+              <AlertCircle size={15} color="#B45309" />
+              <Text style={styles.negWarnTxt}>
+                Your ₹{pendingPayoutTotal.toLocaleString('en-IN')} withdrawal request is currently pending admin approval.
+              </Text>
+            </View>
+          )}
+
           <Text style={styles.inputLbl}>Withdrawal Amount (₹)</Text>
           <TextInput
-            editable={effectiveBalance > 0}
+            editable={withdrawableBalance > 0}
             value={amount}
             onChangeText={setAmount}
-            placeholder={effectiveBalance > 0 ? `Up to ₹${effectiveBalance.toFixed(2)}` : '0'}
+            placeholder={withdrawableBalance > 0 ? `Up to ₹${withdrawableBalance.toFixed(2)}` : '0'}
             keyboardType="numeric"
-            style={[styles.input, effectiveBalance <= 0 && { opacity: 0.55 }]}
+            style={[styles.input, withdrawableBalance <= 0 && { opacity: 0.55 }]}
           />
 
           <Text style={styles.inputLbl}>Payout Method</Text>
           <View style={styles.modeRow}>
             <TouchableOpacity
-              disabled={effectiveBalance <= 0}
+              disabled={withdrawableBalance <= 0}
               onPress={() => setMethod('upi')}
               style={[styles.modePill, method === 'upi' && styles.modePillActive]}
             >
@@ -312,7 +344,7 @@ export const RiderWalletScreen: React.FC = () => {
               </Text>
             </TouchableOpacity>
             <TouchableOpacity
-              disabled={effectiveBalance <= 0}
+              disabled={withdrawableBalance <= 0}
               onPress={() => setMethod('bank')}
               style={[styles.modePill, method === 'bank' && styles.modePillActive]}
             >
@@ -327,43 +359,43 @@ export const RiderWalletScreen: React.FC = () => {
             <>
               <Text style={styles.inputLbl}>UPI ID (VPA)</Text>
               <TextInput
-                editable={effectiveBalance > 0}
+                editable={withdrawableBalance > 0}
                 value={upiId}
                 onChangeText={setUpiId}
                 placeholder="e.g. mobile@upi or name@okaxis"
                 autoCapitalize="none"
-                style={[styles.input, effectiveBalance <= 0 && { opacity: 0.55 }]}
+                style={[styles.input, withdrawableBalance <= 0 && { opacity: 0.55 }]}
               />
             </>
           ) : (
             <>
               <Text style={styles.inputLbl}>Bank Account Number</Text>
               <TextInput
-                editable={effectiveBalance > 0}
+                editable={withdrawableBalance > 0}
                 value={bankAccountNumber}
                 onChangeText={setBankAccountNumber}
                 placeholder="11-16 digit Account No"
                 keyboardType="number-pad"
-                style={[styles.input, effectiveBalance <= 0 && { opacity: 0.55 }]}
+                style={[styles.input, withdrawableBalance <= 0 && { opacity: 0.55 }]}
               />
               <Text style={styles.inputLbl}>IFSC Code</Text>
               <TextInput
-                editable={effectiveBalance > 0}
+                editable={withdrawableBalance > 0}
                 value={ifscCode}
                 onChangeText={(t) => setIfscCode(t.toUpperCase())}
                 placeholder="HDFC0001234"
                 autoCapitalize="characters"
-                style={[styles.input, effectiveBalance <= 0 && { opacity: 0.55 }]}
+                style={[styles.input, withdrawableBalance <= 0 && { opacity: 0.55 }]}
               />
             </>
           )}
 
           <TouchableOpacity
-            disabled={submitting || effectiveBalance <= 0}
+            disabled={submitting || withdrawableBalance <= 0}
             onPress={handleWithdraw}
             style={[
               styles.primaryBtn,
-              (submitting || effectiveBalance <= 0) && { opacity: 0.55 },
+              (submitting || withdrawableBalance <= 0) && { opacity: 0.55 },
             ]}
           >
             <Text style={styles.primaryBtnText}>

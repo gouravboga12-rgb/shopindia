@@ -45,6 +45,10 @@ function sanitizeDeliveryForRider(del) {
   const isSvc = del.order?.type === 'hvac_service';
   const cleaned = {
     ...del,
+    pickupName:
+      typeof del.pickupName === 'string'
+        ? del.pickupName.replace(/glacons/gi, 'ShopIndia')
+        : del.pickupName,
     dropoffAddress: del.dropoffAddress ? cleanDropoffAddress(del.dropoffAddress) : del.dropoffAddress,
   };
   if (isSvc) {
@@ -1115,6 +1119,10 @@ router.post(['/:id/complete', '/orders/:id/complete'], async (req, res) => {
       }
     }
     const orderCash = delivery.order?.total || 0;
+    const netWalletChange =
+      isCollectedCash && orderCash > 0
+        ? Math.round((feeToCredit - orderCash) * 100) / 100
+        : feeToCredit;
 
     // Atomic transaction: mark delivery completed, update order, credit rider wallet, write ledger entry
     let updatedDelivery;
@@ -1144,10 +1152,6 @@ router.post(['/:id/complete', '/orders/:id/complete'], async (req, res) => {
       //   pay down any negative balance.
       // - When resulting balance is >= 0, all cash liability is 100% RECOVERED (codCashFloat = 0).
       // - When balance is negative, codCashFloat is strictly the remaining unrecovered float.
-      const netWalletChange = isCollectedCash && orderCash > 0
-        ? (feeToCredit - orderCash)
-        : feeToCredit;
-
       const currentBalance = Number(profile.walletBalance) || 0;
       const newCalculatedBalance = currentBalance + netWalletChange;
       const newFloat = newCalculatedBalance < 0 ? Math.round(Math.abs(newCalculatedBalance) * 100) / 100 : 0;
@@ -1243,17 +1247,26 @@ router.post(['/:id/complete', '/orders/:id/complete'], async (req, res) => {
             ? `Your service job #${ordNum} has been completed. Thank you for choosing ShopIndia!`
             : `Order #${ordNum} has been delivered to your doorstep. Enjoy!`,
       });
-      notifyWalletUpdate('RIDER', profile.id, null, { delta: feeToCredit });
+      notifyWalletUpdate('RIDER', profile.id, null, { delta: netWalletChange });
       if (delivery.order?.vendorId) {
         notifyWalletUpdate('VENDOR', delivery.order.vendorId, null);
       }
     } catch (_) {}
 
+    const completionMessage =
+      isCollectedCash && orderCash > 0 && netWalletChange === 0
+        ? `Job complete! ₹${feeToCredit} collected directly in cash (COD). Wallet balance unchanged.`
+        : isCollectedCash && orderCash > 0 && netWalletChange < 0
+          ? `Delivery complete! ₹${feeToCredit} earned against ₹${orderCash} COD cash in hand (wallet offset: -₹${Math.abs(netWalletChange)}).`
+          : `Delivery complete! ₹${feeToCredit} credited to your wallet balance.`;
+
     res.json({
       success: true,
-      message: `Delivery complete! ₹${feeToCredit} credited to your wallet balance.`,
+      message: completionMessage,
       delivery: updatedDelivery,
       payoutAmount: feeToCredit,
+      netWalletChange,
+      cashCollected: isCollectedCash ? orderCash : 0,
     });
   } catch (err) {
     console.error('Complete delivery error:', err);
@@ -1281,19 +1294,66 @@ router.get(['/history', '/orders/history'], async (req, res) => {
             id: true,
             orderNumber: true,
             total: true,
+            paymentMethod: true,
+            paymentStatus: true,
             createdAt: true,
           },
         },
       },
-      orderBy: { deliveredAt: 'desc' },
+      orderBy: [
+        { deliveredAt: { sort: 'desc', nulls: 'last' } },
+        { createdAt: 'desc' },
+      ],
       take: 50,
     });
 
+    const deliveredOrderIds = history
+      .filter((d) => d.status === 'delivered' && d.orderId)
+      .map((d) => d.orderId);
+
+    const codLedgers = deliveredOrderIds.length
+      ? await prisma.ledgerEntry.findMany({
+          where: {
+            partyId: profile.id,
+            entryType: 'COD_COLLECTION',
+            orderId: { in: deliveredOrderIds },
+          },
+          select: { orderId: true, amount: true },
+        })
+      : [];
+
+    const codByOrderId = new Map();
+    for (const l of codLedgers) {
+      codByOrderId.set(l.orderId, (codByOrderId.get(l.orderId) || 0) + Number(l.amount || 0));
+    }
+
     const formattedHistory = history.map((d) => {
       const cleaned = sanitizeDeliveryForRider(d);
+      const isCancelled = d.status === 'cancelled';
+      const cashCollected = isCancelled
+        ? 0
+        : Math.round((codByOrderId.get(d.orderId) || 0) * 100) / 100;
+      const walletNetChange = isCancelled
+        ? 0
+        : Math.round((Number(d.deliveryFee || 0) - cashCollected) * 100) / 100;
+
+      let settlementType = 'wallet_credited';
+      if (isCancelled) {
+        settlementType = 'cancelled';
+      } else if (cashCollected > 0 && walletNetChange === 0) {
+        settlementType = 'cod_cash_in_hand';
+      } else if (cashCollected > 0 && walletNetChange < 0) {
+        settlementType = 'cod_auto_offset';
+      } else if (cashCollected > 0 && walletNetChange > 0) {
+        settlementType = 'cod_partial_wallet';
+      }
+
       return {
         ...cleaned,
         orderNumber: cleaned.order?.orderNumber || cleaned.orderId,
+        cashCollected,
+        walletNetChange,
+        settlementType,
       };
     });
 
