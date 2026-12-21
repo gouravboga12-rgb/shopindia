@@ -39,6 +39,32 @@ import { useNotifications } from '../../context/NotificationContext';
 import { callPhoneNumber } from '../../utils/phone';
 import { COLORS } from '../../constants/theme';
 
+function formatCleanSlot(raw?: string | null): string {
+  if (!raw) return 'Scheduled Slot';
+  const seen = new Set<string>();
+  const parts = String(raw)
+    .split('|')
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .filter((seg) => !/^(service\s*address|contact|whatsapp|site)\s*:/i.test(seg))
+    .filter((seg) => {
+      const key = seg.toLowerCase();
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  return parts.length > 0 ? parts.join(' • ') : 'Scheduled Slot';
+}
+
+function formatCleanAddr(raw?: string | null): string {
+  if (!raw) return 'Customer Doorstep';
+  return String(raw)
+    .replace(/(-\s*\d{6})\s*,\s*\d{6}\b/g, '$1')
+    .replace(/\b(\d{6})\s*,\s*\1\b/g, '$1')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
 type OrdersSubTab = 'trips' | 'cod_history' | 'scheduled_services';
 
 function getTradeBadge(pickupName: string, items?: Array<{ name: string }>) {
@@ -268,8 +294,8 @@ export const RiderOrdersScreen: React.FC = () => {
                 <Text style={styles.fee}>+₹{Number(srv.deliveryFee || 0)} Payout</Text>
               </View>
               <Text style={styles.title}>{srv.pickupName}</Text>
-              <Text style={styles.slotTxt}>🗓️ {srv.order?.notes || srv.pickupAddress || 'Scheduled Slot'}</Text>
-              <Text style={styles.sub}>{srv.dropoffAddress || 'Customer Doorstep'}</Text>
+              <Text style={styles.slotTxt}>🗓️ {formatCleanSlot(srv.order?.notes || srv.pickupAddress)}</Text>
+              <Text style={styles.sub}>{formatCleanAddr(srv.dropoffAddress)}</Text>
 
               <View style={styles.custBox}>
                 <Text style={styles.custLine}>
@@ -574,9 +600,9 @@ export const RiderOrdersScreen: React.FC = () => {
                       </View>
                       <Text style={styles.title}>{srv.pickupName}</Text>
                       <Text style={styles.slotTxt}>
-                        🕒 {srv.order?.notes || srv.pickupAddress || 'Scheduled Appointment'}
+                        🕒 {formatCleanSlot(srv.order?.notes || srv.pickupAddress)}
                       </Text>
-                      <Text style={styles.sub}>{srv.dropoffAddress || 'Customer Doorstep'}</Text>
+                      <Text style={styles.sub}>{formatCleanAddr(srv.dropoffAddress)}</Text>
                       <TouchableOpacity
                         disabled={claimingId === srv.id}
                         onPress={() => handleClaimService(srv.id)}

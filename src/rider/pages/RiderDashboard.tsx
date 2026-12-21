@@ -3,6 +3,32 @@ import { useRider } from '../context/RiderContext';
 import { api } from '../../lib/api';
 import { useSocketEvent } from '../../lib/socket';
 import { ActiveDeliveryView } from './ActiveDeliveryView';
+
+function formatCleanSlot(raw?: string | null): string {
+  if (!raw) return 'Today';
+  const seen = new Set<string>();
+  const parts = String(raw)
+    .split('|')
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .filter((seg) => !/^(service\s*address|contact|whatsapp|site)\s*:/i.test(seg))
+    .filter((seg) => {
+      const key = seg.toLowerCase();
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  return parts.length > 0 ? parts.join(' • ') : 'Today';
+}
+
+function formatCleanAddr(raw?: string | null): string {
+  if (!raw) return 'Customer Doorstep';
+  return String(raw)
+    .replace(/(-\s*\d{6})\s*,\s*\d{6}\b/g, '$1')
+    .replace(/\b(\d{6})\s*,\s*\1\b/g, '$1')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
 import {
   Radar,
   Power,
@@ -155,12 +181,12 @@ export const RiderDashboard: React.FC<RiderDashboardProps> = ({ onNavigateToTab 
               <div className="flex flex-wrap items-center gap-2 sm:gap-3 text-xs text-slate-300 pt-0.5">
                 <span className="font-bold text-teal-300 flex items-center gap-1">
                   <Clock className="w-3.5 h-3.5" />
-                  {imminentService.order?.notes || imminentService.pickupAddress || 'Today'}
+                  {formatCleanSlot(imminentService.order?.notes || imminentService.pickupAddress)}
                 </span>
                 <span>•</span>
                 <span className="flex items-center gap-1 text-slate-300">
                   <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                  <span className="truncate max-w-[200px]">{imminentService.dropoffAddress || 'Customer Doorstep'}</span>
+                  <span className="truncate max-w-[200px]">{formatCleanAddr(imminentService.dropoffAddress)}</span>
                 </span>
                 <span>•</span>
                 <span className="font-black text-emerald-400 font-numbers">

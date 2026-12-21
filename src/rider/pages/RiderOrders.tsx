@@ -9,6 +9,32 @@ import {
   MessageSquare, ExternalLink
 } from 'lucide-react';
 
+function formatCleanSlot(raw?: string | null): string {
+  if (!raw) return 'Scheduled Appointment';
+  const seen = new Set<string>();
+  const parts = String(raw)
+    .split('|')
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .filter((seg) => !/^(service\s*address|contact|whatsapp|site)\s*:/i.test(seg))
+    .filter((seg) => {
+      const key = seg.toLowerCase();
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  return parts.length > 0 ? parts.join(' • ') : 'Scheduled Appointment';
+}
+
+function formatCleanAddr(raw?: string | null): string {
+  if (!raw) return 'Customer Doorstep';
+  return String(raw)
+    .replace(/(-\s*\d{6})\s*,\s*\d{6}\b/g, '$1')
+    .replace(/\b(\d{6})\s*,\s*\1\b/g, '$1')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
 interface HistoryOrder {
   id: string;
   orderNumber: string;
@@ -602,13 +628,13 @@ export const RiderOrders: React.FC<RiderOrdersProps> = ({ initialTab = 'trips' }
                                 </span>
                                 <span className="px-2 py-0.5 bg-teal-50 text-teal-900 border border-teal-200 rounded-lg text-xs font-bold flex items-center gap-1 font-numbers">
                                   <Clock className="w-3.5 h-3.5 text-teal-700" />
-                                  <span>{srv.order?.notes || srv.pickupAddress || 'Scheduled Appointment'}</span>
+                                  <span>{formatCleanSlot(srv.order?.notes || srv.pickupAddress)}</span>
                                 </span>
                               </div>
                               <h5 className="font-extrabold text-sm text-slate-900 truncate">{srv.pickupName}</h5>
                               <p className="text-[11px] text-slate-500 flex items-center gap-1 truncate">
                                 <MapPin className="w-3 h-3 text-slate-400 shrink-0" />
-                                <span>{srv.dropoffAddress || 'Customer Doorstep'}</span>
+                                <span>{formatCleanAddr(srv.dropoffAddress)}</span>
                               </p>
                             </div>
 
@@ -673,7 +699,7 @@ export const RiderOrders: React.FC<RiderOrdersProps> = ({ initialTab = 'trips' }
                                 </span>
                                 <span className="px-2.5 py-1 bg-emerald-50 text-emerald-900 border border-emerald-200 rounded-xl text-xs font-bold flex items-center gap-1.5 font-numbers">
                                   <Clock className="w-3.5 h-3.5 text-emerald-700" />
-                                  <span>{srv.order?.notes || srv.pickupAddress || 'Today'}</span>
+                                  <span>{formatCleanSlot(srv.order?.notes || srv.pickupAddress)}</span>
                                 </span>
                               </div>
                               <span className="text-emerald-700 font-black text-base font-numbers bg-emerald-50 border border-emerald-200 px-3 py-1 rounded-xl">
@@ -685,7 +711,7 @@ export const RiderOrders: React.FC<RiderOrdersProps> = ({ initialTab = 'trips' }
                               <h5 className="font-extrabold text-base text-slate-900">{srv.pickupName}</h5>
                               <p className="text-xs text-slate-600 mt-1 flex items-start gap-1.5">
                                 <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0 mt-0.5" />
-                                <span>{srv.dropoffAddress || 'Customer Doorstep'}</span>
+                                <span>{formatCleanAddr(srv.dropoffAddress)}</span>
                               </p>
                             </div>
 
@@ -801,7 +827,7 @@ export const RiderOrders: React.FC<RiderOrdersProps> = ({ initialTab = 'trips' }
                                 </span>
                                 <span className="px-2.5 py-1 bg-blue-50 text-blue-900 border border-blue-200 rounded-xl text-xs font-bold flex items-center gap-1.5 font-numbers">
                                   <Calendar className="w-3.5 h-3.5 text-blue-700" />
-                                  <span>{srv.order?.notes || srv.pickupAddress || 'Tomorrow'}</span>
+                                  <span>{formatCleanSlot(srv.order?.notes || srv.pickupAddress)}</span>
                                 </span>
                               </div>
                               <span className="text-emerald-700 font-black text-base font-numbers bg-emerald-50 border border-emerald-200 px-3 py-1 rounded-xl">
@@ -813,7 +839,7 @@ export const RiderOrders: React.FC<RiderOrdersProps> = ({ initialTab = 'trips' }
                               <h5 className="font-extrabold text-base text-slate-900">{srv.pickupName}</h5>
                               <p className="text-xs text-slate-600 mt-1 flex items-start gap-1.5">
                                 <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0 mt-0.5" />
-                                <span>{srv.dropoffAddress || 'Customer Doorstep'}</span>
+                                <span>{formatCleanAddr(srv.dropoffAddress)}</span>
                               </p>
                             </div>
 
@@ -907,7 +933,7 @@ export const RiderOrders: React.FC<RiderOrdersProps> = ({ initialTab = 'trips' }
                                 </span>
                                 <span className="px-2.5 py-1 bg-slate-100 text-slate-800 border border-slate-200 rounded-xl text-xs font-bold flex items-center gap-1.5 font-numbers">
                                   <Clock className="w-3.5 h-3.5 text-slate-600" />
-                                  <span>{srv.order?.notes || srv.pickupAddress || 'Upcoming Slot'}</span>
+                                  <span>{formatCleanSlot(srv.order?.notes || srv.pickupAddress)}</span>
                                 </span>
                               </div>
                               <span className="text-emerald-700 font-black text-base font-numbers bg-emerald-50 border border-emerald-200 px-3 py-1 rounded-xl">
@@ -919,7 +945,7 @@ export const RiderOrders: React.FC<RiderOrdersProps> = ({ initialTab = 'trips' }
                               <h5 className="font-extrabold text-base text-slate-900">{srv.pickupName}</h5>
                               <p className="text-xs text-slate-600 mt-1 flex items-start gap-1.5">
                                 <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0 mt-0.5" />
-                                <span>{srv.dropoffAddress || 'Customer Doorstep'}</span>
+                                <span>{formatCleanAddr(srv.dropoffAddress)}</span>
                               </p>
                             </div>
 

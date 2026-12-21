@@ -237,10 +237,36 @@ export const ActiveDeliveryView: React.FC<ActiveDeliveryViewProps> = ({
       ? activeDelivery.pickupAddress
       : 'Vendor Store';
 
+  const formatCleanServiceSlot = (raw?: string | null): string => {
+    if (!raw) return 'Scheduled Booking';
+    const seen = new Set<string>();
+    const parts = String(raw)
+      .split('|')
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .filter((seg) => !/^(service\s*address|contact|whatsapp|site)\s*:/i.test(seg))
+      .filter((seg) => {
+        const key = seg.toLowerCase();
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
+    return parts.length > 0 ? parts.join(' • ') : 'Scheduled Booking';
+  };
+
+  const formatCleanAddress = (raw?: string | null): string => {
+    if (!raw) return 'Customer Doorstep';
+    return String(raw)
+      .replace(/(-\s*\d{6})\s*,\s*\d{6}\b/g, '$1')
+      .replace(/\b(\d{6})\s*,\s*\1\b/g, '$1')
+      .replace(/\s{2,}/g, ' ')
+      .trim();
+  };
+
   const cleanDropAddr =
     activeDelivery.dropoffAddress && activeDelivery.dropoffAddress.replace(/[,\s]/g, '').length > 0
-      ? activeDelivery.dropoffAddress
-      : ord.deliveryLine1 || 'Customer Doorstep';
+      ? formatCleanAddress(activeDelivery.dropoffAddress)
+      : formatCleanAddress(ord.deliveryLine1 || 'Customer Doorstep');
 
   const customerPhone = activeDelivery.dropoffPhone || ord.customer?.phone || '';
   const cleanCustDigits = String(customerPhone).replace(/\D/g, '').slice(-10);
@@ -578,7 +604,7 @@ export const ActiveDeliveryView: React.FC<ActiveDeliveryViewProps> = ({
               <Text style={[styles.partyLbl, { color: '#0F766E' }]}>DOORSTEP SERVICE DESTINATION</Text>
               <Text style={styles.partyName}>{activeDelivery.dropoffName || ord.customer?.name || 'Customer Doorstep'}</Text>
               <Text style={styles.partyAddr}>{cleanDropAddr}</Text>
-              <Text style={styles.slotNote}>🗓️ Slot: {ord.notes || activeDelivery.pickupAddress || 'Scheduled Booking'}</Text>
+              <Text style={styles.slotNote}>🗓️ Slot: {formatCleanServiceSlot(ord.notes || activeDelivery.pickupAddress)}</Text>
             </View>
           </View>
 

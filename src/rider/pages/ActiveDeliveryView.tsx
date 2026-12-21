@@ -389,10 +389,36 @@ export const ActiveDeliveryView: React.FC = () => {
       ? activeDelivery.pickupAddress
       : 'Vendor Store, Hyderabad';
 
+  const formatCleanServiceSlot = (raw?: string | null): string => {
+    if (!raw) return 'Scheduled Booking';
+    const seen = new Set<string>();
+    const parts = String(raw)
+      .split('|')
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .filter((seg) => !/^(service\s*address|contact|whatsapp|site)\s*:/i.test(seg))
+      .filter((seg) => {
+        const key = seg.toLowerCase();
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
+    return parts.length > 0 ? parts.join(' • ') : 'Scheduled Booking';
+  };
+
+  const formatCleanAddress = (raw?: string | null): string => {
+    if (!raw) return 'Customer Doorstep';
+    return String(raw)
+      .replace(/(-\s*\d{6})\s*,\s*\d{6}\b/g, '$1')
+      .replace(/\b(\d{6})\s*,\s*\1\b/g, '$1')
+      .replace(/\s{2,}/g, ' ')
+      .trim();
+  };
+
   const cleanDropoffAddress =
     activeDelivery.dropoffAddress && activeDelivery.dropoffAddress.replace(/[,\s]/g, '').length > 0
-      ? activeDelivery.dropoffAddress
-      : 'Customer Doorstep, Hyderabad';
+      ? formatCleanAddress(activeDelivery.dropoffAddress)
+      : 'Customer Doorstep';
 
   const storeNavUrl = (pickupLat && pickupLng)
     ? `https://www.google.com/maps/dir/?api=1&destination=${pickupLat},${pickupLng}&travelmode=driving`
@@ -512,7 +538,7 @@ export const ActiveDeliveryView: React.FC = () => {
                 <h3 className="text-base sm:text-lg font-bold text-slate-900">{activeDelivery.dropoffName || 'Customer Doorstep'}</h3>
                 <p className="text-xs text-slate-500 mt-0.5">{cleanDropoffAddress}</p>
                 <p className="text-xs text-teal-800 font-bold mt-1">
-                  🗓️ Slot: {activeDelivery.order?.notes || activeDelivery.pickupAddress || 'Scheduled Booking'}
+                  🗓️ Slot: {formatCleanServiceSlot(activeDelivery.order?.notes || activeDelivery.pickupAddress)}
                 </p>
               </div>
             </div>

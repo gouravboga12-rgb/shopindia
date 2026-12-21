@@ -14,6 +14,53 @@ const {
   isValidCoordPair,
 } = require('../../lib/riderEligibility');
 
+function cleanServiceNotes(raw) {
+  if (!raw || typeof raw !== 'string') return raw || '';
+  const seen = new Set();
+  const parts = raw
+    .split('|')
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .filter((seg) => !/^(service\s*address|contact|whatsapp|site)\s*:/i.test(seg))
+    .filter((seg) => {
+      const key = seg.toLowerCase();
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  return parts.length > 0 ? parts.join(' • ') : '';
+}
+
+function cleanDropoffAddress(raw) {
+  if (!raw || typeof raw !== 'string') return raw || '';
+  return raw
+    .replace(/(-\s*\d{6})\s*,\s*\d{6}\b/g, '$1')
+    .replace(/\b(\d{6})\s*,\s*\1\b/g, '$1')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
+function sanitizeDeliveryForRider(del) {
+  if (!del) return del;
+  const isSvc = del.order?.type === 'hvac_service';
+  const cleaned = {
+    ...del,
+    dropoffAddress: del.dropoffAddress ? cleanDropoffAddress(del.dropoffAddress) : del.dropoffAddress,
+  };
+  if (isSvc) {
+    if (del.pickupAddress) {
+      cleaned.pickupAddress = cleanServiceNotes(del.pickupAddress) || del.pickupAddress;
+    }
+    if (del.order) {
+      cleaned.order = {
+        ...del.order,
+        notes: del.order.notes ? cleanServiceNotes(del.order.notes) : del.order.notes,
+      };
+    }
+  }
+  return cleaned;
+}
+
 // Comprehensive dictionary of skill IDs to matching keywords, product synonyms, and stems
 const SKILL_KEYWORDS = {
   plumbing: ['plumb', 'plumber', 'pipe', 'leak', 'tap', 'sink', 'drain', 'sanitary', 'faucet', 'motor', 'geyser', 'flush', 'water'],
@@ -171,7 +218,7 @@ router.get('/broadcast-feed', async (req, res) => {
       }
     }
 
-    res.json({ deliveries: filteredDeliveries });
+    res.json({ deliveries: filteredDeliveries.map(sanitizeDeliveryForRider) });
   } catch (err) {
     console.error('Fetch broadcast feed error:', err);
     res.status(500).json({ error: err.message });
@@ -517,7 +564,8 @@ router.get(['/active-job', '/orders/active-job'], async (req, res) => {
         }
       }
 
-      return res.json({ activeJob, activeDelivery: activeJob });
+      const sanitizedActive = sanitizeDeliveryForRider(activeJob);
+      return res.json({ activeJob: sanitizedActive, activeDelivery: sanitizedActive });
     }
 
     if (scheduledUpcoming.length > 0) {
@@ -525,7 +573,7 @@ router.get(['/active-job', '/orders/active-job'], async (req, res) => {
         activeJob: null,
         activeDelivery: null,
         isScheduledUpcoming: true,
-        scheduledDelivery: scheduledUpcoming[0],
+        scheduledDelivery: sanitizeDeliveryForRider(scheduledUpcoming[0]),
       });
     }
 
@@ -1241,10 +1289,13 @@ router.get(['/history', '/orders/history'], async (req, res) => {
       take: 50,
     });
 
-    const formattedHistory = history.map((d) => ({
-      ...d,
-      orderNumber: d.order?.orderNumber || d.orderId,
-    }));
+    const formattedHistory = history.map((d) => {
+      const cleaned = sanitizeDeliveryForRider(d);
+      return {
+        ...cleaned,
+        orderNumber: cleaned.order?.orderNumber || cleaned.orderId,
+      };
+    });
 
     res.json({ history: formattedHistory });
   } catch (err) {
@@ -1356,13 +1407,13 @@ router.get(['/scheduled-services', '/orders/scheduled-services'], async (req, re
 
     res.json({
       success: true,
-      services: deliveries,
-      available: availableServices,
+      services: deliveries.map(sanitizeDeliveryForRider),
+      available: availableServices.map(sanitizeDeliveryForRider),
       totalCount: deliveries.length + availableServices.length,
       grouped: {
-        today: todayList,
-        tomorrow: tomorrowList,
-        upcoming: upcomingList,
+        today: todayList.map(sanitizeDeliveryForRider),
+        tomorrow: tomorrowList.map(sanitizeDeliveryForRider),
+        upcoming: upcomingList.map(sanitizeDeliveryForRider),
       },
     });
   } catch (err) {

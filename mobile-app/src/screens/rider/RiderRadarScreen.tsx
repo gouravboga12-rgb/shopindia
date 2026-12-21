@@ -45,6 +45,32 @@ import { resolveImageUrl } from '../../components/ProductDetailModal';
 import { ActiveDeliveryView } from './ActiveDeliveryView';
 import { COLORS } from '../../constants/theme';
 
+function formatCleanSlot(raw?: string | null): string {
+  if (!raw) return 'Scheduled Today';
+  const seen = new Set<string>();
+  const parts = String(raw)
+    .split('|')
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .filter((seg) => !/^(service\s*address|contact|whatsapp|site)\s*:/i.test(seg))
+    .filter((seg) => {
+      const key = seg.toLowerCase();
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  return parts.length > 0 ? parts.join(' • ') : 'Scheduled Today';
+}
+
+function formatCleanAddr(raw?: string | null): string {
+  if (!raw) return 'Customer Doorstep';
+  return String(raw)
+    .replace(/(-\s*\d{6})\s*,\s*\d{6}\b/g, '$1')
+    .replace(/\b(\d{6})\s*,\s*\1\b/g, '$1')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
 export const RiderRadarScreen: React.FC = () => {
   const navigation = useNavigation<any>();
   const { user, logout } = useAuth();
@@ -323,10 +349,10 @@ export const RiderRadarScreen: React.FC = () => {
                 </View>
                 <Text style={styles.imminentTitle}>{scheduledDelivery.pickupName || 'Service Booking'}</Text>
                 <Text style={styles.imminentSub}>
-                  🗓️ {scheduledDelivery.order?.notes || 'Scheduled Today'} • +₹{scheduledDelivery.deliveryFee} Payout
+                  🗓️ {formatCleanSlot(scheduledDelivery.order?.notes)} • +₹{scheduledDelivery.deliveryFee} Payout
                 </Text>
                 <Text style={styles.imminentAddr} numberOfLines={2}>
-                  {scheduledDelivery.dropoffAddress || scheduledDelivery.order?.deliveryLine1}
+                  {formatCleanAddr(scheduledDelivery.dropoffAddress || scheduledDelivery.order?.deliveryLine1)}
                 </Text>
                 <View style={{ flexDirection: 'row', gap: 8, marginTop: 6 }}>
                   <TouchableOpacity
@@ -575,7 +601,7 @@ export const RiderRadarScreen: React.FC = () => {
                     <View style={styles.rowGap}>
                       <MapPin size={14} color={COLORS.shopBlue} />
                       <Text style={styles.locLine} numberOfLines={2}>
-                        {d.dropoffAddress || ord.deliveryLine1 || 'Customer Doorstep'}
+                        {formatCleanAddr(d.dropoffAddress || ord.deliveryLine1)}
                       </Text>
                     </View>
                     <View style={styles.btnRow}>
