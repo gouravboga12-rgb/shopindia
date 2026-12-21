@@ -30,7 +30,7 @@ async function sendExpoPushMessages(messages = []) {
           sound: 'default',
           priority: 'high',
           ttl: 120,
-          channelId: m.channelId || 'orders_v2',
+          channelId: m.channelId || 'orders_v3',
           ...(m.categoryId ? { categoryId: m.categoryId } : {}),
           title: m.title || 'ShopIndia',
           body: m.body || '',
@@ -81,7 +81,7 @@ async function sendExpoPushMessages(messages = []) {
   }
 }
 
-async function sendExpoPushToUser(userId, { title, body, data = {}, channelId = 'orders_v2', targetPortal }) {
+async function sendExpoPushToUser(userId, { title, body, data = {}, channelId = 'orders_v3', targetPortal }) {
   if (!userId) return { sent: 0 };
   try {
     const user = await prisma.user.findUnique({
@@ -108,7 +108,7 @@ async function sendExpoPushToUser(userId, { title, body, data = {}, channelId = 
 
 async function sendExpoPushToRiderProfile(
   riderProfileId,
-  { title, body, data = {}, channelId = 'rider_radar_call_v3' }
+  { title, body, data = {}, channelId = 'rider_radar_call_v4' }
 ) {
   if (!riderProfileId) return { sent: 0 };
   try {
@@ -150,7 +150,7 @@ async function saveAndPushUserNotification({
   link = null,
   channel = 'in_app',
   data = {},
-  channelId = 'orders_v2',
+  channelId = 'orders_v3',
   targetPortal,
   skipDb = false,
 }) {
@@ -260,7 +260,7 @@ async function pushRideBroadcastToNearbyRiders({
           pickupName: shortPickup,
           dropoffAddress: shortDrop,
         },
-        channelId: 'rider_radar_call_v3',
+        channelId: 'rider_radar_call_v4',
         categoryId: 'incoming_ride',
         targetUserId: r.id,
         targetPortal: 'rider',

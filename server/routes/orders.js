@@ -744,9 +744,39 @@ router.post('/', async (req, res) => {
             deliveryLat: orderLat,
             deliveryLng: orderLng,
             notes: (() => {
+              const sanitizeServiceOrderNotes = (raw) => {
+                if (!raw || typeof raw !== 'string') return '';
+                const seen = new Set();
+                return raw
+                  .split('|')
+                  .map((s) => s.trim())
+                  .filter(Boolean)
+                  .filter((seg) => !/^(service\s*address|contact|whatsapp)\s*:/i.test(seg))
+                  .filter((seg) => {
+                    const key = seg.toLowerCase();
+                    if (seen.has(key)) return false;
+                    seen.add(key);
+                    return true;
+                  })
+                  .join(' | ');
+              };
+
               const notesArr = [];
-              if (scheduledSlotInfo) notesArr.push(scheduledSlotInfo);
-              if (req.body.notes) notesArr.push(req.body.notes);
+              const seenParts = new Set();
+              const addUniqueSegments = (rawStr) => {
+                const cleaned = groupIsServiceOrder ? sanitizeServiceOrderNotes(rawStr) : String(rawStr || '').trim();
+                if (!cleaned) return;
+                for (const seg of cleaned.split('|').map((s) => s.trim()).filter(Boolean)) {
+                  const key = seg.toLowerCase();
+                  if (!seenParts.has(key)) {
+                    seenParts.add(key);
+                    notesArr.push(seg);
+                  }
+                }
+              };
+
+              if (scheduledSlotInfo) addUniqueSegments(scheduledSlotInfo);
+              if (req.body.notes) addUniqueSegments(req.body.notes);
               const groupHasPharmacyItem = groupIsQuickOrder && groupItems.some((it) => isPharmacyProduct(productMap.get(it.productId)));
               if (req.body.prescriptionUrl && groupHasPharmacyItem) {
                 const pDetails = [

@@ -18,6 +18,32 @@ function calculateHaversineKm(lat1?: number | null, lon1?: number | null, lat2?:
   return Math.round(R * c * 10) / 10;
 }
 
+function formatCleanServiceSlot(raw?: string | null): string {
+  if (!raw) return 'As per booking';
+  const seen = new Set<string>();
+  const parts = String(raw)
+    .split('|')
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .filter((seg) => !/^(service\s*address|contact|whatsapp|site)\s*:/i.test(seg))
+    .filter((seg) => {
+      const key = seg.toLowerCase();
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  return parts.length > 0 ? parts.join(' • ') : 'As per booking';
+}
+
+function formatCleanAddress(raw?: string | null): string {
+  if (!raw) return 'Customer Doorstep';
+  return String(raw)
+    .replace(/(-\s*\d{6})\s*,\s*\d{6}\b/g, '$1')
+    .replace(/\b(\d{6})\s*,\s*\1\b/g, '$1')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
 interface IncomingRadarModalProps {
   onNavigateToTab?: (targetTab: string, subTab?: 'trips' | 'cod_history' | 'scheduled_services') => void;
 }
@@ -46,7 +72,8 @@ export const IncomingRadarModal: React.FC<IncomingRadarModalProps> = ({ onNaviga
 
   const isServiceJob = incomingBroadcast?.order?.type === 'hvac_service';
   const isUrgentReplacement = incomingBroadcast?.pickupName?.includes('[URGENT REPLACEMENT]');
-  const slotTimeStr = incomingBroadcast?.order?.notes || incomingBroadcast?.pickupAddress || '';
+  const slotTimeStr = formatCleanServiceSlot(incomingBroadcast?.order?.notes || incomingBroadcast?.pickupAddress || '');
+  const cleanDropoffAddr = formatCleanAddress(incomingBroadcast?.dropoffAddress || 'Customer Doorstep');
   const isInstantMatch = isServiceJob && (incomingBroadcast?.pickupName?.toLowerCase().includes('instant') || slotTimeStr.toLowerCase().includes('instant'));
 
   // Lock countdown timer to the unique broadcast ID to prevent polling resets
@@ -361,11 +388,11 @@ export const IncomingRadarModal: React.FC<IncomingRadarModalProps> = ({ onNaviga
                 </div>
                 <p className="text-xs text-teal-900 font-bold flex items-center gap-1.5">
                   <Clock className="w-3.5 h-3.5 text-teal-600 shrink-0" />
-                  <span>Slot: {incomingBroadcast.order?.notes || incomingBroadcast.pickupAddress || 'As per booking'}</span>
+                  <span>Slot: {slotTimeStr || 'As per booking'}</span>
                 </p>
                 <p className="text-xs text-slate-600 flex items-start gap-1.5">
                   <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0 mt-0.5" />
-                  <span>{incomingBroadcast.dropoffAddress || 'Customer Doorstep'}</span>
+                  <span>{cleanDropoffAddr}</span>
                 </p>
 
                 {/* Customer Privacy Protection & Google Maps Navigation Preview */}
@@ -625,14 +652,14 @@ export const IncomingRadarModal: React.FC<IncomingRadarModalProps> = ({ onNaviga
                 <div>
                   <span className="text-slate-400 font-bold block uppercase text-[10px]">Customer Appt. Slot</span>
                   <p className="font-bold text-teal-800 bg-teal-50 p-2 rounded-lg border border-teal-200">
-                    {incomingBroadcast.order?.notes || incomingBroadcast.pickupAddress || 'As per booking'}
+                    {slotTimeStr || 'As per booking'}
                   </p>
                 </div>
 
                 <div>
                   <span className="text-slate-400 font-bold block uppercase text-[10px]">Customer Doorstep Address</span>
                   <p className="font-semibold text-slate-800 bg-slate-50 p-2 rounded-lg border border-slate-200">
-                    {incomingBroadcast.dropoffAddress || 'Customer Doorstep'}
+                    {cleanDropoffAddr}
                   </p>
                 </div>
 

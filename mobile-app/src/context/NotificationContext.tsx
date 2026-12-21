@@ -98,8 +98,8 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
 
       const channelId =
         activeSessionGuard.portal === 'rider' || type === 'radar'
-          ? 'rider_radar_call_v3'
-          : 'orders_v2';
+          ? 'rider_radar_call_v4'
+          : 'orders_v3';
 
       Notifications.scheduleNotificationAsync({
         content: {
@@ -250,37 +250,65 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
     refreshNotifications();
   }, [isAuthenticated, isGuest, user?.id, activePortal, refreshNotifications]);
 
-  // Configure Android Notification Channels & Register Expo Push Token for current authenticated user only
+  // Always initialize audible Android Notification Channels on app boot (even before login)
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+    (async () => {
+      try {
+        await Promise.all([
+          Notifications.deleteNotificationChannelAsync('orders').catch(() => {}),
+          Notifications.deleteNotificationChannelAsync('orders_v2').catch(() => {}),
+          Notifications.deleteNotificationChannelAsync('rider_radar').catch(() => {}),
+          Notifications.deleteNotificationChannelAsync('rider_radar_v2').catch(() => {}),
+          Notifications.deleteNotificationChannelAsync('rider_radar_call_v3').catch(() => {}),
+        ]);
+        await Notifications.setNotificationChannelAsync('orders_v3', {
+          name: 'Order & Booking Updates',
+          importance: Notifications.AndroidImportance.MAX,
+          sound: 'default',
+          enableVibrate: true,
+          vibrationPattern: [0, 250, 200, 250],
+          lightColor: '#0F2C59',
+          lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
+          audioAttributes: {
+            usage: Notifications.AndroidAudioUsage.NOTIFICATION,
+            contentType: Notifications.AndroidAudioContentType.SONIFICATION,
+            flags: {
+              enforceAudibility: true,
+              requestHardwareAudioVideoSynchronization: false,
+            },
+          },
+        });
+        await Notifications.setNotificationChannelAsync('rider_radar_call_v4', {
+          name: 'Incoming Ride & Service Call Alerts',
+          importance: Notifications.AndroidImportance.MAX,
+          sound: 'default',
+          enableVibrate: true,
+          vibrationPattern: [0, 900, 350, 900, 350, 900, 350, 900],
+          lightColor: '#F97316',
+          bypassDnd: true,
+          lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
+          audioAttributes: {
+            usage: Notifications.AndroidAudioUsage.NOTIFICATION_RINGTONE,
+            contentType: Notifications.AndroidAudioContentType.SONIFICATION,
+            flags: {
+              enforceAudibility: true,
+              requestHardwareAudioVideoSynchronization: false,
+            },
+          },
+        });
+      } catch (err) {
+        console.warn('[Notifications] Channel init warning:', err);
+      }
+    })();
+  }, []);
+
+  // Configure Notification Categories & Register Expo Push Token for current authenticated user only
   useEffect(() => {
     if (!isAuthenticated || isGuest || !user?.id || !activePortal) return;
 
     (async () => {
       try {
-        if (Platform.OS === 'android') {
-          await Notifications.deleteNotificationChannelAsync('orders').catch(() => {});
-          await Notifications.deleteNotificationChannelAsync('rider_radar').catch(() => {});
-          await Notifications.deleteNotificationChannelAsync('rider_radar_v2').catch(() => {});
-          await Notifications.setNotificationChannelAsync('orders_v2', {
-            name: 'Order & Booking Updates',
-            importance: Notifications.AndroidImportance.MAX,
-            sound: 'default',
-            enableVibrate: true,
-            vibrationPattern: [0, 250, 200, 250],
-            lightColor: '#0F2C59',
-            lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
-          });
-          await Notifications.setNotificationChannelAsync('rider_radar_call_v3', {
-            name: 'Incoming Ride & Service Call Alerts',
-            importance: Notifications.AndroidImportance.MAX,
-            sound: 'default',
-            enableVibrate: true,
-            vibrationPattern: [0, 900, 350, 900, 350, 900, 350, 900],
-            lightColor: '#F97316',
-            bypassDnd: true,
-            lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
-          });
-        }
-
         await Notifications.setNotificationCategoryAsync('incoming_ride', [
           {
             identifier: 'VIEW_RIDE',

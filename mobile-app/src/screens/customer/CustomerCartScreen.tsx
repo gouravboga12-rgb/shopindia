@@ -695,17 +695,9 @@ export const CustomerCartScreen: React.FC = () => {
     const bookingMode =
       serviceItem?.product.specs?.['Booking Mode'] ||
       (scheduledSlotInfo?.includes('Instant') ? 'instant' : serviceItem ? 'scheduled' : undefined);
+    // Confirmed delivery/service address & phone are sent as dedicated Checkout fields (never duplicate inside notes)
     const combinedNotes = [
       scheduledSlotInfo,
-      serviceItem?.product.specs?.['Service Address']
-        ? `Service Address: ${serviceItem.product.specs['Service Address']}`
-        : null,
-      serviceItem?.product.specs?.['Contact Phone']
-        ? `Contact: ${serviceItem.product.specs['Contact Phone']}`
-        : null,
-      serviceItem?.product.specs?.['WhatsApp Number']
-        ? `WhatsApp: ${serviceItem.product.specs['WhatsApp Number']}`
-        : null,
       serviceItem?.product.specs?.['Special Notes']
         ? `Note: ${serviceItem.product.specs['Special Notes']}`
         : null,

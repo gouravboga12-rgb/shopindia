@@ -72,6 +72,32 @@ function formatOrderSpokenDigits(orderNo?: string | null): string {
   return digits.slice(-4).split('').join(' ');
 }
 
+function formatCleanServiceSlot(raw?: string | null): string {
+  if (!raw) return 'As per booking';
+  const seen = new Set<string>();
+  const parts = String(raw)
+    .split('|')
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .filter((seg) => !/^(service\s*address|contact|whatsapp|site)\s*:/i.test(seg))
+    .filter((seg) => {
+      const key = seg.toLowerCase();
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  return parts.length > 0 ? parts.join(' • ') : 'As per booking';
+}
+
+function formatCleanAddress(raw?: string | null): string {
+  if (!raw) return 'Customer Doorstep';
+  return String(raw)
+    .replace(/(-\s*\d{6})\s*,\s*\d{6}\b/g, '$1')
+    .replace(/\b(\d{6})\s*,\s*\1\b/g, '$1')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
 function buildBroadcastSpeechPhrase(b: any, _idx: number, total: number): string {
   const ord = b?.order || {};
   const vendor = ord.vendor || {};
@@ -154,7 +180,8 @@ export const IncomingRadarModal: React.FC = () => {
   const vendor = ord.vendor || {};
   const isServiceJob = ord.type === 'hvac_service';
   const isUrgentReplacement = Boolean(focusedBroadcast?.pickupName?.includes('[URGENT REPLACEMENT]'));
-  const slotTimeStr = ord.notes || focusedBroadcast?.pickupAddress || '';
+  const slotTimeStr = formatCleanServiceSlot(ord.notes || focusedBroadcast?.pickupAddress || '');
+  const cleanDropoffAddr = formatCleanAddress(focusedBroadcast?.dropoffAddress || ord.deliveryLine1 || 'Customer Doorstep');
   const isInstantMatch =
     isServiceJob &&
     (focusedBroadcast?.pickupName?.toLowerCase().includes('instant') ||
@@ -550,7 +577,7 @@ export const IncomingRadarModal: React.FC = () => {
                     Slot: {slotTimeStr || 'As per booking'}
                   </Text>
                   <Text style={styles.legAddr}>
-                    {focusedBroadcast.dropoffAddress || ord.deliveryLine1 || 'Customer Doorstep'}
+                    {cleanDropoffAddr}
                   </Text>
                   <View style={styles.lockRow}>
                     <Lock size={12} color="#D97706" />
@@ -764,7 +791,7 @@ export const IncomingRadarModal: React.FC = () => {
             <Text style={styles.detailLbl}>SLOT</Text>
             <Text style={styles.detailVal}>{slotTimeStr || 'As per booking'}</Text>
             <Text style={styles.detailLbl}>ADDRESS</Text>
-            <Text style={styles.detailVal}>{focusedBroadcast.dropoffAddress || 'Customer Doorstep'}</Text>
+            <Text style={styles.detailVal}>{cleanDropoffAddr}</Text>
             <TouchableOpacity onPress={() => setShowDetailsModal(false)} style={styles.detailCloseBtn}>
               <Text style={styles.detailCloseTxt}>Close Preview</Text>
             </TouchableOpacity>

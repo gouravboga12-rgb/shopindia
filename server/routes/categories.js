@@ -29,6 +29,18 @@ router.get('/', async (req, res) => {
       // Supports exact or substring match (e.g. 'services' matches 'services_home', 'services_vehicle', etc.)
       where.vertical = { contains: req.query.vertical, mode: 'insensitive' };
     }
+    if (
+      req.query.activeOnly === 'true' &&
+      String(req.query.vertical || '').toLowerCase().includes('service')
+    ) {
+      // Only include service categories that have at least one active service booking available
+      where.products = {
+        some: {
+          fulfillmentType: 'hvac_service',
+          status: 'active',
+        },
+      };
+    }
     const categories = await prisma.category.findMany({
       where,
       select: {

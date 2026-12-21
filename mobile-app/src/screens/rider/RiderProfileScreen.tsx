@@ -242,7 +242,7 @@ export const RiderProfileScreen: React.FC = () => {
 
   useEffect(() => {
     api
-      .get<any>('/api/categories?vertical=services')
+      .get<any>('/api/categories?vertical=services&activeOnly=true')
       .then((res) => {
         const list = Array.isArray(res) ? res : res?.categories || [];
         if (list.length > 0) {

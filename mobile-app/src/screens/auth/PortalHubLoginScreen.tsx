@@ -211,6 +211,63 @@ export const PortalHubLoginScreen: React.FC = () => {
   const [address, setAddress] = useState('');
   const [serviceRadiusKm, setServiceRadiusKm] = useState<number>(25);
   const [riderSkills, setRiderSkills] = useState<string[]>([]);
+  const [dynamicSvcCategories, setDynamicSvcCategories] = useState<
+    Array<{ id: string; name: string; vertical?: string }>
+  >([]);
+
+  // Fetch live active service categories from Admin Catalog (excludes empty/deleted services)
+  useEffect(() => {
+    let active = true;
+    api
+      .get<any>('/api/categories?vertical=services&activeOnly=true')
+      .then((res) => {
+        if (!active) return;
+        const list = Array.isArray(res) ? res : res?.categories || [];
+        setDynamicSvcCategories(
+          list.map((c: any) => ({ id: c.id, name: c.name, vertical: c.vertical }))
+        );
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const dynamicHomeSkills = useMemo(() => {
+    if (dynamicSvcCategories.length === 0) return HOME_SERVICE_SKILLS;
+    return dynamicSvcCategories
+      .filter((c) => {
+        const v = String(c.vertical || '').toLowerCase();
+        const n = String(c.name || '').toLowerCase();
+        return (
+          v !== 'services_vehicle' &&
+          !n.includes('car') &&
+          !n.includes('bike') &&
+          !n.includes('vehicle') &&
+          !n.includes('towing') &&
+          !n.includes('battery')
+        );
+      })
+      .map((c) => ({ id: c.id, label: c.name }));
+  }, [dynamicSvcCategories]);
+
+  const dynamicVehicleSkills = useMemo(() => {
+    if (dynamicSvcCategories.length === 0) return VEHICLE_SERVICE_SKILLS;
+    return dynamicSvcCategories
+      .filter((c) => {
+        const v = String(c.vertical || '').toLowerCase();
+        const n = String(c.name || '').toLowerCase();
+        return (
+          v === 'services_vehicle' ||
+          n.includes('car') ||
+          n.includes('bike') ||
+          n.includes('vehicle') ||
+          n.includes('towing') ||
+          n.includes('battery')
+        );
+      })
+      .map((c) => ({ id: c.id, label: c.name }));
+  }, [dynamicSvcCategories]);
   const [experienceYears, setExperienceYears] = useState('1');
   const [detectingLoc, setDetectingLoc] = useState(false);
   const [detectedCoords, setDetectedCoords] = useState<{ lat: number; lng: number } | null>(null);
@@ -1006,8 +1063,8 @@ export const PortalHubLoginScreen: React.FC = () => {
                             <Text style={styles.photoHint}>🏠 Home & Appliance Services</Text>
                             <TouchableOpacity
                               onPress={() => {
-                                const homeIds = HOME_SERVICE_SKILLS.map((s) => s.id);
-                                const allSelected = homeIds.every((id) => riderSkills.includes(id));
+                                const homeIds = dynamicHomeSkills.map((s) => s.id);
+                                const allSelected = homeIds.length > 0 && homeIds.every((id) => riderSkills.includes(id));
                                 setRiderSkills((prev) =>
                                   allSelected
                                     ? prev.filter((id) => !homeIds.includes(id))
@@ -1019,7 +1076,7 @@ export const PortalHubLoginScreen: React.FC = () => {
                             </TouchableOpacity>
                           </View>
                           <View style={[styles.pillRow, { flexWrap: 'wrap' }]}>
-                            {HOME_SERVICE_SKILLS.map((sk) => {
+                            {dynamicHomeSkills.map((sk) => {
                               const active = riderSkills.includes(sk.id);
                               return (
                                 <TouchableOpacity
@@ -1043,8 +1100,8 @@ export const PortalHubLoginScreen: React.FC = () => {
                             <Text style={styles.photoHint}>🚗 Vehicle Care & Roadside</Text>
                             <TouchableOpacity
                               onPress={() => {
-                                const vehIds = VEHICLE_SERVICE_SKILLS.map((s) => s.id);
-                                const allSelected = vehIds.every((id) => riderSkills.includes(id));
+                                const vehIds = dynamicVehicleSkills.map((s) => s.id);
+                                const allSelected = vehIds.length > 0 && vehIds.every((id) => riderSkills.includes(id));
                                 setRiderSkills((prev) =>
                                   allSelected
                                     ? prev.filter((id) => !vehIds.includes(id))
@@ -1056,7 +1113,7 @@ export const PortalHubLoginScreen: React.FC = () => {
                             </TouchableOpacity>
                           </View>
                           <View style={[styles.pillRow, { flexWrap: 'wrap' }]}>
-                            {VEHICLE_SERVICE_SKILLS.map((sk) => {
+                            {dynamicVehicleSkills.map((sk) => {
                               const active = riderSkills.includes(sk.id);
                               return (
                                 <TouchableOpacity

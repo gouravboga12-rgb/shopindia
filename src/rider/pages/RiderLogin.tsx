@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useAuth } from '../../context/AuthContext';
+import { api } from '../../lib/api';
 import {
   Bike,
   ShieldCheck,
@@ -134,10 +135,64 @@ export const RiderLogin: React.FC<RiderLoginProps> = ({
     });
   };
 
+  const [dynamicCategories, setDynamicCategories] = useState<Array<{ id: string; name: string; vertical?: string }>>([]);
+
+  useEffect(() => {
+    let active = true;
+    api.get<any>('/api/categories?vertical=services&activeOnly=true')
+      .then((res) => {
+        if (!active) return;
+        const list = Array.isArray(res) ? res : res?.categories || [];
+        setDynamicCategories(list);
+      })
+      .catch(() => {});
+    return () => { active = false; };
+  }, []);
+
+  const homeSkills = useMemo(() => {
+    if (dynamicCategories.length > 0) {
+      return dynamicCategories
+        .filter((c) => {
+          const v = String(c.vertical || '').toLowerCase();
+          const n = String(c.name || '').toLowerCase();
+          return (
+            v !== 'services_vehicle' &&
+            !n.includes('car') &&
+            !n.includes('bike') &&
+            !n.includes('vehicle') &&
+            !n.includes('towing') &&
+            !n.includes('battery')
+          );
+        })
+        .map((c) => ({ id: c.id, name: c.name, icon: '🛠️' }));
+    }
+    return PARTNER_SKILLS.filter((s) => s.category === 'home');
+  }, [dynamicCategories]);
+
+  const vehicleSkills = useMemo(() => {
+    if (dynamicCategories.length > 0) {
+      return dynamicCategories
+        .filter((c) => {
+          const v = String(c.vertical || '').toLowerCase();
+          const n = String(c.name || '').toLowerCase();
+          return (
+            v === 'services_vehicle' ||
+            n.includes('car') ||
+            n.includes('bike') ||
+            n.includes('vehicle') ||
+            n.includes('towing') ||
+            n.includes('battery')
+          );
+        })
+        .map((c) => ({ id: c.id, name: c.name, icon: '🚗' }));
+    }
+    return PARTNER_SKILLS.filter((s) => s.category === 'vehicle');
+  }, [dynamicCategories]);
+
   const handleSelectAllCategory = (category: 'home' | 'vehicle') => {
-    const categorySkills = PARTNER_SKILLS.filter((s) => s.category === category).map((s) => s.id);
+    const categorySkills = (category === 'home' ? homeSkills : vehicleSkills).map((s) => s.id);
     setFormData((prev) => {
-      const allSelected = categorySkills.every((id) => prev.skills.includes(id));
+      const allSelected = categorySkills.length > 0 && categorySkills.every((id) => prev.skills.includes(id));
       let nextSkills: string[];
       if (allSelected) {
         nextSkills = prev.skills.filter((id) => !categorySkills.includes(id));
@@ -271,9 +326,6 @@ export const RiderLogin: React.FC<RiderLoginProps> = ({
       setLoading(false);
     }
   };
-
-  const homeSkills = PARTNER_SKILLS.filter((s) => s.category === 'home');
-  const vehicleSkills = PARTNER_SKILLS.filter((s) => s.category === 'vehicle');
 
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col justify-center items-center px-4 py-8 text-slate-800">

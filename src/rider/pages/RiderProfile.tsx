@@ -77,7 +77,7 @@ export const RiderProfile: React.FC = () => {
 
   // Fetch dynamic categories from Super Admin Catalog
   useEffect(() => {
-    api.get<any>('/api/categories?vertical=services')
+    api.get<any>('/api/categories?vertical=services&activeOnly=true')
       .then((res: any) => {
         const list = Array.isArray(res) ? res : res.categories || [];
         if (list && list.length > 0) {

@@ -260,7 +260,7 @@ function notifyNewOrder(order, dispatchMeta = null) {
             title: `New Order #${order.orderNumber || ''}`,
             body: `Order total ₹${Number(order.total || 0).toLocaleString('en-IN')} received.`,
             data: { type: 'new_order', orderId: order.id },
-            channelId: 'orders_v2',
+            channelId: 'orders_v3',
             targetUserId: u.id,
             targetPortal: 'vendor',
           })));
@@ -380,7 +380,7 @@ function notifyOrderStatus(orderId, status, meta = {}) {
         message: resolvedBody,
         link: `/orders/${orderId}`,
         data: { type: 'order_status', orderId, status, orderNumber: meta.orderNumber },
-        channelId: 'orders_v2',
+        channelId: 'orders_v3',
         targetPortal: 'customer',
         skipDb,
       }).catch(() => {});
@@ -474,7 +474,7 @@ function notifyPayoutStatus(payout) {
               message: body,
               link: '/rider',
               data: { type: 'payout_updated', payoutId: payout.id, status: st },
-              channelId: 'orders_v2',
+              channelId: 'orders_v3',
               targetPortal: 'rider',
             });
           }
