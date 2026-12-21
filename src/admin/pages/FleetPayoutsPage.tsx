@@ -665,9 +665,15 @@ export const FleetPayoutsPage: React.FC<FleetPayoutsPageProps> = ({ onOpenStatem
                           )}
 
                           {req.status === 'completed' && req.razorpayPayoutId && (
-                            <span className="font-mono text-[10px] text-slate-500 bg-slate-100 px-2 py-0.5 rounded border border-slate-200">
-                              UTR: {req.razorpayPayoutId}
-                            </span>
+                            String(req.razorpayPayoutId).startsWith('COD-SETTLED-') ? (
+                              <span className="inline-flex items-center gap-1 font-bold text-[10px] text-teal-800 bg-teal-50 px-2 py-0.5 rounded-full border border-teal-200" title={`Ref: ${req.razorpayPayoutId}`}>
+                                Covered via COD (₹0 Bank Transfer)
+                              </span>
+                            ) : (
+                              <span className="font-mono text-[10px] text-slate-500 bg-slate-100 px-2 py-0.5 rounded border border-slate-200">
+                                UTR: {req.razorpayPayoutId}
+                              </span>
+                            )
                           )}
 
                           {rider?.id && (

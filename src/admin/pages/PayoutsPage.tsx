@@ -375,9 +375,15 @@ export const PayoutsPage: React.FC<PayoutsPageProps> = ({ onOpenStatement }) => 
                           {r.status}
                         </span>
                         {r.razorpayPayoutId && (
-                          <div className="text-[10px] text-gray-400 font-mono mt-0.5">
-                            UTR: {r.razorpayPayoutId}
-                          </div>
+                          String(r.razorpayPayoutId).startsWith('COD-SETTLED-') ? (
+                            <div className="mt-1 inline-flex items-center px-1.5 py-0.5 rounded bg-teal-50 border border-teal-200 text-[9.5px] font-bold text-teal-800" title={`Ref: ${r.razorpayPayoutId}`}>
+                              Covered via COD (₹0 Bank)
+                            </div>
+                          ) : (
+                            <div className="text-[10px] text-gray-400 font-mono mt-0.5">
+                              UTR: {r.razorpayPayoutId}
+                            </div>
+                          )
                         )}
                       </td>
 

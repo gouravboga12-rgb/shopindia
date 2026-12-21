@@ -24,6 +24,8 @@ interface PayoutItem {
   ifscCode?: string;
   rejectionReason?: string;
   notes?: string;
+  razorpayPayoutId?: string;
+  isCodSettled?: boolean;
   createdAt: string;
 }
 
@@ -45,6 +47,8 @@ export const RiderWallet: React.FC = () => {
   const [liveBalance, setLiveBalance] = useState<number | null>(null);
   const [pendingPayoutTotal, setPendingPayoutTotal] = useState<number>(0);
   const [withdrawableBalance, setWithdrawableBalance] = useState<number | null>(null);
+  const [orderEarnings, setOrderEarnings] = useState<{ total: number; count: number }>({ total: 0, count: 0 });
+  const [serviceEarnings, setServiceEarnings] = useState<{ total: number; count: number }>({ total: 0, count: 0 });
 
   // Sync profile details
   useEffect(() => {
@@ -60,6 +64,10 @@ export const RiderWallet: React.FC = () => {
         walletBalance?: number;
         pendingPayoutTotal?: number;
         withdrawableBalance?: number;
+        orderEarningsTotal?: number;
+        orderTripsCount?: number;
+        serviceEarningsTotal?: number;
+        serviceTripsCount?: number;
         payouts: PayoutItem[];
       }>('/api/rider/wallet');
       setPayouts(data.payouts || []);
@@ -71,6 +79,18 @@ export const RiderWallet: React.FC = () => {
       }
       if (typeof data.withdrawableBalance === 'number') {
         setWithdrawableBalance(data.withdrawableBalance);
+      }
+      if (typeof data.orderEarningsTotal === 'number' || typeof data.orderTripsCount === 'number') {
+        setOrderEarnings({
+          total: Number(data.orderEarningsTotal || 0),
+          count: Number(data.orderTripsCount || 0),
+        });
+      }
+      if (typeof data.serviceEarningsTotal === 'number' || typeof data.serviceTripsCount === 'number') {
+        setServiceEarnings({
+          total: Number(data.serviceEarningsTotal || 0),
+          count: Number(data.serviceTripsCount || 0),
+        });
       }
       if (refreshData) refreshData();
     } catch (e) {
@@ -232,6 +252,23 @@ export const RiderWallet: React.FC = () => {
                 {profile?.totalDeliveries || 0} Deliveries
               </p>
             </div>
+
+            {(orderEarnings.count > 0 || serviceEarnings.count > 0) && (
+              <div className="grid grid-cols-2 gap-2">
+                <div className="bg-slate-50 px-3 py-2 rounded-xl border border-slate-200/80 text-left">
+                  <span className="text-[10.5px] text-slate-500 font-semibold block">Delivery Orders</span>
+                  <span className="text-xs font-black text-slate-900">
+                    ₹{Math.round(orderEarnings.total).toLocaleString('en-IN')} ({orderEarnings.count})
+                  </span>
+                </div>
+                <div className="bg-slate-50 px-3 py-2 rounded-xl border border-slate-200/80 text-left">
+                  <span className="text-[10.5px] text-slate-500 font-semibold block">Doorstep Services</span>
+                  <span className="text-xs font-black text-slate-900">
+                    ₹{Math.round(serviceEarnings.total).toLocaleString('en-IN')} ({serviceEarnings.count})
+                  </span>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       </div>
@@ -416,7 +453,14 @@ export const RiderWallet: React.FC = () => {
           </div>
         ) : (
           <div className="divide-y divide-slate-100">
-            {payouts.map((p) => (
+            {payouts.map((p) => {
+              const isCodSettled = Boolean(
+                p.isCodSettled ||
+                  String(p.razorpayPayoutId || '').startsWith('COD-SETTLED-') ||
+                  String(p.notes || '').includes('COD Cash Auto-Settlement')
+              );
+              const isDone = p.status === 'processed' || p.status === 'completed';
+              return (
               <div key={p.id} className="py-3.5 space-y-2 text-xs">
                 <div className="flex items-center justify-between">
                   <div>
@@ -438,7 +482,7 @@ export const RiderWallet: React.FC = () => {
                   <div>
                     <span
                       className={`px-2.5 py-0.5 rounded-full font-bold uppercase text-[10px] ${
-                        p.status === 'processed' || p.status === 'completed'
+                        isDone
                           ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
                           : p.status === 'rejected'
                           ? 'bg-rose-50 text-rose-700 border border-rose-200'
@@ -447,13 +491,28 @@ export const RiderWallet: React.FC = () => {
                           : 'bg-amber-50 text-amber-700 border border-amber-200'
                       }`}
                     >
-                      {p.status}
+                      {isDone && isCodSettled ? 'completed • cod' : p.status}
                     </span>
                   </div>
                 </div>
 
-                {/* Show Rejection Reason or COD Auto-Offset notice */}
-                {p.status === 'rejected' && (p.rejectionReason || p.notes) ? (
+                {/* Show Covered via COD Cash notice, Rejection Reason, or COD Auto-Offset notice */}
+                {isDone && isCodSettled ? (
+                  <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-[11px] flex items-start gap-2">
+                    <AlertCircle className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                    <div>
+                      <span className="font-extrabold uppercase tracking-wider text-[10px] text-emerald-900 block">Covered via COD Cash:</span>
+                      <span className="font-medium">
+                        {String(p.notes || '')
+                          .split('\n')
+                          .filter((l: string) => l.includes('COD Cash Auto-Settlement'))
+                          .slice(-1)[0]
+                          ?.replace(/^\[Mode:\s*COD Cash Auto-Settlement\]\s*/i, '') ||
+                          'Already settled from collected COD cash — ₹0 Bank/UPI transfer needed.'}
+                      </span>
+                    </div>
+                  </div>
+                ) : p.status === 'rejected' && (p.rejectionReason || p.notes) ? (
                   String(p.rejectionReason || p.notes).toLowerCase().includes('auto-offset') ? (
                     <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-[11px] flex items-start gap-2">
                       <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
@@ -487,7 +546,8 @@ export const RiderWallet: React.FC = () => {
                   </div>
                 ) : null}
               </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>

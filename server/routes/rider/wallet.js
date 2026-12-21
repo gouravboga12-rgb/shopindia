@@ -67,7 +67,14 @@ router.get('/', async (req, res) => {
       ...(createdAtFilter ? { createdAt: createdAtFilter } : {}),
     };
 
-    const [prTotal, payoutRequests, recentDeliveries, pendingAgg] = await Promise.all([
+    const [
+      prTotal,
+      payoutRequests,
+      recentDeliveries,
+      pendingAgg,
+      orderEarningsAgg,
+      serviceEarningsAgg,
+    ] = await Promise.all([
       prisma.payoutRequest.count({ where: prWhere }),
       prisma.payoutRequest.findMany({
         where: prWhere,
@@ -95,6 +102,24 @@ router.get('/', async (req, res) => {
         },
         _sum: { amount: true },
       }),
+      prisma.delivery.aggregate({
+        where: {
+          riderProfileId: profile.id,
+          status: 'delivered',
+          order: { type: { notIn: ['hvac_service', 'hvac'] } },
+        },
+        _sum: { deliveryFee: true },
+        _count: { id: true },
+      }),
+      prisma.delivery.aggregate({
+        where: {
+          riderProfileId: profile.id,
+          status: 'delivered',
+          order: { type: { in: ['hvac_service', 'hvac'] } },
+        },
+        _sum: { deliveryFee: true },
+        _count: { id: true },
+      }),
     ]);
 
     const pendingPayoutTotal = Math.round(Number(pendingAgg?._sum?.amount || 0) * 100) / 100;
@@ -102,6 +127,10 @@ router.get('/', async (req, res) => {
       0,
       Math.round((Number(profile.walletBalance || 0) - pendingPayoutTotal) * 100) / 100
     );
+    const orderEarningsTotal = Math.round(Number(orderEarningsAgg?._sum?.deliveryFee || 0) * 100) / 100;
+    const orderTripsCount = Number(orderEarningsAgg?._count?.id || 0);
+    const serviceEarningsTotal = Math.round(Number(serviceEarningsAgg?._sum?.deliveryFee || 0) * 100) / 100;
+    const serviceTripsCount = Number(serviceEarningsAgg?._count?.id || 0);
 
     // Format unified payout items for the rider panel
     let unifiedPayouts = [];
@@ -131,6 +160,11 @@ router.get('/', async (req, res) => {
           ifscCode: snapshot.ifsc || profile.ifsc || '',
           rejectionReason: cleanReason || null,
           notes: r.notes || null,
+          razorpayPayoutId: r.razorpayPayoutId || null,
+          isCodSettled: Boolean(
+            String(r.razorpayPayoutId || '').startsWith('COD-SETTLED-') ||
+              String(r.notes || '').includes('COD Cash Auto-Settlement')
+          ),
           createdAt: r.requestedAt || r.createdAt,
           processedAt: r.processedAt,
         };
@@ -153,6 +187,8 @@ router.get('/', async (req, res) => {
         bankAccountNumber: p.bankAccountNumber,
         ifscCode: p.ifscCode,
         rejectionReason: p.referenceNumber,
+        razorpayPayoutId: p.referenceNumber || null,
+        isCodSettled: Boolean(String(p.referenceNumber || '').startsWith('COD-SETTLED-')),
         createdAt: p.createdAt,
       }));
     }
@@ -161,6 +197,10 @@ router.get('/', async (req, res) => {
       walletBalance: profile.walletBalance,
       pendingPayoutTotal,
       withdrawableBalance,
+      orderEarningsTotal,
+      orderTripsCount,
+      serviceEarningsTotal,
+      serviceTripsCount,
       totalDeliveries: profile.totalDeliveries,
       payouts: unifiedPayouts,
       totalPayouts,

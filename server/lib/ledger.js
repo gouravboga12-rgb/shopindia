@@ -166,11 +166,23 @@ async function recordVendorCredit(tx, opts) {
 }
 
 /**
- * Record rider delivery fee credit on order completion.
+ * Record rider/technician earning credit on order or service completion.
  * Call INSIDE a prisma.$transaction() alongside the wallet increment.
  */
 async function recordRiderCredit(tx, opts) {
-  const { orderId, riderProfileId, deliveryFee } = opts;
+  const {
+    orderId,
+    riderProfileId,
+    deliveryFee,
+    orderNumber,
+    side,
+    orderType,
+    serviceTotal,
+    serviceCommission,
+  } = opts;
+
+  const isService = side === 'service' || orderType === 'hvac_service' || orderType === 'hvac';
+  const ordRef = orderNumber || orderId;
 
   return postLedgerEntries(tx, [
     {
@@ -181,8 +193,22 @@ async function recordRiderCredit(tx, opts) {
       amount: deliveryFee,
       entryType: 'RIDER_CREDIT',
       orderId,
-      description: `Delivery fee for order #${orderId}`,
-      metadata: { deliveryFee },
+      description: isService
+        ? `Service payout (80%) for Service Order #${ordRef}`
+        : `Delivery fee for Order #${ordRef}`,
+      metadata: isService
+        ? {
+            side: 'service',
+            orderType: orderType || 'hvac_service',
+            deliveryFee,
+            serviceTotal: serviceTotal ?? null,
+            serviceCommission: serviceCommission ?? null,
+          }
+        : {
+            side: 'order',
+            orderType: orderType || 'quick_commerce',
+            deliveryFee,
+          },
     },
   ]);
 }

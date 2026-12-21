@@ -270,6 +270,23 @@ export const RiderWalletScreen: React.FC = () => {
               {wallet?.totalDeliveries || profile?.totalDeliveries || 0} Deliveries
             </Text>
           </View>
+
+          {(Number(wallet?.orderTripsCount || 0) > 0 || Number(wallet?.serviceTripsCount || 0) > 0) && (
+            <View style={{ flexDirection: 'row', gap: 8 }}>
+              <View style={[styles.tripsFooterCard, { flex: 1, flexDirection: 'column', alignItems: 'flex-start', gap: 2 }]}>
+                <Text style={[styles.tripsFooterLbl, { fontSize: 10.5 }]}>Delivery Orders</Text>
+                <Text style={[styles.tripsFooterVal, { fontSize: 13 }]}>
+                  ₹{Math.round(Number(wallet?.orderEarningsTotal || 0)).toLocaleString('en-IN')} ({Number(wallet?.orderTripsCount || 0)})
+                </Text>
+              </View>
+              <View style={[styles.tripsFooterCard, { flex: 1, flexDirection: 'column', alignItems: 'flex-start', gap: 2 }]}>
+                <Text style={[styles.tripsFooterLbl, { fontSize: 10.5 }]}>Doorstep Services</Text>
+                <Text style={[styles.tripsFooterVal, { fontSize: 13 }]}>
+                  ₹{Math.round(Number(wallet?.serviceEarningsTotal || 0)).toLocaleString('en-IN')} ({Number(wallet?.serviceTripsCount || 0)})
+                </Text>
+              </View>
+            </View>
+          )}
         </View>
 
         {/* SECTION 2: OFFLINE CASH KEPT IN POCKET (AUTO-OFFSET, NO REMITTANCE NEEDED) */}
@@ -458,6 +475,11 @@ export const RiderWalletScreen: React.FC = () => {
               const st = String(p.status || 'pending').toLowerCase();
               const isDone = st === 'processed' || st === 'completed';
               const isRej = st === 'rejected';
+              const isCodSettled = Boolean(
+                p.isCodSettled ||
+                  String(p.razorpayPayoutId || '').startsWith('COD-SETTLED-') ||
+                  String(p.notes || '').includes('COD Cash Auto-Settlement')
+              );
               return (
                 <View key={p.id} style={styles.histBlock}>
                   <View style={styles.histRow}>
@@ -493,12 +515,27 @@ export const RiderWalletScreen: React.FC = () => {
                           isRej && { color: '#BE123C' },
                         ]}
                       >
-                        {st.toUpperCase()}
+                        {isDone && isCodSettled ? 'COMPLETED • COD' : st.toUpperCase()}
                       </Text>
                     </View>
                   </View>
 
-                  {isRej && (p.rejectionReason || p.notes) ? (
+                  {isDone && isCodSettled ? (
+                    <View style={[styles.negWarnBox, { backgroundColor: '#ECFDF5', borderColor: '#A7F3D0' }]}>
+                      <AlertCircle size={14} color="#059669" />
+                      <View style={{ flex: 1 }}>
+                        <Text style={[styles.rejHead, { color: '#065F46' }]}>COVERED VIA COD CASH:</Text>
+                        <Text style={[styles.negWarnTxt, { color: '#047857' }]}>
+                          {String(p.notes || '')
+                            .split('\n')
+                            .filter((l: string) => l.includes('COD Cash Auto-Settlement'))
+                            .slice(-1)[0]
+                            ?.replace(/^\[Mode:\s*COD Cash Auto-Settlement\]\s*/i, '') ||
+                            'Already settled from collected COD cash — ₹0 Bank/UPI transfer needed.'}
+                        </Text>
+                      </View>
+                    </View>
+                  ) : isRej && (p.rejectionReason || p.notes) ? (
                     String(p.rejectionReason || p.notes).toLowerCase().includes('auto-offset') ? (
                       <View style={styles.negWarnBox}>
                         <AlertCircle size={14} color="#B45309" />

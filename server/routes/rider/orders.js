@@ -1167,8 +1167,9 @@ router.post(['/:id/complete', '/orders/:id/complete'], async (req, res) => {
         },
       });
 
-      // Auto-offset / cut active pending withdrawal requests whenever COD cash debit drops net balance
-      if (netWalletChange < 0) {
+      // Auto-COMPLETE active pending withdrawal requests covered by collected COD cash
+      // Do NOT double-deduct walletBalance — walletBalance += netWalletChange already netted (feeToCredit - orderCash)
+      if (isCollectedCash && orderCash > 0 && netWalletChange < 0) {
         const maxAllowablePending = Math.max(0, newCalculatedBalance);
         const activePayoutReqs = await tx.payoutRequest.findMany({
           where: {
@@ -1176,46 +1177,64 @@ router.post(['/:id/complete', '/orders/:id/complete'], async (req, res) => {
             riderProfileId: profile.id,
             status: { in: ['pending', 'approved', 'under_review'] },
           },
-          orderBy: { requestedAt: 'desc' },
+          orderBy: { requestedAt: 'asc' },
         });
-        const totalPending =
-          Math.round(activePayoutReqs.reduce((s, r) => s + Number(r.amount || 0), 0) * 100) / 100;
-        let excessToCut =
-          Math.max(0, Math.round((totalPending - maxAllowablePending) * 100) / 100);
+        let cashRemaining = Math.round(orderCash * 100) / 100;
         const ordRef = delivery.order?.orderNumber || delivery.orderId;
+        const codUtr = `COD-SETTLED-${ordRef}`;
 
+        // Pass 1: Auto-COMPLETE requests fully covered by collected COD cash (oldest first)
         for (const pr of activePayoutReqs) {
-          if (excessToCut <= 0.001) break;
           const reqAmt = Math.round(Number(pr.amount || 0) * 100) / 100;
-          if (reqAmt <= excessToCut + 0.001) {
-            const reason = `Auto-offset against COD cash collected on Order #${ordRef} (₹${reqAmt.toFixed(2)} settled from cash in hand)`;
+          if (cashRemaining + 0.001 >= reqAmt) {
+            const noteLine = `[Mode: COD Cash Auto-Settlement] ₹${reqAmt.toFixed(2)} already covered under COD cash collected on Order #${ordRef} (No Bank/UPI transfer required)`;
             const updatedPr = await tx.payoutRequest.update({
               where: { id: pr.id },
               data: {
-                status: 'rejected',
-                rejectedAt: new Date(),
-                rejectionReason: reason,
-                notes: pr.notes ? `${pr.notes}\n[COD Auto-Offset]: Cancelled — ${reason}` : `[COD Auto-Offset]: Cancelled — ${reason}`,
+                status: 'completed',
+                processedAt: new Date(),
+                razorpayPayoutId: codUtr,
+                notes: pr.notes ? `${pr.notes}\n${noteLine}` : noteLine,
               },
             });
             updatedPayoutRecords.push(updatedPr);
 
             const legacyPr = await tx.riderPayout.findFirst({
               where: { riderProfileId: profile.id, status: 'pending', amount: reqAmt },
-              orderBy: { createdAt: 'desc' },
+              orderBy: { createdAt: 'asc' },
             });
             if (legacyPr) {
               await tx.riderPayout.update({
                 where: { id: legacyPr.id },
-                data: { status: 'failed', referenceNumber: reason },
+                data: { status: 'completed', processedAt: new Date(), referenceNumber: codUtr },
               });
             }
 
-            excessToCut = Math.max(0, Math.round((excessToCut - reqAmt) * 100) / 100);
-            payoutOffsets.push({ id: pr.id, previousAmount: reqAmt, newAmount: 0, action: 'cancelled' });
-          } else {
+            cashRemaining = Math.max(0, Math.round((cashRemaining - reqAmt) * 100) / 100);
+            pr._settled = true;
+            payoutOffsets.push({
+              id: pr.id,
+              previousAmount: reqAmt,
+              newAmount: 0,
+              settledViaCod: reqAmt,
+              action: 'completed_via_cod',
+            });
+          }
+        }
+
+        // Pass 2: Partial-cover guarantee so remaining pending never exceeds new net wallet balance
+        const unsettled = activePayoutReqs.filter((pr) => !pr._settled).reverse();
+        const remainingPendingSum =
+          Math.round(unsettled.reduce((s, r) => s + Number(r.amount || 0), 0) * 100) / 100;
+        let excessToCut =
+          Math.max(0, Math.round((remainingPendingSum - maxAllowablePending) * 100) / 100);
+
+        for (const pr of unsettled) {
+          if (excessToCut <= 0.001) break;
+          const reqAmt = Math.round(Number(pr.amount || 0) * 100) / 100;
+          if (reqAmt > excessToCut + 0.001) {
             const newReqAmt = Math.round((reqAmt - excessToCut) * 100) / 100;
-            const noteLine = `[COD Auto-Offset]: Reduced from ₹${reqAmt.toFixed(2)} to ₹${newReqAmt.toFixed(2)} after COD cash collected on Order #${ordRef}`;
+            const noteLine = `[Mode: COD Cash Auto-Settlement] ₹${excessToCut.toFixed(2)} covered via COD cash on Order #${ordRef}; remaining ₹${newReqAmt.toFixed(2)} pending UPI/Bank transfer`;
             const updatedPr = await tx.payoutRequest.update({
               where: { id: pr.id },
               data: {
@@ -1224,6 +1243,21 @@ router.post(['/:id/complete', '/orders/:id/complete'], async (req, res) => {
               },
             });
             updatedPayoutRecords.push(updatedPr);
+
+            const codCompletedPr = await tx.payoutRequest.create({
+              data: {
+                partyType: 'RIDER',
+                partyId: profile.id,
+                riderProfileId: profile.id,
+                amount: excessToCut,
+                status: 'completed',
+                processedAt: new Date(),
+                razorpayPayoutId: codUtr,
+                bankSnapshot: pr.bankSnapshot || undefined,
+                notes: `[Mode: COD Cash Auto-Settlement] Partial payout ₹${excessToCut.toFixed(2)} covered under COD cash collected on Order #${ordRef} (No Bank/UPI transfer required)`,
+              },
+            });
+            updatedPayoutRecords.push(codCompletedPr);
 
             const legacyPr = await tx.riderPayout.findFirst({
               where: { riderProfileId: profile.id, status: 'pending', amount: reqAmt },
@@ -1236,8 +1270,46 @@ router.post(['/:id/complete', '/orders/:id/complete'], async (req, res) => {
               });
             }
 
-            payoutOffsets.push({ id: pr.id, previousAmount: reqAmt, newAmount: newReqAmt, action: 'reduced' });
+            payoutOffsets.push({
+              id: pr.id,
+              previousAmount: reqAmt,
+              newAmount: newReqAmt,
+              settledViaCod: excessToCut,
+              action: 'partial_completed_via_cod',
+            });
             excessToCut = 0;
+          } else {
+            const noteLine = `[Mode: COD Cash Auto-Settlement] ₹${reqAmt.toFixed(2)} already covered under COD cash collected on Order #${ordRef} (No Bank/UPI transfer required)`;
+            const updatedPr = await tx.payoutRequest.update({
+              where: { id: pr.id },
+              data: {
+                status: 'completed',
+                processedAt: new Date(),
+                razorpayPayoutId: codUtr,
+                notes: pr.notes ? `${pr.notes}\n${noteLine}` : noteLine,
+              },
+            });
+            updatedPayoutRecords.push(updatedPr);
+
+            const legacyPr = await tx.riderPayout.findFirst({
+              where: { riderProfileId: profile.id, status: 'pending', amount: reqAmt },
+              orderBy: { createdAt: 'desc' },
+            });
+            if (legacyPr) {
+              await tx.riderPayout.update({
+                where: { id: legacyPr.id },
+                data: { status: 'completed', processedAt: new Date(), referenceNumber: codUtr },
+              });
+            }
+
+            excessToCut = Math.max(0, Math.round((excessToCut - reqAmt) * 100) / 100);
+            payoutOffsets.push({
+              id: pr.id,
+              previousAmount: reqAmt,
+              newAmount: 0,
+              settledViaCod: reqAmt,
+              action: 'completed_via_cod',
+            });
           }
         }
       }
@@ -1258,16 +1330,72 @@ router.post(['/:id/complete', '/orders/:id/complete'], async (req, res) => {
         }).catch(err => console.warn('[RiderOrders] Ledger COD debit warning:', err.message));
       }
 
-      // Write immutable ledger entry for this delivery fee credit
+      // Strict Orders vs Services Isolation
+      const isServiceJob =
+        delivery.orderType === 'hvac_service' ||
+        delivery.order?.type === 'hvac_service' ||
+        delivery.order?.type === 'hvac';
+      const ordNumberRef = delivery.order?.orderNumber || delivery.orderId;
+      const serviceTotalVal = isServiceJob ? Number(delivery.order?.total || 0) : undefined;
+      const serviceCommVal = isServiceJob
+        ? Number(delivery.order?.commission || 0) > 0
+          ? Number(delivery.order.commission)
+          : Math.max(0, Math.round((Number(delivery.order?.total || 0) - feeToCredit) * 100) / 100)
+        : 0;
+
+      // Write immutable ledger entry tagged strictly to 'service' or 'order' side
       await recordRiderCredit(tx, {
         orderId: delivery.orderId,
         riderProfileId: profile.id,
         deliveryFee: feeToCredit,
+        orderNumber: ordNumberRef,
+        side: isServiceJob ? 'service' : 'order',
+        orderType: isServiceJob ? 'hvac_service' : (delivery.order?.type || 'quick_commerce'),
+        serviceTotal: serviceTotalVal,
+        serviceCommission: isServiceJob ? serviceCommVal : undefined,
       });
+
+      // Record platform commission strictly on its own isolated side
+      if (isServiceJob && serviceCommVal > 0) {
+        await tx.ledgerEntry.create({
+          data: {
+            type: 'CREDIT',
+            party: 'PLATFORM',
+            partyId: 'services_commission',
+            amount: serviceCommVal,
+            entryType: 'PLATFORM_FEE',
+            orderId: delivery.orderId,
+            description: `Services platform commission (20%) for Service Order #${ordNumberRef}`,
+            metadata: {
+              side: 'service',
+              orderType: 'hvac_service',
+              serviceTotal: serviceTotalVal,
+              technicianPayout: feeToCredit,
+            },
+          },
+        }).catch(err => console.warn('[RiderOrders] Service commission ledger warning:', err.message));
+      } else if (!isServiceJob && Number(delivery.order?.commission || 0) > 0) {
+        await tx.ledgerEntry.create({
+          data: {
+            type: 'CREDIT',
+            party: 'PLATFORM',
+            partyId: 'orders_commission',
+            amount: Number(delivery.order.commission),
+            entryType: 'PLATFORM_FEE',
+            orderId: delivery.orderId,
+            description: `Orders platform commission for Order #${ordNumberRef}`,
+            metadata: {
+              side: 'order',
+              orderType: delivery.order?.type || 'quick_commerce',
+              orderTotal: delivery.order?.total,
+              deliveryFee: feeToCredit,
+            },
+          },
+        }).catch(err => console.warn('[RiderOrders] Order commission ledger warning:', err.message));
+      }
 
       // Credit Vendor Wallet (Vendor Net Model: Vendor receives 100% of product price)
       // Service jobs (Services technicians) are credited to the technician partner, NEVER to a retail vendor
-      const isServiceJob = delivery.orderType === 'hvac_service' || delivery.order?.type === 'hvac_service';
       if (delivery.order?.vendorId && !isServiceJob) {
         const orderForVendor = await tx.order.findUnique({
           where: { id: delivery.orderId },
@@ -1310,7 +1438,12 @@ router.post(['/:id/complete', '/orders/:id/complete'], async (req, res) => {
     cleanDeliveryTracking(req.params.id);
 
     try {
-      const { notifyOrderStatus, notifyWalletUpdate, notifyPayoutStatus } = require('../../lib/socket');
+      const {
+        notifyOrderStatus,
+        notifyWalletUpdate,
+        notifyPayoutStatus,
+        notifyTreasuryUpdate,
+      } = require('../../lib/socket');
       const ordNum = delivery.order?.orderNumber || '';
       notifyOrderStatus(delivery.orderId, 'delivered', {
         deliveryId: delivery.id,
@@ -1328,6 +1461,11 @@ router.post(['/:id/complete', '/orders/:id/complete'], async (req, res) => {
       for (const rec of updatedPayoutRecords) {
         notifyPayoutStatus(rec);
       }
+      if (payoutOffsets.length > 0) {
+        const { getPlatformTreasuryStats } = require('../../lib/treasury');
+        const treasury = await getPlatformTreasuryStats().catch(() => null);
+        if (treasury) notifyTreasuryUpdate(treasury);
+      }
       if (delivery.order?.vendorId) {
         notifyWalletUpdate('VENDOR', delivery.order.vendorId, null);
       }
@@ -1342,7 +1480,7 @@ router.post(['/:id/complete', '/orders/:id/complete'], async (req, res) => {
 
     const completionMessage =
       payoutOffsets.length > 0
-        ? `${baseCompletionMessage} Pending withdrawal auto-adjusted against COD cash.`
+        ? `${baseCompletionMessage} Pending withdrawal automatically marked COMPLETED (covered under COD cash).`
         : baseCompletionMessage;
 
     res.json({
