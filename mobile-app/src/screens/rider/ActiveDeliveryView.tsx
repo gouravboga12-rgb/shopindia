@@ -952,7 +952,18 @@ export const ActiveDeliveryView: React.FC<ActiveDeliveryViewProps> = ({
                 <Text style={styles.paidTxt}>
                   ₹{Number(ord.total || 0).toLocaleString('en-IN')} Cash Collected ✓
                 </Text>
-                <Text style={styles.paidSub}>Kept with you (auto-offsets wallet). Completion unlocked.</Text>
+                <Text style={styles.paidSub}>
+                  {(() => {
+                    const codBillTotal = Number(ord.total || 0);
+                    const techGuaranteedPay = Number(activeDelivery.deliveryFee || 0);
+                    const servicePlatformCut = isService
+                      ? Math.max(0, Math.round((codBillTotal - techGuaranteedPay) * 100) / 100)
+                      : 0;
+                    return isService && servicePlatformCut > 0
+                      ? `Your pay: ₹${techGuaranteedPay.toLocaleString('en-IN')} kept in cash • Platform fee: ₹${servicePlatformCut.toLocaleString('en-IN')} auto-adjusted in wallet. Completion unlocked.`
+                      : 'Kept with you (auto-offsets wallet). Completion unlocked.';
+                  })()}
+                </Text>
               </View>
               <TouchableOpacity onPress={() => setCashConfirmed(false)}>
                 <Text style={styles.changeLink}>Change</Text>
@@ -963,6 +974,31 @@ export const ActiveDeliveryView: React.FC<ActiveDeliveryViewProps> = ({
               <Text style={styles.collectWarn}>
                 Collect ₹{Number(ord.total || 0).toLocaleString('en-IN')} via Cash, UPI QR, or Razorpay:
               </Text>
+              {(() => {
+                const codBillTotal = Number(ord.total || 0);
+                const techGuaranteedPay = Number(activeDelivery.deliveryFee || 0);
+                const servicePlatformCut = isService
+                  ? Math.max(0, Math.round((codBillTotal - techGuaranteedPay) * 100) / 100)
+                  : 0;
+                if (!isService || servicePlatformCut <= 0) return null;
+                return (
+                  <Text
+                    style={{
+                      fontSize: 11.5,
+                      fontWeight: '700',
+                      color: '#0F766E',
+                      backgroundColor: '#F0FDFA',
+                      borderWidth: 1,
+                      borderColor: '#99F6E4',
+                      borderRadius: 8,
+                      paddingHorizontal: 9,
+                      paddingVertical: 6,
+                    }}
+                  >
+                    Customer Bill: ₹{codBillTotal.toLocaleString('en-IN')} • Your Pay: ₹{techGuaranteedPay.toLocaleString('en-IN')} • Platform Fee: ₹{servicePlatformCut.toLocaleString('en-IN')} (auto-adjusted in wallet)
+                  </Text>
+                );
+              })()}
               <View style={styles.collectGrid}>
                 <TouchableOpacity onPress={() => setCashConfirmModalOpen(true)} style={styles.cashBoxBtn}>
                   <Banknote size={15} color={COLORS.white} />
@@ -1088,7 +1124,16 @@ export const ActiveDeliveryView: React.FC<ActiveDeliveryViewProps> = ({
               Have you collected ₹{Number(ord.total || 0).toLocaleString('en-IN')} physical cash from the customer?
             </Text>
             <Text style={[styles.paidSub, { textAlign: 'center' }]}>
-              Physical cash stays with you and auto-offsets your wallet balance.
+              {(() => {
+                const codBillTotal = Number(ord.total || 0);
+                const techGuaranteedPay = Number(activeDelivery.deliveryFee || 0);
+                const servicePlatformCut = isService
+                  ? Math.max(0, Math.round((codBillTotal - techGuaranteedPay) * 100) / 100)
+                  : 0;
+                return isService && servicePlatformCut > 0
+                  ? `You keep ₹${techGuaranteedPay.toLocaleString('en-IN')} as your service pay; ShopIndia's ₹${servicePlatformCut.toLocaleString('en-IN')} platform fee auto-offsets from your wallet.`
+                  : 'Physical cash stays with you and auto-offsets your wallet balance.';
+              })()}
             </Text>
             <View style={styles.inlineRow}>
               <TouchableOpacity

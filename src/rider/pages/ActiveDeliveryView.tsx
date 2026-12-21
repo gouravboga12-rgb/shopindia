@@ -357,6 +357,11 @@ export const ActiveDeliveryView: React.FC = () => {
 
   const isPaidOnline = doorstepPaidOnline || activeDelivery?.order?.paymentStatus === 'paid';
   const isPaymentCleared = isPaidOnline || cashConfirmed;
+  const codBillTotal = Number(activeDelivery?.order?.total || 0);
+  const techGuaranteedPay = Number(activeDelivery?.deliveryFee || 0);
+  const servicePlatformCut = isService
+    ? Math.max(0, Math.round((codBillTotal - techGuaranteedPay) * 100) / 100)
+    : 0;
 
   const handleOtpVerify = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1019,7 +1024,9 @@ export const ActiveDeliveryView: React.FC = () => {
                   </button>
                 </div>
                 <p className="text-xs text-emerald-800 font-medium">
-                  Physical cash confirmed. This amount is kept with you and deducted from your wallet balance. OTP verification is now unlocked.
+                  {isService && servicePlatformCut > 0
+                    ? `Your pay: ₹${techGuaranteedPay.toLocaleString('en-IN')} kept in cash • Platform fee: ₹${servicePlatformCut.toLocaleString('en-IN')} auto-adjusted in wallet. Completion unlocked.`
+                    : 'Physical cash confirmed. This amount is kept with you and deducted from your wallet balance. OTP verification is now unlocked.'}
                 </p>
               </div>
             ) : (
@@ -1037,6 +1044,12 @@ export const ActiveDeliveryView: React.FC = () => {
                     </div>
                   </div>
                 </div>
+
+                {isService && servicePlatformCut > 0 && (
+                  <div className="px-3 py-2 rounded-xl bg-teal-50 border border-teal-200 text-teal-900 text-xs font-bold">
+                    Customer Bill: ₹{codBillTotal.toLocaleString('en-IN')} • Your Pay: ₹{techGuaranteedPay.toLocaleString('en-IN')} • Platform Fee: ₹{servicePlatformCut.toLocaleString('en-IN')} (auto-adjusted in wallet)
+                  </div>
+                )}
 
                 {onlinePaymentError && (
                   <div className="p-2.5 bg-red-50 border border-red-200 rounded-xl text-xs text-red-700 flex items-center gap-2">
@@ -1097,7 +1110,9 @@ export const ActiveDeliveryView: React.FC = () => {
                     Have you collected <strong className="text-slate-900 font-extrabold font-mono">₹{activeDelivery.order?.total?.toLocaleString('en-IN')}</strong> physical cash in hand from the customer?
                   </p>
                   <p className="text-[11px] text-slate-400 mt-1">
-                    This amount is collected and kept by you, and will be deducted from your wallet balance.
+                    {isService && servicePlatformCut > 0
+                      ? `You keep ₹${techGuaranteedPay.toLocaleString('en-IN')} as your service pay; ShopIndia's ₹${servicePlatformCut.toLocaleString('en-IN')} platform fee auto-offsets from your wallet.`
+                      : 'This amount is collected and kept by you, and will be deducted from your wallet balance.'}
                   </p>
                 </div>
                 <div className="flex gap-2.5 pt-2">
