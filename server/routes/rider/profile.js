@@ -5,7 +5,8 @@ const { verifyToken } = require('../../middleware/auth');
 const { requireRole } = require('../../middleware/rbac');
 const { uploadToS3 } = require('../../lib/s3');
 const { parseUploadPayload } = require('../../lib/uploadDocHelper');
-const { normalizeServiceRadiusKm } = require('../../lib/riderEligibility');
+const { normalizeServiceRadiusKm, isValidCoordPair } = require('../../lib/riderEligibility');
+const { geocodeIndianAddress } = require('../../lib/geocode');
 
 const router = express.Router();
 router.use(verifyToken, requireRole('rider'));
@@ -228,7 +229,27 @@ router.patch('/', async (req, res) => {
       if (rcUrl !== undefined) data.rcUrl = rcUrl;
     }
     if (resolvedPhoto !== undefined) data.photoUrl = resolvedPhoto;
-    if (address !== undefined) data.address = address;
+    if (address !== undefined) {
+      data.address = address;
+      // If rider manually edited address text without phone GPS coords, auto-geocode once so radius stays accurate
+      if (currentLat === undefined && currentLng === undefined) {
+        const cleanAddr = typeof address === 'string' ? address.trim() : '';
+        const prevAddr = (existingProfile?.address || '').trim();
+        if (cleanAddr.length >= 5 && cleanAddr !== prevAddr) {
+          try {
+            const pinMatch = cleanAddr.match(/\b([1-9][0-9]{5})\b/);
+            const geo = await geocodeIndianAddress({
+              addressLine: cleanAddr,
+              pincode: pinMatch ? pinMatch[1] : undefined,
+            });
+            if (geo && isValidCoordPair(geo.lat, geo.lng)) {
+              data.currentLat = Number(geo.lat);
+              data.currentLng = Number(geo.lng);
+            }
+          } catch (_) {}
+        }
+      }
+    }
     if (currentLat !== undefined) data.currentLat = parseFloat(currentLat);
     if (currentLng !== undefined) data.currentLng = parseFloat(currentLng);
     if (partnerType !== undefined) data.partnerType = partnerType;

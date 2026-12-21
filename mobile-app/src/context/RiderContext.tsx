@@ -103,6 +103,8 @@ export const RiderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const bgPromptedRef = useRef(false);
   const servicesEnabledRef = useRef(true);
   const statusToggleLockUntilRef = useRef<number>(0);
+  const refreshDataRef = useRef<(() => Promise<void>) | null>(null);
+  const prevProfileCoordsRef = useRef<{ lat: number; lng: number } | null>(null);
 
   const syncGpsLocation = useCallback(async (): Promise<{
     success: boolean;
@@ -180,7 +182,24 @@ export const RiderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             ? { ...prev, currentLat: latitude, currentLng: longitude, address: formattedAddr }
             : prev
         );
+      } else {
+        setProfile((prev: any) =>
+          prev ? { ...prev, currentLat: latitude, currentLng: longitude } : prev
+        );
       }
+      // If rider moved significantly (e.g. switched cities), clear stale broadcasts immediately
+      const prevC = prevProfileCoordsRef.current;
+      const movedMeters = prevC
+        ? approxDistanceMeters(prevC.lat, prevC.lng, latitude, longitude)
+        : Infinity;
+      prevProfileCoordsRef.current = { lat: latitude, lng: longitude };
+      if (movedMeters > 1000) {
+        snoozedUntilRef.current = {};
+        setBroadcasts([]);
+        setIncomingBroadcast(null);
+      }
+      // One-shot immediate refresh so new city orders replace old city orders right away (zero extra polling)
+      await refreshDataRef.current?.();
       return { success: true, address: formattedAddr || undefined, lat: latitude, lng: longitude };
     } catch (err: any) {
       return { success: false, error: err?.message || 'Unable to get GPS coordinates.' };
@@ -278,6 +297,11 @@ export const RiderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
       if (profRes?.profile) {
         setProfile(profRes.profile);
+        const pLat = Number(profRes.profile.currentLat);
+        const pLng = Number(profRes.profile.currentLng);
+        if (Number.isFinite(pLat) && Number.isFinite(pLng)) {
+          prevProfileCoordsRef.current = { lat: pLat, lng: pLng };
+        }
         if (Date.now() > statusToggleLockUntilRef.current) {
           setIsOnline(profRes.profile.isOnline !== false);
         }
@@ -323,6 +347,8 @@ export const RiderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       setLoading(false);
     }
   }, [activePortal, isOnline]);
+
+  refreshDataRef.current = refreshData;
 
   // Automatically re-surface unclaimed snoozed broadcasts once their 25s snooze expires
   useEffect(() => {
