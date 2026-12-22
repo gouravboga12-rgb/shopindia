@@ -3,7 +3,7 @@ import { api } from '../../lib/api';
 import { useAdminConfirm } from '../context/AdminConfirmContext';
 import {
   Image as ImageIcon, Plus, Trash2, Power, Eye, Check, Sparkles, Award,
-  Zap, ArrowUp, ArrowDown, Search, X, CheckCircle2, ShoppingBag, Clock
+  Zap, ArrowUp, ArrowDown, Search, X, CheckCircle2, ShoppingBag, Clock, Edit2
 } from 'lucide-react';
 
 export const PromotionsPage: React.FC = () => {
@@ -16,6 +16,11 @@ export const PromotionsPage: React.FC = () => {
   const [showForm, setShowForm] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [form, setForm] = useState({ title: '', subtitle: '', image: '', vertical: 'shop', isActive: true });
+  const [editingBanner, setEditingBanner] = useState<any | null>(null);
+  const [editForm, setEditForm] = useState({ title: '', subtitle: '', image: '', vertical: 'shop', isActive: true });
+  const [editUploading, setEditUploading] = useState(false);
+  const [editSaving, setEditSaving] = useState(false);
+  const [editError, setEditError] = useState<string | null>(null);
 
   // Spotlight Brand Promo State
   const [spotlightForm, setSpotlightForm] = useState({
@@ -149,6 +154,59 @@ export const PromotionsPage: React.FC = () => {
       alert(`Upload failed: ${error.message}`);
     } finally {
       setUploading(false);
+    }
+  };
+
+  const openEditBanner = (banner: any) => {
+    setEditingBanner(banner);
+    setEditForm({
+      title: banner.title || '',
+      subtitle: banner.subtitle || '',
+      image: banner.image || '',
+      vertical: String(banner.vertical || 'shop').toLowerCase() === 'traditional'
+        ? 'shop'
+        : String(banner.vertical || 'shop').toLowerCase(),
+      isActive: banner.isActive !== false,
+    });
+    setEditError(null);
+  };
+
+  const handleEditImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    setEditUploading(true);
+    setEditError(null);
+    const formData = new FormData();
+    formData.append('image', file);
+
+    try {
+      const res = await api.post<{ imageUrl: string }>('/api/admin/banners/upload-image', formData);
+      setEditForm(prev => ({ ...prev, image: res.imageUrl }));
+    } catch (error: any) {
+      setEditError(`Upload failed: ${error.message}`);
+    } finally {
+      setEditUploading(false);
+    }
+  };
+
+  const handleUpdateBanner = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingBanner) return;
+    if (!editForm.image.trim()) {
+      setEditError('Banner image URL is required.');
+      return;
+    }
+    setEditSaving(true);
+    setEditError(null);
+    try {
+      await api.put(`/api/admin/banners/${editingBanner.id}`, editForm);
+      setEditingBanner(null);
+      load();
+    } catch (err: any) {
+      setEditError(err.message || 'Failed to update banner');
+    } finally {
+      setEditSaving(false);
     }
   };
 
@@ -393,10 +451,16 @@ export const PromotionsPage: React.FC = () => {
                 </div>
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">Storefront Target</label>
-                  <div className="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs font-bold bg-slate-50 text-slate-800 flex items-center justify-between">
-                    <span>ShopIndia</span>
-                    <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-blue-50 text-blue-700">Main Storefront</span>
-                  </div>
+                  <select
+                    value={form.vertical}
+                    onChange={e => setForm({ ...form, vertical: e.target.value })}
+                    className="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs font-bold bg-white text-slate-800 focus:ring-2 focus:ring-indigo-500/20"
+                  >
+                    <option value="shop">ShopIndia (Main Hero Carousel)</option>
+                    <option value="quick">Quick Shopping</option>
+                    <option value="services">Services</option>
+                  </select>
+                  <p className="text-[10px] text-slate-400 mt-1">Banners set to ShopIndia appear in the main ShopIndia Hero Carousel.</p>
                 </div>
                 <div className="flex flex-col justify-center">
                   <label className="flex items-center gap-2 cursor-pointer mt-4">
@@ -469,6 +533,13 @@ export const PromotionsPage: React.FC = () => {
 
                     <div className="mt-3 flex gap-2">
                       <button
+                        onClick={() => openEditBanner(banner)}
+                        className="px-3 py-1.5 flex justify-center items-center gap-1.5 rounded-xl text-[11px] font-bold border border-indigo-200 text-indigo-700 hover:bg-indigo-50 transition-colors cursor-pointer"
+                        title="Edit Banner"
+                      >
+                        <Edit2 size={13} /> Edit
+                      </button>
+                      <button
                         onClick={() => toggleStatus(banner.id)}
                         className={`flex-1 py-1.5 flex justify-center items-center gap-1.5 rounded-xl text-[11px] font-bold border transition-colors cursor-pointer ${
                           banner.isActive ? 'border-amber-200 text-amber-700 hover:bg-amber-50' : 'border-emerald-200 text-emerald-700 hover:bg-emerald-50'
@@ -479,6 +550,7 @@ export const PromotionsPage: React.FC = () => {
                       <button
                         onClick={() => deleteBanner(banner.id)}
                         className="p-1.5 rounded-xl text-rose-600 border border-rose-200 hover:bg-rose-50 transition-colors cursor-pointer"
+                        title="Delete Banner"
                       >
                         <Trash2 size={13} />
                       </button>
@@ -486,6 +558,134 @@ export const PromotionsPage: React.FC = () => {
                   </div>
                 </div>
               ))}
+            </div>
+          )}
+
+          {/* Edit Hero Banner Modal */}
+          {editingBanner && (
+            <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-4 overflow-y-auto">
+              <form
+                onSubmit={handleUpdateBanner}
+                className="bg-white rounded-3xl p-6 w-full max-w-lg shadow-2xl space-y-4 my-8 max-h-[90vh] overflow-y-auto animate-in zoom-in-95"
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <h3 className="font-bold text-slate-900 text-lg">Edit Hero Banner</h3>
+                    <p className="text-xs text-slate-500">Update banner details, target storefront, image, or active status</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setEditingBanner(null)}
+                    className="p-1.5 rounded-xl hover:bg-slate-100 text-slate-400 hover:text-slate-600 cursor-pointer"
+                  >
+                    <X className="w-5 h-5" />
+                  </button>
+                </div>
+
+                {editError && (
+                  <div className="p-3 rounded-xl bg-rose-50 text-rose-600 text-xs font-semibold border border-rose-200">
+                    {editError}
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">Title (Optional)</label>
+                    <input
+                      type="text"
+                      value={editForm.title}
+                      onChange={e => setEditForm({ ...editForm, title: e.target.value })}
+                      className="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs font-medium focus:ring-2 focus:ring-indigo-500/20"
+                      placeholder="e.g. Namma Tumukuru Launch"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">Subtitle (Optional)</label>
+                    <input
+                      type="text"
+                      value={editForm.subtitle}
+                      onChange={e => setEditForm({ ...editForm, subtitle: e.target.value })}
+                      className="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs font-medium focus:ring-2 focus:ring-indigo-500/20"
+                      placeholder="e.g. Up to 25% off"
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-3">
+                  <label className="block text-xs font-bold text-slate-700">Banner Image (Required)</label>
+                  {editForm.image && (
+                    <div className="w-full aspect-[16/7] rounded-2xl overflow-hidden border border-slate-200 bg-slate-50">
+                      <img src={editForm.image} alt="Banner Preview" className="w-full h-full object-cover" />
+                    </div>
+                  )}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={handleEditImageUpload}
+                    disabled={editUploading}
+                    className="w-full text-xs text-slate-500 file:mr-4 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-slate-100 file:text-slate-700 hover:file:bg-slate-200 cursor-pointer"
+                  />
+                  {editUploading && (
+                    <p className="text-[10px] text-indigo-600 font-bold animate-pulse">Uploading to S3...</p>
+                  )}
+                  <div className="flex items-center gap-2">
+                    <hr className="flex-1 border-slate-200" />
+                    <span className="text-[10px] text-slate-400 font-bold uppercase">OR DIRECT IMAGE URL</span>
+                    <hr className="flex-1 border-slate-200" />
+                  </div>
+                  <input
+                    type="url"
+                    required
+                    value={editForm.image}
+                    onChange={e => setEditForm({ ...editForm, image: e.target.value })}
+                    className="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs font-mono"
+                    placeholder="https://..."
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Storefront Target</label>
+                  <select
+                    value={editForm.vertical}
+                    onChange={e => setEditForm({ ...editForm, vertical: e.target.value })}
+                    className="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs font-bold bg-white text-slate-800 focus:ring-2 focus:ring-indigo-500/20"
+                  >
+                    <option value="shop">ShopIndia (Main Hero Carousel)</option>
+                    <option value="quick">Quick Shopping</option>
+                    <option value="services">Services</option>
+                  </select>
+                  <p className="text-[10px] text-slate-500 mt-1">
+                    Only banners set to <strong>ShopIndia</strong> appear in the main ShopIndia Hero Carousel on the app and website.
+                  </p>
+                </div>
+
+                <label className="flex items-center gap-2 cursor-pointer pt-1">
+                  <input
+                    type="checkbox"
+                    checked={editForm.isActive}
+                    onChange={e => setEditForm({ ...editForm, isActive: e.target.checked })}
+                    className="w-4 h-4 text-indigo-600 rounded"
+                  />
+                  <span className="text-xs font-bold text-slate-700">Activate banner on storefront</span>
+                </label>
+
+                <div className="flex gap-2 pt-3 border-t border-slate-100">
+                  <button
+                    type="button"
+                    onClick={() => setEditingBanner(null)}
+                    className="flex-1 py-2.5 border border-slate-200 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-50 cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={editUploading || editSaving}
+                    className="flex-1 py-2.5 bg-[#0F2C59] text-white rounded-xl text-xs font-bold hover:bg-[#1a3d73] disabled:opacity-50 cursor-pointer shadow-xs"
+                  >
+                    {editSaving ? 'Saving Changes...' : 'Save Changes'}
+                  </button>
+                </div>
+              </form>
             </div>
           )}
         </div>
