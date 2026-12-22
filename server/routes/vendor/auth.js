@@ -3,6 +3,7 @@ const bcrypt  = require('bcryptjs');
 const jwt     = require('jsonwebtoken');
 const multer  = require('multer');
 const prisma  = require('../../lib/prisma');
+const { recordUserDevice } = require('../../lib/devicePlatform');
 const { uploadToS3 } = require('../../lib/s3');
 const { geocodeIndianAddress } = require('../../lib/geocode');
 const { isValidCoordPair } = require('../../lib/riderEligibility');
@@ -209,6 +210,7 @@ router.post('/register', async (req, res) => {
       where: { id: user.id },
       data: { vendorId: vendor.id },
     });
+    recordUserDevice(user.id, req);
 
     // Real-time broadcast to Super Admin panel
     try {
@@ -278,6 +280,7 @@ router.post('/login', loginRateLimiter, async (req, res) => {
       email:       user.email,
     };
     const token = jwt.sign(payload, JWT_SECRET, { expiresIn: '24h' });
+    recordUserDevice(user.id, req);
 
     res.json({
       token,

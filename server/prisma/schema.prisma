@@ -180,9 +180,11 @@ model User {
   permissions String[]   @default([])
   status      UserStatus @default(active)
   avatar          String?
-  expoPushToken   String?
-  resetOtp        String?
-  resetOtpExpires DateTime?
+  expoPushToken      String?
+  lastDevicePlatform String?
+  lastLoginAt        DateTime?
+  resetOtp           String?
+  resetOtpExpires    DateTime?
 
   branchId String?
   branch   Branch? @relation("BranchStaffUsers", fields: [branchId], references: [id])
@@ -217,6 +219,7 @@ model User {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  @@index([lastDevicePlatform])
   @@map("users")
 }
 

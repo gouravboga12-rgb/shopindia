@@ -3,6 +3,7 @@ const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const crypto = require('crypto');
 const prisma = require('../lib/prisma');
+const { recordUserDevice } = require('../lib/devicePlatform');
 const customerAuth = require('../middleware/customerAuth');
 const loginRateLimiter = require('../middleware/loginRateLimiter');
 const { sendPasswordResetEmail, sendSignupOtpEmail } = require('../lib/mailer');
@@ -128,6 +129,7 @@ router.post('/verify-signup-otp', async (req, res) => {
 
     // Clean up
     pendingSignups.delete(key);
+    recordUserDevice(user.id, req);
 
     res.status(201).json({
       token: sign(user),
@@ -152,6 +154,7 @@ router.post('/register', async (req, res) => {
     const user = await prisma.user.create({
       data: { name, email, password: await bcrypt.hash(password, 10), role: 'customer' },
     });
+    recordUserDevice(user.id, req);
     res.status(201).json({
       token: sign(user),
       user: { id: user.id, name: user.name, email: user.email, role: 'customer' },
@@ -177,6 +180,7 @@ router.post('/login', loginRateLimiter, async (req, res) => {
         error: user.status === 'blocked' ? 'This account has been deleted or deactivated.' : `Account is currently ${user.status}. Please contact support.`
       });
     }
+    recordUserDevice(user.id, req);
     res.json({
       token: sign(user),
       user: { id: user.id, name: user.name, email: user.email, role: user.role },
@@ -390,6 +394,7 @@ router.post('/google/login', async (req, res) => {
     if (!user.avatar && googleUser.picture) {
       prisma.user.update({ where: { id: user.id }, data: { avatar: googleUser.picture } }).catch(() => {});
     }
+    recordUserDevice(user.id, req);
 
     res.json({
       token: sign(user),
@@ -454,6 +459,7 @@ router.post('/google/signup', async (req, res) => {
         status: 'active',
       },
     });
+    recordUserDevice(user.id, req);
 
     res.status(201).json({
       token: sign(user),

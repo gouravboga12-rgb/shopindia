@@ -1,6 +1,7 @@
 const express = require('express');
 const jwt = require('jsonwebtoken');
 const prisma = require('../lib/prisma');
+const { detectDevicePlatform } = require('../lib/devicePlatform');
 const { isValidExpoToken, sendExpoPushToUser } = require('../lib/expoPush');
 
 const router = express.Router();
@@ -52,7 +53,11 @@ router.post('/register-token', authenticateAnyPortal, async (req, res) => {
       // Bind exclusively to the currently authenticated user
       prisma.user.update({
         where: { id: req.authUserId },
-        data: { expoPushToken: trimmedToken },
+        data: {
+          expoPushToken: trimmedToken,
+          lastDevicePlatform: detectDevicePlatform(req, 'android_app'),
+          lastLoginAt: new Date(),
+        },
       }),
     ]);
 

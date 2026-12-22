@@ -1,14 +1,25 @@
 import React, { useEffect, useState } from 'react';
 import { api } from '../../lib/api';
 import { useAdminConfirm } from '../context/AdminConfirmContext';
-import { Search, UserX, Ban, CheckCircle, Download, Trash2, AlertTriangle, Loader2 } from 'lucide-react';
+import { Search, UserX, Ban, CheckCircle, Download, Trash2, AlertTriangle, Loader2, Smartphone, Monitor, Globe } from 'lucide-react';
 
 const ROLES = ['all', 'customer', 'vendor', 'rider', 'branch_manager', 'regional_admin', 'super_admin'];
+
+const DEVICE_META: Record<string, { label: string; badgeClass: string }> = {
+  android_app: { label: 'Android App', badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
+  ios_app: { label: 'iOS App', badgeClass: 'bg-slate-100 text-slate-800 border-slate-300' },
+  web_mobile: { label: 'Mobile Web', badgeClass: 'bg-indigo-50 text-indigo-700 border-indigo-200' },
+  web_desktop: { label: 'Desktop Web', badgeClass: 'bg-sky-50 text-sky-700 border-sky-200' },
+  unknown: { label: 'Not Recorded', badgeClass: 'bg-gray-50 text-gray-500 border-gray-200' },
+};
 
 export const UsersPage: React.FC = () => {
   const { confirmAction } = useAdminConfirm();
   const [users, setUsers] = useState<any[]>([]);
   const [role, setRole] = useState('all');
+  const [device, setDevice] = useState('all');
+  const [deviceCounts, setDeviceCounts] = useState<Record<string, number>>({});
+  const [exporting, setExporting] = useState(false);
   const [q, setQ] = useState('');
   const [debouncedQ, setDebouncedQ] = useState('');
   const [page, setPage] = useState(1);
@@ -33,13 +44,15 @@ export const UsersPage: React.FC = () => {
     params.set('page', String(targetPage));
     params.set('limit', String(targetLimit));
     if (role !== 'all') params.set('role', role);
+    if (device !== 'all') params.set('device', device);
     if (debouncedQ) params.set('q', debouncedQ);
-    api.get<{ users: any[]; total?: number; page?: number; pages?: number }>(`/api/admin/users?${params.toString()}`)
+    api.get<{ users: any[]; total?: number; page?: number; pages?: number; deviceCounts?: Record<string, number> }>(`/api/admin/users?${params.toString()}`)
       .then(d => {
         setUsers(Array.isArray(d.users) ? d.users : []);
         setTotal(Number(d.total ?? d.users?.length ?? 0));
         setPage(Number(d.page ?? targetPage));
         setPages(Math.max(1, Number(d.pages ?? 1)));
+        if (d.deviceCounts) setDeviceCounts(d.deviceCounts);
       })
       .catch(console.error)
       .finally(() => setLoading(false));
@@ -47,7 +60,7 @@ export const UsersPage: React.FC = () => {
 
   useEffect(() => {
     load(page, limit);
-  }, [role, debouncedQ, page, limit]);
+  }, [role, device, debouncedQ, page, limit]);
 
   const updateStatus = async (id: string, newStatus: string) => {
     const targetUser = users.find((u) => (u.id || u._id) === id);
@@ -116,29 +129,87 @@ export const UsersPage: React.FC = () => {
     return '';
   };
 
-  const handleExportCSV = () => {
-    if (!filtered || filtered.length === 0) {
-      alert('No user records match current filters to export.');
-      return;
+  const csvCell = (val: unknown) => `"${String(val ?? '').replace(/"/g, '""')}"`;
+
+  const renderDeviceBadge = (platform?: string | null) => {
+    const key = platform && DEVICE_META[platform] ? platform : 'unknown';
+    const meta = DEVICE_META[key];
+    const Icon = key === 'android_app' || key === 'ios_app' || key === 'web_mobile'
+      ? Smartphone
+      : key === 'web_desktop'
+      ? Monitor
+      : Globe;
+    return (
+      <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold border whitespace-nowrap ${meta.badgeClass}`}>
+        <Icon className="w-3 h-3 shrink-0" />
+        <span>{meta.label}</span>
+      </span>
+    );
+  };
+
+  const handleExportExcel = async () => {
+    setExporting(true);
+    try {
+      let exportRows = filtered;
+      if (total > filtered.length) {
+        const params = new URLSearchParams();
+        params.set('page', '1');
+        params.set('limit', '5000');
+        if (role !== 'all') params.set('role', role);
+        if (device !== 'all') params.set('device', device);
+        if (q.trim()) params.set('q', q.trim());
+        const res = await api.get<{ users: any[] }>(`/api/admin/users?${params.toString()}`);
+        exportRows = Array.isArray(res.users) ? res.users : filtered;
+      }
+
+      if (!exportRows || exportRows.length === 0) {
+        alert('No user records match current filters to export.');
+        return;
+      }
+
+      const headers = [
+        'User ID',
+        'Name',
+        'Email',
+        'Phone',
+        'Role',
+        'Profile Details',
+        'Device',
+        'Status',
+        'Registered Date',
+        'Last Login',
+      ];
+      const rows = exportRows.map(u => {
+        const deviceKey = u.lastDevicePlatform && DEVICE_META[u.lastDevicePlatform] ? u.lastDevicePlatform : 'unknown';
+        return [
+          csvCell(u.id || ''),
+          csvCell(u.name || ''),
+          csvCell(u.email || ''),
+          csvCell(u.phone || ''),
+          csvCell(String(u.role || '').toUpperCase()),
+          csvCell(renderProfileDetail(u)),
+          csvCell(DEVICE_META[deviceKey].label),
+          csvCell(String(u.status || 'ACTIVE').toUpperCase()),
+          csvCell(u.createdAt ? new Date(u.createdAt).toLocaleDateString('en-IN') : ''),
+          csvCell(u.lastLoginAt ? new Date(u.lastLoginAt).toLocaleString('en-IN') : ''),
+        ].join(',');
+      });
+
+      const csvContent = '\uFEFF' + [headers.map(csvCell).join(','), ...rows].join('\r\n');
+      const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `users_export_${role}_${device}_${new Date().toISOString().slice(0, 10)}.csv`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+    } catch (err: any) {
+      alert(err?.message || 'Failed to export users.');
+    } finally {
+      setExporting(false);
     }
-    const headers = ['User ID', 'Name', 'Email', 'Phone', 'Role', 'Status', 'Joined Date'];
-    const rows = filtered.map(u => [
-      `"${u.id || ''}"`,
-      `"${(u.name || '').replace(/"/g, '""')}"`,
-      `"${(u.email || '').replace(/"/g, '""')}"`,
-      `"${(u.phone || '').replace(/"/g, '""')}"`,
-      `"${(u.role || '').toUpperCase()}"`,
-      `"${(u.status || 'ACTIVE').toUpperCase()}"`,
-      `"${u.createdAt ? new Date(u.createdAt).toLocaleDateString('en-IN') : ''}"`
-    ]);
-    const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows.map(e => e.join(','))].join('\n');
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement('a');
-    link.setAttribute('href', encodedUri);
-    link.setAttribute('download', `users_export_${role}_${new Date().toISOString().slice(0, 10)}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
   };
 
   return (
@@ -163,24 +234,47 @@ export const UsersPage: React.FC = () => {
             </button>
           )}
           <button
-            onClick={handleExportCSV}
-            className="px-3.5 py-2 bg-white border border-gray-200 text-gray-700 rounded-xl text-xs font-bold flex items-center gap-1.5 hover:bg-gray-50 shadow-2xs transition-all cursor-pointer"
+            onClick={handleExportExcel}
+            disabled={exporting}
+            className="px-3.5 py-2 bg-white border border-gray-200 text-gray-700 rounded-xl text-xs font-bold flex items-center gap-1.5 hover:bg-gray-50 shadow-2xs transition-all cursor-pointer disabled:opacity-50"
           >
-            <Download className="w-4 h-4 text-[#0F2C59]" />
-            <span>Export CSV</span>
+            {exporting ? <Loader2 className="w-4 h-4 text-[#0F2C59] animate-spin" /> : <Download className="w-4 h-4 text-[#0F2C59]" />}
+            <span>{exporting ? 'Exporting...' : 'Export Excel (.csv)'}</span>
           </button>
         </div>
       </div>
 
       <div className="flex flex-wrap gap-3 items-center justify-between">
-        <div className="relative flex-1 min-w-[220px] max-w-sm">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-          <input
-            value={q}
-            onChange={e => setQ(e.target.value)}
-            placeholder="Search by name, email, or phone..."
-            className="w-full pl-9 pr-4 py-2.5 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-[#0F2C59]/20"
-          />
+        <div className="flex flex-wrap gap-2.5 items-center flex-1 min-w-[260px]">
+          <div className="relative flex-1 min-w-[220px] max-w-sm">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+            <input
+              value={q}
+              onChange={e => setQ(e.target.value)}
+              placeholder="Search by name, email, or phone..."
+              className="w-full pl-9 pr-4 py-2.5 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-[#0F2C59]/20"
+            />
+          </div>
+
+          <select
+            value={device}
+            onChange={e => { setPage(1); setDevice(e.target.value); }}
+            aria-label="Filter users by device"
+            className="px-3 py-2.5 border border-gray-200 rounded-xl text-xs font-bold bg-white text-gray-700 focus:outline-none focus:ring-2 focus:ring-[#0F2C59]/20 cursor-pointer"
+          >
+            <option value="all">All Devices</option>
+            <option value="mobile_app">
+              Mobile Apps ({(deviceCounts.android_app || 0) + (deviceCounts.ios_app || 0)})
+            </option>
+            <option value="android_app">Android App ({deviceCounts.android_app || 0})</option>
+            <option value="ios_app">iOS App ({deviceCounts.ios_app || 0})</option>
+            <option value="web">
+              Web ({(deviceCounts.web_mobile || 0) + (deviceCounts.web_desktop || 0)})
+            </option>
+            <option value="web_mobile">Mobile Web ({deviceCounts.web_mobile || 0})</option>
+            <option value="web_desktop">Desktop Web ({deviceCounts.web_desktop || 0})</option>
+            <option value="unknown">Not Recorded ({deviceCounts.unknown || 0})</option>
+          </select>
         </div>
 
         <div className="flex gap-1 bg-gray-100 rounded-xl p-1 overflow-x-auto">
@@ -206,6 +300,7 @@ export const UsersPage: React.FC = () => {
                 <th className="text-left px-5 py-3.5 font-semibold">User</th>
                 <th className="text-left px-5 py-3.5 font-semibold">Phone</th>
                 <th className="text-left px-5 py-3.5 font-semibold">Role</th>
+                <th className="text-left px-5 py-3.5 font-semibold">Device</th>
                 <th className="text-left px-5 py-3.5 font-semibold">Status</th>
                 <th className="text-left px-5 py-3.5 font-semibold">Registered</th>
                 <th className="text-left px-5 py-3.5 font-semibold">Actions</th>
@@ -214,10 +309,10 @@ export const UsersPage: React.FC = () => {
             <tbody className="divide-y divide-gray-50">
               {loading ? (
                 Array.from({ length: 4 }).map((_, i) => (
-                  <tr key={i}><td colSpan={6} className="px-5 py-4"><div className="h-4 skeleton-shimmer rounded" /></td></tr>
+                  <tr key={i}><td colSpan={7} className="px-5 py-4"><div className="h-4 skeleton-shimmer rounded" /></td></tr>
                 ))
               ) : filtered.length === 0 ? (
-                <tr><td colSpan={6} className="text-center py-12 text-gray-400">No users found.</td></tr>
+                <tr><td colSpan={7} className="text-center py-12 text-gray-400">No users found.</td></tr>
               ) : (
                 filtered.map(u => (
                   <tr key={u.id || u._id} className="hover:bg-gray-50/50">
@@ -232,6 +327,14 @@ export const UsersPage: React.FC = () => {
                       </span>
                       {renderProfileDetail(u) && (
                         <p className="text-[11px] text-gray-500 mt-1 font-medium">{renderProfileDetail(u)}</p>
+                      )}
+                    </td>
+                    <td className="px-5 py-4">
+                      {renderDeviceBadge(u.lastDevicePlatform)}
+                      {u.lastLoginAt && (
+                        <p className="text-[10px] text-gray-400 mt-1 whitespace-nowrap">
+                          Last login: {String(u.lastLoginAt).slice(0, 10)}
+                        </p>
                       )}
                     </td>
                     <td className="px-5 py-4">

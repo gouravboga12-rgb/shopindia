@@ -4,6 +4,7 @@ const jwt = require('jsonwebtoken');
 const nodemailer = require('nodemailer');
 const multer = require('multer');
 const prisma = require('../../lib/prisma');
+const { recordUserDevice } = require('../../lib/devicePlatform');
 const loginRateLimiter = require('../../middleware/loginRateLimiter');
 const { verifyToken } = require('../../middleware/auth');
 const { uploadToS3 } = require('../../lib/s3');
@@ -299,6 +300,7 @@ router.post('/register', async (req, res) => {
       JWT_SECRET,
       { expiresIn: '30d' }
     );
+    recordUserDevice(user.id, req);
 
     try {
       const { broadcastAdminBadgeCounts } = require('../../lib/adminBadges');
@@ -377,6 +379,7 @@ router.post('/login', loginRateLimiter, async (req, res) => {
       JWT_SECRET,
       { expiresIn: '30d' }
     );
+    recordUserDevice(user.id, req);
 
     res.json({
       success: true,

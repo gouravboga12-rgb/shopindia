@@ -2,6 +2,7 @@ const express = require('express');
 const jwt = require('jsonwebtoken');
 const bcrypt = require('bcryptjs');
 const prisma = require('../lib/prisma');
+const { recordUserDevice } = require('../lib/devicePlatform');
 const { sendPasswordResetEmail } = require('../lib/mailer');
 const loginRateLimiter = require('../middleware/loginRateLimiter');
 
@@ -58,6 +59,7 @@ router.post('/login', loginRateLimiter, async (req, res) => {
     if (user.branchId) payload.branchId = user.branchId;
 
     const token = jwt.sign(payload, JWT_SECRET, { expiresIn: JWT_EXPIRES });
+    recordUserDevice(user.id, req);
 
     res.json({
       token,

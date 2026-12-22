@@ -2,6 +2,7 @@ const express = require('express');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const prisma = require('../../lib/prisma');
+const { recordUserDevice } = require('../../lib/devicePlatform');
 const loginRateLimiter = require('../../middleware/loginRateLimiter');
 const { sendPasswordResetEmail } = require('../../lib/mailer');
 const {
@@ -115,6 +116,7 @@ router.post('/register', async (req, res) => {
         regionalAdminProfile: true,
       },
     });
+    recordUserDevice(user.id, req);
 
     try {
       const { getIo } = require('../../lib/socket');
@@ -196,6 +198,7 @@ router.post('/login', loginRateLimiter, async (req, res) => {
       JWT_SECRET,
       { expiresIn: '24h' }
     );
+    recordUserDevice(user.id, req);
 
     res.json({
       success: true,

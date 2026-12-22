@@ -1,4 +1,5 @@
 import Constants from 'expo-constants';
+import { Platform } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
 
 const RAW_API = (Constants.expoConfig?.extra?.apiUrl as string) || 'https://api.shopindia.co.in';
@@ -30,6 +31,7 @@ async function request<T>(method: string, path: string, body?: any, options?: { 
   const token = await getStoredToken();
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
+    'X-Client-Platform': Platform.OS === 'ios' ? 'ios_app' : 'android_app',
   };
   if (token) {
     headers.Authorization = `Bearer ${token}`;

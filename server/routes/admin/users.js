@@ -12,13 +12,27 @@ const restrictManage = requirePermission('manage_users');
 // Middleware for routes that only require view_users (manage_users is also fine)
 const restrictView = requirePermission('view_users', 'manage_users');
 
-/** GET /api/admin/users?role=&status=&page=&limit=&q= — FR-05.2 */
+/** GET /api/admin/users?role=&status=&device=&page=&limit=&q= — FR-05.2 */
 router.get('/', restrictView, async (req, res) => {
   try {
-    const { role, status, page = 1, limit = 50, q } = req.query;
+    const { role, status, device, page = 1, limit = 50, q } = req.query;
     const where = {};
     if (role && role !== 'all') where.role = role;
     if (status && status !== 'all') where.status = status;
+
+    if (device && device !== 'all') {
+      const d = String(device).trim().toLowerCase();
+      if (d === 'mobile_app') {
+        where.lastDevicePlatform = { in: ['android_app', 'ios_app'] };
+      } else if (d === 'web') {
+        where.lastDevicePlatform = { in: ['web_mobile', 'web_desktop'] };
+      } else if (d === 'unknown') {
+        where.lastDevicePlatform = null;
+      } else if (['android_app', 'ios_app', 'web_mobile', 'web_desktop'].includes(d)) {
+        where.lastDevicePlatform = d;
+      }
+    }
+
     if (q && String(q).trim()) {
       const term = String(q).trim();
       where.OR = [
@@ -29,14 +43,16 @@ router.get('/', restrictView, async (req, res) => {
     }
 
     // Data isolation for Branch Managers
+    const scopeWhere = {};
     if (req.user.role === 'branch_manager' && req.user.branchId) {
       where.branchId = req.user.branchId;
+      scopeWhere.branchId = req.user.branchId;
     }
 
     const pageNum = Math.max(1, Number(page) || 1);
-    const limitNum = Math.min(500, Math.max(1, Number(limit) || 50));
+    const limitNum = Math.min(5000, Math.max(1, Number(limit) || 50));
 
-    const [users, total] = await Promise.all([
+    const [users, total, groupedDevices] = await Promise.all([
       prisma.user.findMany({
         where,
         include: {
@@ -51,10 +67,38 @@ router.get('/', restrictView, async (req, res) => {
         take: limitNum,
       }),
       prisma.user.count({ where }),
+      prisma.user.groupBy({
+        by: ['lastDevicePlatform'],
+        where: scopeWhere,
+        _count: { _all: true },
+      }),
     ]);
 
+    const deviceCounts = {
+      android_app: 0,
+      ios_app: 0,
+      web_mobile: 0,
+      web_desktop: 0,
+      unknown: 0,
+    };
+    for (const row of groupedDevices) {
+      const key = row.lastDevicePlatform || 'unknown';
+      if (key in deviceCounts) {
+        deviceCounts[key] += row._count._all;
+      } else {
+        deviceCounts.unknown += row._count._all;
+      }
+    }
+
     const sanitizedUsers = users.map(({ password: _, ...u }) => u);
-    res.json({ users: sanitizedUsers, total, page: pageNum, limit: limitNum, pages: Math.max(1, Math.ceil(total / limitNum)) });
+    res.json({
+      users: sanitizedUsers,
+      total,
+      page: pageNum,
+      limit: limitNum,
+      pages: Math.max(1, Math.ceil(total / limitNum)),
+      deviceCounts,
+    });
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
