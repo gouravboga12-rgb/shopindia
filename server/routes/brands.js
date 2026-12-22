@@ -26,9 +26,12 @@ const DEFAULT_BRANDS = [
  */
 router.get('/', async (req, res) => {
   try {
+    res.set('Cache-Control', 'no-store');
+    const featuredOnly = String(req.query.featured || '').toLowerCase() === 'true';
+    const where = featuredOnly ? { isActive: true, isFeatured: true } : { isActive: true };
     const totalCount = await prisma.brand.count();
     let brands = await prisma.brand.findMany({
-      where: { isActive: true },
+      where,
       orderBy: [{ isFeatured: 'desc' }, { updatedAt: 'desc' }, { name: 'asc' }]
     });
 
@@ -48,7 +51,7 @@ router.get('/', async (req, res) => {
           });
         }
         brands = await prisma.brand.findMany({
-          where: { isActive: true },
+          where,
           orderBy: [{ isFeatured: 'desc' }, { updatedAt: 'desc' }, { name: 'asc' }]
         });
       } catch (seedErr) {

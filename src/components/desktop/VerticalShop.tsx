@@ -48,7 +48,7 @@ export const VerticalShop: React.FC = () => {
     partnerNote: 'Enjoy 1-day delivery and special discount prices on items displaying the ShopIndia Assured badge.',
     isActive: true
   });
-  const [apiBrands, setApiBrands] = useState<Array<{ id?: string; name: string; logo: string | null; isFeatured?: boolean }>>([]);
+  const [apiBrands, setApiBrands] = useState<Array<{ id?: string; name: string; logo: string | null; isFeatured?: boolean; isActive?: boolean }>>([]);
   const [dealsConfig, setDealsConfig] = useState<{
     isActive: boolean;
     showTimer?: boolean;
@@ -70,10 +70,13 @@ export const VerticalShop: React.FC = () => {
   const normalizeBrand = (str: string) => str.trim().toLowerCase().replace(/[^a-z0-9]/g, '');
 
   useEffect(() => {
-    // 1. Fetch active banners (all active promotions for the carousel)
+    // 1. Fetch active ShopIndia banners for the carousel
     api.get<{ banners: any[] }>('/api/banners')
       .then(d => {
-        const activeBanners = d.banners || [];
+        const activeBanners = (d.banners || []).filter((b: any) => {
+          const v = String(b?.vertical || '').toLowerCase();
+          return !v || v === 'shop' || v === 'traditional' || v === 'all';
+        });
         if (activeBanners.length > 0) setBanners(activeBanners);
         else {
           setBanners([
@@ -133,44 +136,22 @@ export const VerticalShop: React.FC = () => {
   // Filter products for this vertical
   const shopProducts = products.filter(p => p.vertical === 'shop');
 
-  // Dynamic sections: Curated & Live Brands with normalization (prevents duplicate Levi's)
+  // Strictly display Admin-featured active brands in Explore Top Brands
   const topBrands = React.useMemo(() => {
     const result: Array<{ name: string; logo?: string | null }> = [];
     const seen = new Set<string>();
 
-    // 1. Official brands from Database
     for (const b of apiBrands) {
+      if (b?.isActive === false || b?.isFeatured !== true || !b?.name) continue;
       const key = normalizeBrand(b.name);
-      if (!seen.has(key)) {
+      if (key && !seen.has(key)) {
         seen.add(key);
-        result.push({ name: b.name, logo: b.logo });
-      }
-    }
-
-    // 2. Any active brands from live vendor products
-    for (const p of shopProducts) {
-      if (!p.brand) continue;
-      const key = normalizeBrand(p.brand);
-      if (!seen.has(key)) {
-        seen.add(key);
-        result.push({ name: p.brand, logo: BRAND_LOGOS[p.brand] || BRAND_LOGOS[key] || null });
-      }
-    }
-
-    // 3. Fallback defaults only if database AND vendor products have zero brands
-    if (apiBrands.length === 0 && shopProducts.length === 0) {
-      const fallbackDefaults = ['Apple', 'Samsung', 'boAt', 'OnePlus', "Levi's", 'Nike', 'Sony', 'Puma'];
-      for (const fb of fallbackDefaults) {
-        const key = normalizeBrand(fb);
-        if (!seen.has(key)) {
-          seen.add(key);
-          result.push({ name: fb, logo: BRAND_LOGOS[fb] });
-        }
+        result.push({ name: b.name, logo: b.logo || BRAND_LOGOS[b.name] || BRAND_LOGOS[key] || null });
       }
     }
 
     return result.slice(0, 12);
-  }, [apiBrands, shopProducts]);
+  }, [apiBrands]);
 
   // Curated Deals of the Day (Strictly respects Super Admin configuration)
   const dealsProducts = React.useMemo(() => {
@@ -377,9 +358,9 @@ export const VerticalShop: React.FC = () => {
           </div>
         </div>
 
-        {/* 1. Hero Banner Carousel (Redesigned from Scratch with Apple-like typography & progress indicator dots) */}
+        {/* 1. Hero Banner Carousel (pure full-brightness artwork) */}
         <div
-          className="w-full h-[260px] md:h-[320px] lg:h-[380px] rounded-hero overflow-hidden shadow-premium relative bg-zinc-950 group"
+          className="w-full h-[260px] md:h-[320px] lg:h-[380px] rounded-hero overflow-hidden shadow-premium relative bg-white border border-brand-border/60 group"
           onMouseEnter={() => setIsHoveringCarousel(true)}
           onMouseLeave={() => setIsHoveringCarousel(false)}
         >
@@ -391,55 +372,14 @@ export const VerticalShop: React.FC = () => {
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
                 transition={{ duration: 0.8, ease: [0.16, 1, 0.3, 1] }}
-                className="absolute inset-0 w-full h-full"
+                onClick={() => navigateTo('search')}
+                className="absolute inset-0 w-full h-full cursor-pointer"
               >
-                {/* Main Image */}
                 <img
                   src={banners[currentSlide]?.image}
-                  alt={banners[currentSlide]?.title}
+                  alt={banners[currentSlide]?.title || 'Promotion Banner'}
                   className="absolute inset-0 w-full h-full object-cover object-center select-none"
                 />
-
-                {/* Text Overlay */}
-                <div className="absolute inset-y-0 left-0 pl-10 md:pl-20 flex flex-col justify-center max-w-xl z-10 text-left text-white select-none drop-shadow-md">
-                  <motion.span
-                    initial={{ opacity: 0, y: 10 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ delay: 0.2, duration: 0.5 }}
-                    className="bg-brand-orange/90 text-xs font-bold uppercase px-3 py-1 rounded-sm w-max tracking-widest mb-5 shadow-soft"
-                  >
-                    Exclusive Launch
-                  </motion.span>
-                  <motion.h2
-                    initial={{ opacity: 0, y: 15 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ delay: 0.3, duration: 0.6 }}
-                    className="text-4xl font-bold tracking-tight mb-3 font-heading leading-tight drop-shadow-[0_2px_8px_rgba(0,0,0,0.4)]"
-                  >
-                    {banners[currentSlide]?.title}
-                  </motion.h2>
-                  <motion.p
-                    initial={{ opacity: 0, y: 15 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ delay: 0.4, duration: 0.6 }}
-                    className="text-sm font-medium text-zinc-100 mb-8 leading-relaxed max-w-md drop-shadow-md"
-                  >
-                    {banners[currentSlide]?.subtitle}
-                  </motion.p>
-
-                  <motion.button
-                    initial={{ opacity: 0, scale: 0.95 }}
-                    animate={{ opacity: 1, scale: 1 }}
-                    transition={{ delay: 0.5, duration: 0.4 }}
-                    whileHover={{ scale: 1.02 }}
-                    whileTap={{ scale: 0.98 }}
-                    onClick={() => navigateTo('search')}
-                    className="group px-8 py-3.5 bg-white text-zinc-950 rounded-full font-bold text-xs tracking-wider shadow-[0_8px_20px_rgba(0,0,0,0.3)] hover:shadow-[0_8px_25px_rgba(255,255,255,0.2)] hover:bg-zinc-50 transition-all w-max uppercase flex items-center gap-2.5"
-                  >
-                    <span>Shop Collection</span>
-                    <span className="text-brand-orange group-hover:translate-x-1 transition-transform">→</span>
-                  </motion.button>
-                </div>
               </motion.div>
             </AnimatePresence>
           ) : (
@@ -447,25 +387,25 @@ export const VerticalShop: React.FC = () => {
           )}
 
           {/* Carousel Prev/Next Arrows (Elegant & unobtrusive) */}
-          {banners.length > 0 && (
+          {banners.length > 1 && (
             <>
               <button
                 onClick={() => setCurrentSlide(prev => (prev - 1 + banners.length) % banners.length)}
-                className="absolute left-6 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-black/10 hover:bg-black/25 text-white/90 flex items-center justify-center backdrop-blur-md opacity-0 group-hover:opacity-100 transition-all duration-300 active:scale-90"
+                className="absolute left-6 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-black/25 hover:bg-black/45 text-white flex items-center justify-center backdrop-blur-md opacity-0 group-hover:opacity-100 transition-all duration-300 active:scale-90"
                 aria-label="Previous Slide"
               >
                 <ChevronLeft size={16} />
               </button>
               <button
                 onClick={() => setCurrentSlide(prev => (prev + 1) % banners.length)}
-                className="absolute right-6 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-black/10 hover:bg-black/25 text-white/90 flex items-center justify-center backdrop-blur-md opacity-0 group-hover:opacity-100 transition-all duration-300 active:scale-90"
+                className="absolute right-6 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-black/25 hover:bg-black/45 text-white flex items-center justify-center backdrop-blur-md opacity-0 group-hover:opacity-100 transition-all duration-300 active:scale-90"
                 aria-label="Next Slide"
               >
                 <ChevronRight size={16} />
               </button>
 
-              {/* Progress Navigation Dots (Apple style line indicators) */}
-              <div className="absolute bottom-6 left-1/2 -translate-x-1/2 flex items-center gap-2.5 z-20">
+              {/* Progress Navigation Dots */}
+              <div className="absolute bottom-5 left-1/2 -translate-x-1/2 flex items-center gap-2 z-20 bg-slate-900/35 px-2.5 py-1.5 rounded-full">
                 {banners.map((_, idx) => (
                   <button
                     key={idx}
@@ -473,7 +413,7 @@ export const VerticalShop: React.FC = () => {
                     className="group relative focus:outline-none"
                     aria-label={`Go to slide ${idx + 1}`}
                   >
-                    <span className={`block h-1 rounded-full transition-all duration-500 ${currentSlide === idx ? 'w-8 bg-white' : 'w-2 bg-white/40 group-hover:bg-white/70'
+                    <span className={`block h-1 rounded-full transition-all duration-500 ${currentSlide === idx ? 'w-8 bg-white' : 'w-2 bg-white/55 group-hover:bg-white/85'
                       }`} />
                   </button>
                 ))}
@@ -1016,9 +956,9 @@ export const VerticalShop: React.FC = () => {
                   <img
                     src={spotlightPromo.image || "https://images.unsplash.com/photo-1542291026-7eec264c27ff?w=400&auto=format"}
                     alt={spotlightPromo.title || "Ad"}
-                    className="w-full h-full object-cover opacity-75 group-hover:scale-105 transition-transform duration-700 ease-out"
+                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700 ease-out"
                   />
-                  <div className="absolute inset-0 bg-gradient-to-t from-brand-graphite via-transparent to-transparent flex flex-col justify-end p-5 text-white">
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent flex flex-col justify-end p-5 text-white">
                     <span className="text-xs font-bold uppercase tracking-wider text-brand-orange bg-orange-50/15 border border-brand-orange/20 px-2 py-0.5 rounded w-max mb-1.5 font-heading">
                       {spotlightPromo.badge || 'Partnership'}
                     </span>

@@ -257,7 +257,7 @@ export const VerticalShopView: React.FC<Props> = ({
     return slots;
   }, [shopCategories]);
 
-  // Explore Top Brands: synced from /api/brands -> live ShopIndia products -> fallback defaults
+  // Explore Top Brands: strictly synced with Admin-featured active brands
   const allBrands = useMemo(() => {
     const countMap = new Map<string, number>();
     for (const p of shopProducts) {
@@ -269,32 +269,11 @@ export const VerticalShopView: React.FC<Props> = ({
     const seen = new Set<string>();
 
     for (const b of brands) {
-      if (b?.isActive === false || !b?.name) continue;
+      if (b?.isActive === false || b?.isFeatured !== true || !b?.name) continue;
       const key = normalizeBrand(b.name);
       if (key && !seen.has(key)) {
         seen.add(key);
         result.push({ name: b.name, logo: b.logo || null, count: countMap.get(key) || 0 });
-      }
-    }
-
-    for (const p of shopProducts) {
-      const bName = p.brand || p.brandName;
-      if (!bName) continue;
-      const key = normalizeBrand(bName);
-      if (key && !seen.has(key)) {
-        seen.add(key);
-        result.push({ name: bName, logo: null, count: countMap.get(key) || 0 });
-      }
-    }
-
-    if (brands.length === 0 && shopProducts.length === 0) {
-      const fallbackDefaults = ['Apple', 'Samsung', 'boAt', 'OnePlus', "Levi's", 'Nike', 'Sony', 'Puma'];
-      for (const fb of fallbackDefaults) {
-        const key = normalizeBrand(fb);
-        if (!seen.has(key)) {
-          seen.add(key);
-          result.push({ name: fb, logo: null, count: countMap.get(key) || 0 });
-        }
       }
     }
 
@@ -589,44 +568,27 @@ export const VerticalShopView: React.FC<Props> = ({
               }, 1200);
             }}
           >
-            {shopBanners.map((b, idx) => {
-              const hasText = Boolean(b.title?.trim() || b.subtitle?.trim());
-              return (
-                <View
-                  key={b.id || `banner-${idx}`}
-                  style={{ width: bannerWidth }}
+            {shopBanners.map((b, idx) => (
+              <View
+                key={b.id || `banner-${idx}`}
+                style={{ width: bannerWidth }}
+              >
+                <TouchableOpacity
+                  activeOpacity={0.94}
+                  onPress={onBrowseAllCategories}
+                  style={[
+                    styles.bannerCard,
+                    { height: Math.min(200, Math.max(155, Math.round(bannerWidth / 2))) },
+                  ]}
                 >
-                  <TouchableOpacity
-                    activeOpacity={0.92}
-                    onPress={onBrowseAllCategories}
-                    style={styles.bannerCard}
-                  >
-                    <Image
-                      source={{ uri: resolveImageUrl(b.image) }}
-                      style={styles.bannerImg}
-                      resizeMode="cover"
-                    />
-                    {hasText ? (
-                      <View style={styles.bannerBottomScrim}>
-                        <View style={styles.superDealPill}>
-                          <Text style={styles.superDealText}>SUPER DEAL</Text>
-                        </View>
-                        {b.title ? (
-                          <Text style={styles.bannerTitle} numberOfLines={2}>
-                            {b.title}
-                          </Text>
-                        ) : null}
-                        {b.subtitle ? (
-                          <Text style={styles.bannerSub} numberOfLines={1}>
-                            {b.subtitle}
-                          </Text>
-                        ) : null}
-                      </View>
-                    ) : null}
-                  </TouchableOpacity>
-                </View>
-              );
-            })}
+                  <Image
+                    source={{ uri: resolveImageUrl(b.image) }}
+                    style={styles.bannerImg}
+                    resizeMode="cover"
+                  />
+                </TouchableOpacity>
+              </View>
+            ))}
           </ScrollView>
           {shopBanners.length > 1 && (
             <View style={styles.bannerDots}>
@@ -800,7 +762,7 @@ export const VerticalShopView: React.FC<Props> = ({
             {spotlight.image ? (
               <Image
                 source={{ uri: resolveImageUrl(spotlight.image) }}
-                style={styles.bannerImg}
+                style={styles.spotlightImg}
                 resizeMode="cover"
               />
             ) : null}
@@ -817,6 +779,14 @@ export const VerticalShopView: React.FC<Props> = ({
                   {spotlight.subtitle}
                 </Text>
               ) : null}
+              <View style={styles.spotlightCtaRow}>
+                <View style={styles.spotlightCtaBtn}>
+                  <Text style={styles.spotlightCtaText}>
+                    {spotlight.actionText || 'Shop Now'}
+                  </Text>
+                  <ChevronRight size={12} color={COLORS.white} />
+                </View>
+              </View>
             </View>
           </View>
           {spotlight.partnerTitle ? (
@@ -1096,8 +1066,9 @@ const styles = StyleSheet.create({
     height: 172,
     borderRadius: 24,
     overflow: 'hidden',
-    backgroundColor: '#F1F5F9',
-    justifyContent: 'flex-end',
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: COLORS.border,
   },
   bannerImg: {
     ...StyleSheet.absoluteFillObject,
@@ -1112,7 +1083,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingTop: 10,
     paddingBottom: 18,
-    backgroundColor: 'rgba(15, 23, 42, 0.34)',
+    backgroundColor: 'transparent',
     gap: 3,
   },
   bannerContent: {
@@ -1154,6 +1125,10 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
     flexDirection: 'row',
     gap: 5,
+    backgroundColor: 'rgba(15, 23, 42, 0.35)',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 99,
   },
   bannerDot: { height: 4, borderRadius: 2 },
   bannerDotActive: { width: 16, backgroundColor: COLORS.white },
@@ -1395,11 +1370,16 @@ const styles = StyleSheet.create({
   },
   spotlightHeader: { fontSize: 10.5, fontWeight: '900', color: COLORS.slate, letterSpacing: 1 },
   spotlightCard: {
-    height: 156,
     borderRadius: 16,
     overflow: 'hidden',
-    backgroundColor: '#F1F5F9',
-    justifyContent: 'flex-end',
+    backgroundColor: COLORS.white,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+  spotlightImg: {
+    width: '100%',
+    height: 156,
+    backgroundColor: '#F8FAFC',
   },
   spotlightOverlay: {
     ...StyleSheet.absoluteFillObject,
@@ -1407,11 +1387,22 @@ const styles = StyleSheet.create({
   },
   spotlightBody: {
     paddingHorizontal: 14,
-    paddingVertical: 10,
-    backgroundColor: 'rgba(15, 23, 42, 0.36)',
-    gap: 3,
+    paddingVertical: 12,
+    backgroundColor: COLORS.white,
+    gap: 4,
   },
-  spotlightTitle: { color: COLORS.white, fontSize: 15, fontWeight: '900' },
-  spotlightSub: { color: 'rgba(255,255,255,0.88)', fontSize: 11, fontWeight: '600' },
+  spotlightTitle: { color: COLORS.graphite, fontSize: 15, fontWeight: '900' },
+  spotlightSub: { color: COLORS.slate, fontSize: 11.5, fontWeight: '600' },
+  spotlightCtaRow: { flexDirection: 'row', marginTop: 4 },
+  spotlightCtaBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    backgroundColor: COLORS.shopBlue,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 8,
+  },
+  spotlightCtaText: { color: COLORS.white, fontSize: 11, fontWeight: '800' },
   catSecWrap: { gap: 10 },
 });

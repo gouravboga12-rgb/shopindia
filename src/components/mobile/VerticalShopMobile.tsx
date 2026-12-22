@@ -141,7 +141,7 @@ export const VerticalShopMobile: React.FC = () => {
     productIds: []
   });
   const [spotlightPromo, setSpotlightPromo] = useState<any>(null);
-  const [apiBrands, setApiBrands] = useState<Array<{ id?: string; name: string; logo: string | null; isFeatured?: boolean }>>([]);
+  const [apiBrands, setApiBrands] = useState<Array<{ id?: string; name: string; logo: string | null; isFeatured?: boolean; isActive?: boolean }>>([]);
   const [shopFreeConfig, setShopFreeConfig] = useState<{ enabled: boolean; threshold: number }>({
     enabled: false,
     threshold: 0,
@@ -149,7 +149,13 @@ export const VerticalShopMobile: React.FC = () => {
 
   useEffect(() => {
     api.get<{ banners: any[] }>('/api/banners')
-      .then(d => setBanners(d.banners || []))
+      .then(d => {
+        const filtered = (d.banners || []).filter((b: any) => {
+          const v = String(b?.vertical || '').toLowerCase();
+          return !v || v === 'shop' || v === 'traditional' || v === 'all';
+        });
+        setBanners(filtered);
+      })
       .catch(console.error);
 
     api.get<{ spotlight: any }>('/api/banners/spotlight')
@@ -186,41 +192,22 @@ export const VerticalShopMobile: React.FC = () => {
   const showSkeleton = useTransitionSkeleton('shop-mobile', 220) || (productsLoading && products.length === 0);
   const shopProducts = useMemo(() => products.filter(p => p.vertical === 'shop'), [products]);
 
-  // Dynamic Brands grid matching Desktop (Admin Brands -> Live Product Brands -> Fallback Defaults)
+  // Strictly display Admin-featured active brands in Explore Top Brands
   const topBrands = useMemo(() => {
     const result: Array<{ name: string; logo?: string | null }> = [];
     const seen = new Set<string>();
 
     for (const b of apiBrands) {
+      if (b?.isActive === false || b?.isFeatured !== true || !b?.name) continue;
       const key = normalizeBrand(b.name);
       if (key && !seen.has(key)) {
         seen.add(key);
-        result.push({ name: b.name, logo: b.logo });
-      }
-    }
-
-    for (const p of shopProducts) {
-      if (!p.brand) continue;
-      const key = normalizeBrand(p.brand);
-      if (key && !seen.has(key)) {
-        seen.add(key);
-        result.push({ name: p.brand, logo: BRAND_LOGOS[p.brand] || BRAND_LOGOS[key] || null });
-      }
-    }
-
-    if (apiBrands.length === 0 && shopProducts.length === 0) {
-      const fallbackDefaults = ['Apple', 'Samsung', 'boAt', 'OnePlus', "Levi's", 'Nike', 'Sony', 'Puma'];
-      for (const fb of fallbackDefaults) {
-        const key = normalizeBrand(fb);
-        if (!seen.has(key)) {
-          seen.add(key);
-          result.push({ name: fb, logo: BRAND_LOGOS[fb] });
-        }
+        result.push({ name: b.name, logo: b.logo || BRAND_LOGOS[b.name] || BRAND_LOGOS[key] || null });
       }
     }
 
     return result.slice(0, 12);
-  }, [apiBrands, shopProducts]);
+  }, [apiBrands]);
 
   // Group ALL active ShopIndia products into categories so none are ever hidden
   const populatedCategories = useMemo(() => {
@@ -388,8 +375,8 @@ export const VerticalShopMobile: React.FC = () => {
         })}
       </div>
 
-      {/* 3. Hero Banner Carousel */}
-      <div className="w-full aspect-[2/1] rounded-[28px] overflow-hidden shadow-soft relative bg-zinc-950">
+      {/* 3. Hero Banner Carousel (pure full-brightness artwork) */}
+      <div className="w-full aspect-[2/1] rounded-[28px] overflow-hidden shadow-soft relative bg-white border border-brand-border/60">
         {banners.length > 0 ? (
           <>
             <AnimatePresence mode="wait">
@@ -399,36 +386,27 @@ export const VerticalShopMobile: React.FC = () => {
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
                 transition={{ duration: 0.6 }}
-                className="absolute inset-0 w-full h-full"
+                className="absolute inset-0 w-full h-full cursor-pointer"
                 onClick={() => navigateTo('search')}
               >
-                <img src={banners[currentSlide].image} alt={banners[currentSlide].title} className="w-full h-full object-cover" />
-                <div className="absolute inset-0 flex flex-col justify-center px-6 text-white text-left select-none drop-shadow-md">
-                  <span className="text-[7.5px] bg-brand-orange text-white font-black px-2 py-0.5 rounded w-max uppercase tracking-wider mb-2 shadow-soft">
-                    Super Deal
-                  </span>
-                  <h3 className="text-xs font-black line-clamp-1 font-heading uppercase tracking-wide leading-tight drop-shadow">
-                    {banners[currentSlide].title}
-                  </h3>
-                  <p className="text-xs opacity-90 line-clamp-1 text-zinc-300 font-semibold mt-1">
-                    {banners[currentSlide].subtitle}
-                  </p>
-                </div>
+                <img src={banners[currentSlide].image} alt={banners[currentSlide].title || 'Promotion Banner'} className="w-full h-full object-cover" />
               </motion.div>
             </AnimatePresence>
 
             {/* Carousel indicators dots */}
-            <div className="absolute bottom-3 left-1/2 -translate-x-1/2 flex items-center gap-1.5 z-10">
-              {banners.map((_, idx) => (
-                <button
-                  key={idx}
-                  onClick={() => setCurrentSlide(idx)}
-                  className={`h-1 rounded-full transition-all duration-300 ${currentSlide === idx ? 'w-4 bg-white' : 'w-1 bg-white/40'
-                    }`}
-                  aria-label={`Slide ${idx + 1}`}
-                />
-              ))}
-            </div>
+            {banners.length > 1 && (
+              <div className="absolute bottom-3 left-1/2 -translate-x-1/2 flex items-center gap-1.5 z-10 bg-slate-900/35 px-2 py-1 rounded-full">
+                {banners.map((_, idx) => (
+                  <button
+                    key={idx}
+                    onClick={() => setCurrentSlide(idx)}
+                    className={`h-1 rounded-full transition-all duration-300 ${currentSlide === idx ? 'w-4 bg-white' : 'w-1 bg-white/55'
+                      }`}
+                    aria-label={`Slide ${idx + 1}`}
+                  />
+                ))}
+              </div>
+            )}
           </>
         ) : (
           <div className="absolute inset-0 flex items-center justify-center text-zinc-500 text-xs bg-[#FAF9F6]">Loading promotions...</div>
@@ -663,9 +641,9 @@ export const VerticalShopMobile: React.FC = () => {
             <img
               src={spotlightPromo.image || 'https://images.unsplash.com/photo-1542291026-7eec264c27ff?w=400&auto=format'}
               alt={spotlightPromo.title || 'Spotlight Promotion'}
-              className="w-full h-full object-cover opacity-80 group-hover:scale-105 transition-transform duration-700 ease-out"
+              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700 ease-out"
             />
-            <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/35 to-transparent flex flex-col justify-end p-4 text-white">
+            <div className="absolute inset-0 bg-gradient-to-t from-black/55 via-transparent to-transparent flex flex-col justify-end p-4 text-white">
               <span className="text-[10px] font-bold uppercase tracking-wider text-brand-orange bg-orange-50/15 border border-brand-orange/30 px-2 py-0.5 rounded w-max mb-1.5 font-heading">
                 {spotlightPromo.badge || 'Partnership'}
               </span>

@@ -7,6 +7,7 @@ const router = express.Router();
 // Get active spotlight promo for frontend
 router.get('/spotlight', async (req, res) => {
   try {
+    res.set('Cache-Control', 'no-store');
     const parsed = await getCachedJsonSetting('spotlight_brand_promo');
     if (parsed) {
       return res.json({ spotlight: parsed });
@@ -34,6 +35,7 @@ router.get('/spotlight', async (req, res) => {
 // Get active deals of the day for frontend
 router.get('/deals-of-the-day', async (req, res) => {
   try {
+    res.set('Cache-Control', 'no-store');
     const cachedDeals = await getCachedJsonSetting('deals_of_the_day');
     let deals = cachedDeals ? { ...cachedDeals } : null;
     if (!deals) {
@@ -73,6 +75,7 @@ router.get('/deals-of-the-day', async (req, res) => {
 // Get active banners for frontend
 router.get('/', async (req, res) => {
   try {
+    res.set('Cache-Control', 'no-store');
     const banners = await prisma.banner.findMany({
       where: { isActive: true },
       orderBy: { createdAt: 'desc' }

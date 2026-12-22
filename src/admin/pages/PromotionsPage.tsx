@@ -452,7 +452,19 @@ export const PromotionsPage: React.FC = () => {
                         <h3 className="font-bold text-slate-900 text-xs line-clamp-1">{banner.title || 'Untitled Banner'}</h3>
                         {banner.subtitle && <p className="text-[11px] text-slate-500 line-clamp-1">{banner.subtitle}</p>}
                       </div>
-                      <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 shrink-0">ShopIndia</span>
+                      <span className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-full shrink-0 ${
+                        String(banner.vertical || 'shop').toLowerCase() === 'quick'
+                          ? 'bg-emerald-50 text-emerald-700'
+                          : String(banner.vertical || 'shop').toLowerCase() === 'services'
+                          ? 'bg-purple-50 text-purple-700'
+                          : 'bg-blue-50 text-blue-700'
+                      }`}>
+                        {String(banner.vertical || 'shop').toLowerCase() === 'quick'
+                          ? 'Quick'
+                          : String(banner.vertical || 'shop').toLowerCase() === 'services'
+                          ? 'Services'
+                          : 'ShopIndia'}
+                      </span>
                     </div>
 
                     <div className="mt-3 flex gap-2">
@@ -527,6 +539,16 @@ export const PromotionsPage: React.FC = () => {
                   <p className="text-[11px] text-slate-400">Configure genuine deal timers, visibility, and section titles</p>
                 </div>
               </div>
+
+              {/* Hidden Banner Warning */}
+              {!dealsForm.isActive && (
+                <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-300/80 text-amber-900 text-xs font-semibold flex items-center gap-2.5">
+                  <span className="text-base leading-none">⚠️</span>
+                  <span>
+                    <strong>Deals Carousel is currently HIDDEN on the storefront.</strong> Check <strong>&ldquo;Display Carousel on Storefront&rdquo;</strong> below and click <strong>Save Deals Carousel</strong> to make it live.
+                  </span>
+                </div>
+              )}
 
               {/* Toggles Row */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -754,6 +776,23 @@ export const PromotionsPage: React.FC = () => {
                   })}
                 </div>
               )}
+            </div>
+
+            {/* Bottom Save Bar */}
+            <div className="flex items-center justify-end gap-3 pt-1">
+              {dealsSavedSuccess && (
+                <span className="text-xs font-bold text-emerald-700 flex items-center gap-1 bg-emerald-50 px-3 py-1.5 rounded-xl border border-emerald-200">
+                  <CheckCircle2 className="w-4 h-4" /> Saved!
+                </span>
+              )}
+              <button
+                type="submit"
+                disabled={savingDeals}
+                className="px-6 py-2.5 bg-[#0F2C59] text-white rounded-xl text-xs font-bold hover:bg-[#1a3d73] shadow-xs cursor-pointer flex items-center gap-2"
+              >
+                <Check className="w-4 h-4" />
+                <span>{savingDeals ? 'Saving Deals...' : 'Save Deals Carousel'}</span>
+              </button>
             </div>
           </form>
 
@@ -985,9 +1024,9 @@ export const PromotionsPage: React.FC = () => {
                   <img
                     src={spotlightForm.image || 'https://images.unsplash.com/photo-1542291026-7eec264c27ff?w=400&auto=format'}
                     alt="Spotlight Ad"
-                    className="w-full h-full object-cover opacity-75"
+                    className="w-full h-full object-cover"
                   />
-                  <div className="absolute inset-0 bg-gradient-to-t from-gray-950 via-transparent to-transparent flex flex-col justify-end p-5 text-white">
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent flex flex-col justify-end p-5 text-white">
                     <span className="text-[10px] font-black uppercase tracking-wider text-amber-400 bg-orange-50/15 border border-amber-400/20 px-2 py-0.5 rounded w-max mb-1.5">
                       {spotlightForm.badge || 'Partnership'}
                     </span>
