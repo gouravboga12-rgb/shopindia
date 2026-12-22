@@ -12,27 +12,40 @@ const restrictManage = requirePermission('manage_users');
 // Middleware for routes that only require view_users (manage_users is also fine)
 const restrictView = requirePermission('view_users', 'manage_users');
 
-/** GET /api/admin/users?role=&status=&page=&limit= — FR-05.2 */
+/** GET /api/admin/users?role=&status=&page=&limit=&q= — FR-05.2 */
 router.get('/', restrictView, async (req, res) => {
   try {
-    const { role, status, page = 1, limit = 20, q } = req.query;
+    const { role, status, page = 1, limit = 50, q } = req.query;
     const where = {};
-    if (role)   where.role   = role;
-    if (status) where.status = status;
-    if (q)      where.name   = { contains: q, mode: 'insensitive' };
+    if (role && role !== 'all') where.role = role;
+    if (status && status !== 'all') where.status = status;
+    if (q && String(q).trim()) {
+      const term = String(q).trim();
+      where.OR = [
+        { name: { contains: term, mode: 'insensitive' } },
+        { email: { contains: term, mode: 'insensitive' } },
+        { phone: { contains: term, mode: 'insensitive' } },
+      ];
+    }
 
     // Data isolation for Branch Managers
     if (req.user.role === 'branch_manager' && req.user.branchId) {
       where.branchId = req.user.branchId;
     }
 
-    const pageNum = Number(page);
-    const limitNum = Number(limit);
+    const pageNum = Math.max(1, Number(page) || 1);
+    const limitNum = Math.min(500, Math.max(1, Number(limit) || 50));
 
     const [users, total] = await Promise.all([
       prisma.user.findMany({
         where,
-        include: { branch: { select: { name: true } } },
+        include: {
+          branch: { select: { name: true } },
+          vendor: { select: { id: true, businessName: true, approvalStatus: true, city: true } },
+          riderProfile: { select: { id: true, partnerType: true, city: true, isOnline: true, kycStatus: true } },
+          regionalAdminProfile: { select: { id: true, regionName: true, status: true } },
+          _count: { select: { orders: true } },
+        },
         orderBy: { createdAt: 'desc' },
         skip: (pageNum - 1) * limitNum,
         take: limitNum,
@@ -41,7 +54,7 @@ router.get('/', restrictView, async (req, res) => {
     ]);
 
     const sanitizedUsers = users.map(({ password: _, ...u }) => u);
-    res.json({ users: sanitizedUsers, total, page: pageNum, pages: Math.ceil(total / limitNum) });
+    res.json({ users: sanitizedUsers, total, page: pageNum, limit: limitNum, pages: Math.max(1, Math.ceil(total / limitNum)) });
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
 

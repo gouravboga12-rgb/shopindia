@@ -209,21 +209,25 @@ export const BrandLogo: React.FC<BrandLogoProps> = ({ name, logo, color = COLORS
         </Svg>
       );
 
-    default:
+    default: {
+      const label = String(name || 'B').trim();
+      const initials = label.split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase() || '').join('');
       return (
-        <Svg width={70} height={28} viewBox="0 0 110 36">
+        <Svg width={74} height={32} viewBox="0 0 116 40">
+          <Rect x="2" y="4" width="112" height="32" rx="10" fill={`${color}14`} stroke={`${color}35`} strokeWidth="1.2" />
           <SvgText
-            x="55"
-            y="23"
+            x="58"
+            y="25"
             fill={color}
             fontWeight="900"
-            fontSize="14"
+            fontSize={label.length > 9 ? '11.5' : '13.5'}
             textAnchor="middle"
           >
-            {name}
+            {label.length > 12 ? initials : label}
           </SvgText>
         </Svg>
       );
+    }
   }
 };
 

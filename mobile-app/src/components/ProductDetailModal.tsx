@@ -50,6 +50,7 @@ import {
   getServiceSlotConflict,
   useOperatingStatus,
 } from './OperatingHoursBannerModal';
+import { groupVariantsByColor, formatVariantDisplayLabel, isLightHex } from '../utils/colorUtils';
 import type { Product } from '../types';
 
 export function resolveImageUrl(raw?: string): string {
@@ -357,12 +358,49 @@ export const ProductDetailModal: React.FC<Props> = ({
   if (!product) return null;
 
   const rawVariants = Array.isArray(product.variants) ? product.variants : [];
-  const activeVariant = rawVariants.find((v) => v.id === selectedVariantId) || rawVariants.find((v) => v.isDefault) || rawVariants[0] || null;
+  const colorGroups = groupVariantsByColor(rawVariants);
+  const hasColorVariants = colorGroups.length > 0;
+  const hasDistinctSizes = hasColorVariants
+    ? rawVariants.some((v) => {
+        const cName = String(v.colorName || '').trim().toLowerCase();
+        const vName = String(v.name || '').trim().toLowerCase();
+        return Boolean(vName && cName && vName !== cName);
+      })
+    : rawVariants.length > 0;
+
+  const activeVariant =
+    rawVariants.find((v) => v.id === selectedVariantId) ||
+    rawVariants.find((v) => v.isDefault) ||
+    rawVariants[0] ||
+    null;
+
+  const activeColorGroup = hasColorVariants
+    ? colorGroups.find((g) => g.key === String(activeVariant?.colorName || '').trim().toLowerCase()) ||
+      colorGroups[0] ||
+      null
+    : null;
+
+  const handleSelectColor = (groupKey: string) => {
+    const grp = colorGroups.find((g) => g.key === groupKey);
+    if (!grp || grp.variants.length === 0) return;
+    const currentSizeName = String(activeVariant?.name || '').trim().toLowerCase();
+    const sameSize = hasDistinctSizes
+      ? grp.variants.find((v) => String(v.name || '').trim().toLowerCase() === currentSizeName && (v.stock ?? 0) > 0) ||
+        grp.variants.find((v) => String(v.name || '').trim().toLowerCase() === currentSizeName)
+      : null;
+    const nextVar = sameSize || grp.variants.find((v) => (v.stock ?? 0) > 0) || grp.variants[0];
+    setSelectedVariantId(nextVar.id);
+    setActiveMediaIdx(0);
+  };
+
   const effectiveProduct: Product = activeVariant
     ? {
         ...product,
+        image: activeColorGroup?.imageUrl || activeVariant.imageUrl || product.image,
         variantId: activeVariant.id,
-        variantName: activeVariant.name,
+        variantName: formatVariantDisplayLabel(activeVariant),
+        colorName: activeVariant.colorName || activeColorGroup?.colorName || null,
+        colorHex: activeVariant.colorHex || activeColorGroup?.colorHex || null,
         price: activeVariant.price,
         originalPrice: activeVariant.mrp || product.originalPrice,
         stock: activeVariant.stock,
@@ -373,8 +411,14 @@ export const ProductDetailModal: React.FC<Props> = ({
   const activeCartKey = effectiveProduct.variantId ? `${effectiveProduct.id}::${effectiveProduct.variantId}` : effectiveProduct.id;
   const activeQtyInCart = rawVariants.length > 0 ? getItemQty(activeCartKey) : qtyInCart;
 
-  const images = product.images && product.images.length > 0 ? product.images : [product.image];
-  const resolvedVideoUrl = product.videoUrl ? normalizeImageUri(product.videoUrl) : null;
+  const colorImgs = activeColorGroup?.images && activeColorGroup.images.length > 0
+    ? activeColorGroup.images
+    : activeColorGroup?.imageUrl
+    ? [activeColorGroup.imageUrl]
+    : [];
+  const images = colorImgs.length > 0 ? colorImgs : (product.images && product.images.length > 0 ? product.images : [product.image]);
+  const rawVideoCandidate = activeColorGroup?.videoUrl || product.videoUrl;
+  const resolvedVideoUrl = rawVideoCandidate ? normalizeImageUri(rawVideoCandidate) : null;
   const mediaItems: Array<{ type: 'image' | 'video'; uri: string }> = [
     ...images.map((uri) => ({ type: 'image' as const, uri })),
     ...(resolvedVideoUrl ? [{ type: 'video' as const, uri: resolvedVideoUrl }] : []),
@@ -667,41 +711,128 @@ export const ProductDetailModal: React.FC<Props> = ({
 
             {rawVariants.length > 0 && (
               <View style={styles.variantBox}>
-                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <Text style={styles.variantHeading}>Select Pack / Size</Text>
-                  {activeVariant && (
-                    <Text style={styles.variantStockTxt}>
-                      {activeVariant.stock > 0 ? `${activeVariant.stock} in stock` : 'Out of stock'}
-                    </Text>
-                  )}
-                </View>
-                <View style={styles.variantChipsRow}>
-                  {rawVariants.map((v) => {
-                    const isSel = v.id === activeVariant?.id;
-                    const vOut = (v.stock ?? 0) <= 0;
-                    return (
-                      <TouchableOpacity
-                        key={v.id}
-                        onPress={() => setSelectedVariantId(v.id)}
-                        style={[
-                          styles.variantChip,
-                          isSel && styles.variantChipActive,
-                          vOut && !isSel && { backgroundColor: '#F1F5F9', borderColor: '#E2E8F0' },
-                        ]}
-                      >
-                        <Text
-                          style={[
-                            styles.variantChipTxt,
-                            isSel && styles.variantChipTxtActive,
-                            vOut && !isSel && { color: '#94A3B8', textDecorationLine: 'line-through' },
-                          ]}
-                        >
-                          {v.name} • ₹{Number(v.price).toLocaleString('en-IN')}{vOut ? ' (Out)' : ''}
+                {hasColorVariants && (
+                  <View style={{ gap: 8 }}>
+                    <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <Text style={styles.variantHeading}>
+                        Color: <Text style={{ color: COLORS.shopBlue }}>{activeColorGroup?.colorName}</Text>
+                      </Text>
+                      {!hasDistinctSizes && activeVariant && (
+                        <Text style={[styles.variantStockTxt, activeVariant.stock <= 0 && { color: '#DC2626' }]}>
+                          {activeVariant.stock > 0 ? `${activeVariant.stock} in stock` : 'Out of stock'}
                         </Text>
-                      </TouchableOpacity>
-                    );
-                  })}
-                </View>
+                      )}
+                    </View>
+                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
+                      {colorGroups.map((grp) => {
+                        const isSel = grp.key === activeColorGroup?.key;
+                        const isOos = grp.totalStock <= 0;
+                        const checkColor = isLightHex(grp.colorHex) ? '#0F172A' : '#FFFFFF';
+                        return (
+                          <TouchableOpacity
+                            key={grp.key}
+                            onPress={() => handleSelectColor(grp.key)}
+                            style={{ alignItems: 'center', gap: 4 }}
+                          >
+                            <View
+                              style={{
+                                width: 38,
+                                height: 38,
+                                borderRadius: 19,
+                                padding: 2,
+                                borderWidth: isSel ? 2.5 : 1,
+                                borderColor: isSel ? COLORS.shopBlue : 'transparent',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                              }}
+                            >
+                              <View
+                                style={{
+                                  width: 30,
+                                  height: 30,
+                                  borderRadius: 15,
+                                  backgroundColor: grp.colorHex,
+                                  borderWidth: 1,
+                                  borderColor: '#CBD5E1',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                  opacity: isOos ? 0.5 : 1,
+                                  overflow: 'hidden',
+                                }}
+                              >
+                                {isSel && !isOos ? (
+                                  <Text style={{ color: checkColor, fontSize: 13, fontWeight: '900' }}>✓</Text>
+                                ) : null}
+                                {isOos ? (
+                                  <View
+                                    style={{
+                                      position: 'absolute',
+                                      width: 36,
+                                      height: 2,
+                                      backgroundColor: '#DC2626',
+                                      transform: [{ rotate: '-45deg' }],
+                                    }}
+                                  />
+                                ) : null}
+                              </View>
+                            </View>
+                            <Text
+                              numberOfLines={1}
+                              style={{
+                                fontSize: 10.5,
+                                maxWidth: 68,
+                                fontWeight: isSel ? '900' : '600',
+                                color: isSel ? COLORS.graphite : COLORS.slate,
+                              }}
+                            >
+                              {grp.colorName}
+                            </Text>
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </View>
+                  </View>
+                )}
+
+                {(!hasColorVariants || hasDistinctSizes) && (
+                  <View style={[{ gap: 8 }, hasColorVariants && { marginTop: 10, paddingTop: 10, borderTopWidth: 1, borderTopColor: '#E2E8F0' }]}>
+                    <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <Text style={styles.variantHeading}>Select Pack / Size</Text>
+                      {activeVariant && (
+                        <Text style={[styles.variantStockTxt, activeVariant.stock <= 0 && { color: '#DC2626' }]}>
+                          {activeVariant.stock > 0 ? `${activeVariant.stock} in stock` : 'Out of stock'}
+                        </Text>
+                      )}
+                    </View>
+                    <View style={styles.variantChipsRow}>
+                      {(hasColorVariants && activeColorGroup ? activeColorGroup.variants : rawVariants).map((v) => {
+                        const isSel = v.id === activeVariant?.id;
+                        const vOut = (v.stock ?? 0) <= 0;
+                        return (
+                          <TouchableOpacity
+                            key={v.id}
+                            onPress={() => setSelectedVariantId(v.id)}
+                            style={[
+                              styles.variantChip,
+                              isSel && styles.variantChipActive,
+                              vOut && !isSel && { backgroundColor: '#F1F5F9', borderColor: '#E2E8F0' },
+                            ]}
+                          >
+                            <Text
+                              style={[
+                                styles.variantChipTxt,
+                                isSel && styles.variantChipTxtActive,
+                                vOut && !isSel && { color: '#94A3B8', textDecorationLine: 'line-through' },
+                              ]}
+                            >
+                              {v.name} • ₹{Number(v.price).toLocaleString('en-IN')}{vOut ? ' (Out)' : ''}
+                            </Text>
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </View>
+                  </View>
+                )}
               </View>
             )}
 

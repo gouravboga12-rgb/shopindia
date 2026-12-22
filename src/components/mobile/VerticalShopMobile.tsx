@@ -208,16 +208,18 @@ export const VerticalShopMobile: React.FC = () => {
       }
     }
 
-    const fallbackDefaults = ['Apple', 'Samsung', 'boAt', 'OnePlus', "Levi's", 'Nike', 'Sony', 'Puma'];
-    for (const fb of fallbackDefaults) {
-      const key = normalizeBrand(fb);
-      if (!seen.has(key)) {
-        seen.add(key);
-        result.push({ name: fb, logo: BRAND_LOGOS[fb] });
+    if (apiBrands.length === 0 && shopProducts.length === 0) {
+      const fallbackDefaults = ['Apple', 'Samsung', 'boAt', 'OnePlus', "Levi's", 'Nike', 'Sony', 'Puma'];
+      for (const fb of fallbackDefaults) {
+        const key = normalizeBrand(fb);
+        if (!seen.has(key)) {
+          seen.add(key);
+          result.push({ name: fb, logo: BRAND_LOGOS[fb] });
+        }
       }
     }
 
-    return result.slice(0, 8);
+    return result.slice(0, 12);
   }, [apiBrands, shopProducts]);
 
   // Group ALL active ShopIndia products into categories so none are ever hidden
@@ -782,6 +784,30 @@ export const VerticalShopMobile: React.FC = () => {
                       <h3 className="text-xs font-bold text-brand-graphite line-clamp-2 leading-snug mb-1 min-h-[30px] font-heading px-0.5">
                         {product.title}
                       </h3>
+                      {Array.isArray(product.variants) && (() => {
+                        const colors = Array.from(
+                          new Map(
+                            product.variants
+                              .filter((v: any) => v.colorName)
+                              .map((v: any) => [String(v.colorName).toLowerCase(), v.colorHex || '#64748b'])
+                          ).entries()
+                        );
+                        if (colors.length < 2) return null;
+                        return (
+                          <div className="flex items-center gap-1 mb-1 px-0.5">
+                            {colors.slice(0, 5).map(([cKey, cHex]) => (
+                              <span
+                                key={cKey}
+                                className="w-2.5 h-2.5 rounded-full border border-slate-300 inline-block"
+                                style={{ backgroundColor: cHex as string }}
+                              />
+                            ))}
+                            {colors.length > 5 && (
+                              <span className="text-[9px] font-bold text-slate-400">+{colors.length - 5}</span>
+                            )}
+                          </div>
+                        );
+                      })()}
 
                       {/* Rating Count */}
                       <div className="flex items-center gap-1.5 mb-2 mt-auto leading-none px-0.5">

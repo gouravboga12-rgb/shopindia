@@ -157,17 +157,19 @@ export const VerticalShop: React.FC = () => {
       }
     }
 
-    // 3. Fallback defaults if database has not loaded or has few brands
-    const fallbackDefaults = ['Apple', 'Samsung', 'boAt', 'OnePlus', "Levi's", 'Nike', 'Sony', 'Puma'];
-    for (const fb of fallbackDefaults) {
-      const key = normalizeBrand(fb);
-      if (!seen.has(key)) {
-        seen.add(key);
-        result.push({ name: fb, logo: BRAND_LOGOS[fb] });
+    // 3. Fallback defaults only if database AND vendor products have zero brands
+    if (apiBrands.length === 0 && shopProducts.length === 0) {
+      const fallbackDefaults = ['Apple', 'Samsung', 'boAt', 'OnePlus', "Levi's", 'Nike', 'Sony', 'Puma'];
+      for (const fb of fallbackDefaults) {
+        const key = normalizeBrand(fb);
+        if (!seen.has(key)) {
+          seen.add(key);
+          result.push({ name: fb, logo: BRAND_LOGOS[fb] });
+        }
       }
     }
 
-    return result.slice(0, 8);
+    return result.slice(0, 12);
   }, [apiBrands, shopProducts]);
 
   // Curated Deals of the Day (Strictly respects Super Admin configuration)
@@ -900,6 +902,30 @@ export const VerticalShop: React.FC = () => {
                               <h4 className="text-xs font-semibold text-brand-graphite line-clamp-2 leading-relaxed mb-3 group-hover:text-brand-blue transition-colors font-heading min-h-[36px]">
                                 {product.title}
                               </h4>
+                              {Array.isArray(product.variants) && (() => {
+                                const colors = Array.from(
+                                  new Map(
+                                    product.variants
+                                      .filter((v: any) => v.colorName)
+                                      .map((v: any) => [String(v.colorName).toLowerCase(), v.colorHex || '#64748b'])
+                                  ).entries()
+                                );
+                                if (colors.length < 2) return null;
+                                return (
+                                  <div className="flex items-center gap-1.5 mb-2">
+                                    {colors.slice(0, 5).map(([cKey, cHex]) => (
+                                      <span
+                                        key={cKey}
+                                        className="w-3 h-3 rounded-full border border-slate-300 inline-block"
+                                        style={{ backgroundColor: cHex as string }}
+                                      />
+                                    ))}
+                                    {colors.length > 5 && (
+                                      <span className="text-[10px] font-bold text-slate-400">+{colors.length - 5}</span>
+                                    )}
+                                  </div>
+                                );
+                              })()}
 
                               {/* Ratings and Count Row */}
                               <div className="flex items-center gap-2 mb-4 mt-auto leading-none select-none">

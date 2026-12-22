@@ -189,12 +189,10 @@ export const CustomerCartScreen: React.FC = () => {
 
   useEffect(() => {
     loadPricingConfig();
-    const timer = setInterval(loadPricingConfig, 30000);
     const sub = AppState.addEventListener('change', (s) => {
       if (s === 'active') loadPricingConfig();
     });
     return () => {
-      clearInterval(timer);
       sub.remove();
     };
   }, [loadPricingConfig]);
@@ -842,6 +840,23 @@ export const CustomerCartScreen: React.FC = () => {
                   <Text style={styles.itemTitle} numberOfLines={2}>
                     {product.title}{product.variantName ? ` (${product.variantName})` : ''}
                   </Text>
+                  {product.colorHex ? (
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 2 }}>
+                      <View
+                        style={{
+                          width: 10,
+                          height: 10,
+                          borderRadius: 5,
+                          backgroundColor: product.colorHex,
+                          borderWidth: 1,
+                          borderColor: '#CBD5E1',
+                        }}
+                      />
+                      <Text style={{ fontSize: 10.5, fontWeight: '700', color: COLORS.slate }}>
+                        {product.colorName || product.variantName}
+                      </Text>
+                    </View>
+                  ) : null}
                   <Text style={styles.itemMeta}>
                     {product.vertical.toUpperCase()}
                     {product.deliveryTime ? ` • ${product.deliveryTime}` : ''}

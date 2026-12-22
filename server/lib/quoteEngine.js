@@ -237,17 +237,30 @@ async function buildAuthoritativeQuote({
           ? rawVariantPrice
           : Number(p?.vendorPrice != null && p.vendorPrice > 0 ? p.vendorPrice : (p?.basePrice ?? it.price ?? 0));
 
+    const formatVariantLabel = (v) => {
+      if (!v) return null;
+      const cName = v.colorName ? String(v.colorName).trim() : '';
+      const vName = v.name ? String(v.name).trim() : '';
+      if (cName && vName && vName.toLowerCase() !== cName.toLowerCase()) {
+        return `${cName} • ${vName}`;
+      }
+      return cName || vName || null;
+    };
+    const resolvedVariantLabel = selectedVariant ? formatVariantLabel(selectedVariant) : (it.variantName || null);
+
     return {
       productId: it.productId,
       variantId: selectedVariant?.id || it.variantId || null,
-      variantName: selectedVariant?.name || it.variantName || null,
+      variantName: resolvedVariantLabel,
+      colorName: selectedVariant?.colorName || it.colorName || null,
+      colorHex: selectedVariant?.colorHex || it.colorHex || null,
       variantSku: selectedVariant?.sku || null,
       vendorId: p?.vendorId || it.vendorId,
       categoryId: p?.categoryId || it.categoryId,
       categoryName: p?.category?.name,
       categorySlug: p?.category?.slug,
       tags: p?.tags || [],
-      name: selectedVariant ? `${p?.name || it.name || 'Product Item'} (${selectedVariant.name})` : (p?.name || it.name || 'Product Item'),
+      name: resolvedVariantLabel ? `${p?.name || it.name || 'Product Item'} (${resolvedVariantLabel})` : (p?.name || it.name || 'Product Item'),
       price: cleanUnitPrice,
       vendorPrice: rawVariantPrice != null ? rawVariantPrice : (p?.vendorPrice != null && p.vendorPrice > 0 ? Number(p.vendorPrice) : Number(p?.basePrice ?? it.price ?? 0)),
       mrp: selectedVariant?.mrp ?? p?.mrp,
@@ -634,7 +647,13 @@ async function buildAuthoritativeQuote({
                 productId: chosenProd.id,
                 originalProductId: qItem.productId,
                 variantId: matchedVariant?.id || qItem.variantId || null,
-                variantName: matchedVariant?.name || qItem.variantName || null,
+                variantName: matchedVariant
+                  ? (matchedVariant.colorName && matchedVariant.name && matchedVariant.name.toLowerCase() !== matchedVariant.colorName.toLowerCase()
+                      ? `${matchedVariant.colorName} • ${matchedVariant.name}`
+                      : (matchedVariant.colorName || matchedVariant.name))
+                  : (qItem.variantName || null),
+                colorName: matchedVariant?.colorName || qItem.colorName || null,
+                colorHex: matchedVariant?.colorHex || qItem.colorHex || null,
                 vendorId: chosenProd.vendorId,
                 price: unitPrice,
                 vendorPrice: unitPrice,

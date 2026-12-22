@@ -3,27 +3,51 @@ import { api } from '../../lib/api';
 import { useAdminConfirm } from '../context/AdminConfirmContext';
 import { Search, UserX, Ban, CheckCircle, Download, Trash2, AlertTriangle, Loader2 } from 'lucide-react';
 
-const ROLES = ['all', 'customer', 'vendor', 'rider', 'regional_admin', 'super_admin'];
+const ROLES = ['all', 'customer', 'vendor', 'rider', 'branch_manager', 'regional_admin', 'super_admin'];
 
 export const UsersPage: React.FC = () => {
   const { confirmAction } = useAdminConfirm();
   const [users, setUsers] = useState<any[]>([]);
   const [role, setRole] = useState('all');
   const [q, setQ] = useState('');
+  const [debouncedQ, setDebouncedQ] = useState('');
+  const [page, setPage] = useState(1);
+  const [pages, setPages] = useState(1);
+  const [total, setTotal] = useState(0);
+  const [limit, setLimit] = useState(50);
   const [loading, setLoading] = useState(true);
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; name: string; email: string; role?: string } | null>(null);
   const [deleting, setDeleting] = useState(false);
 
-  const load = () => {
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setPage(1);
+      setDebouncedQ(q.trim());
+    }, 300);
+    return () => clearTimeout(t);
+  }, [q]);
+
+  const load = (targetPage = page, targetLimit = limit) => {
     setLoading(true);
-    const qs = [role !== 'all' ? `role=${role}` : '', q ? `q=${q}` : ''].filter(Boolean).join('&');
-    api.get<{ users: any[] }>(`/api/admin/users?${qs}`)
-      .then(d => setUsers(d.users))
+    const params = new URLSearchParams();
+    params.set('page', String(targetPage));
+    params.set('limit', String(targetLimit));
+    if (role !== 'all') params.set('role', role);
+    if (debouncedQ) params.set('q', debouncedQ);
+    api.get<{ users: any[]; total?: number; page?: number; pages?: number }>(`/api/admin/users?${params.toString()}`)
+      .then(d => {
+        setUsers(Array.isArray(d.users) ? d.users : []);
+        setTotal(Number(d.total ?? d.users?.length ?? 0));
+        setPage(Number(d.page ?? targetPage));
+        setPages(Math.max(1, Number(d.pages ?? 1)));
+      })
       .catch(console.error)
       .finally(() => setLoading(false));
   };
 
-  useEffect(load, [role]);
+  useEffect(() => {
+    load(page, limit);
+  }, [role, debouncedQ, page, limit]);
 
   const updateStatus = async (id: string, newStatus: string) => {
     const targetUser = users.find((u) => (u.id || u._id) === id);
@@ -66,8 +90,31 @@ export const UsersPage: React.FC = () => {
 
   const filtered = users.filter(u =>
     (role === 'all' || u.role === role) &&
-    (!q || u.name.toLowerCase().includes(q.toLowerCase()) || u.email.toLowerCase().includes(q.toLowerCase()))
+    (!q.trim() ||
+      (u.name || '').toLowerCase().includes(q.trim().toLowerCase()) ||
+      (u.email || '').toLowerCase().includes(q.trim().toLowerCase()) ||
+      (u.phone || '').toLowerCase().includes(q.trim().toLowerCase()))
   );
+
+  const renderProfileDetail = (u: any): string => {
+    if (u.vendor?.businessName) {
+      return `Store: ${u.vendor.businessName}${u.vendor.city ? ` (${u.vendor.city})` : ''}`;
+    }
+    if (u.riderProfile) {
+      const pType = String(u.riderProfile.partnerType || 'delivery').toUpperCase();
+      return `${pType}${u.riderProfile.city ? ` • ${u.riderProfile.city}` : ''}`;
+    }
+    if (u.regionalAdminProfile?.regionName) {
+      return `Region: ${u.regionalAdminProfile.regionName}`;
+    }
+    if (u.branch?.name) {
+      return `Branch: ${u.branch.name}`;
+    }
+    if (u.role === 'customer' && typeof u._count?.orders === 'number') {
+      return `${u._count.orders} order${u._count.orders === 1 ? '' : 's'}`;
+    }
+    return '';
+  };
 
   const handleExportCSV = () => {
     if (!filtered || filtered.length === 0) {
@@ -98,10 +145,23 @@ export const UsersPage: React.FC = () => {
     <div className="space-y-5">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900 font-heading">User Management</h1>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h1 className="text-2xl font-bold text-gray-900 font-heading">User Management</h1>
+            <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-blue-50 text-[#0F2C59] border border-blue-100">
+              Showing {filtered.length} of {total} users
+            </span>
+          </div>
           <p className="text-sm text-gray-500">View and manage customers, staff, riders, vendors, and regional admins</p>
         </div>
         <div className="flex items-center gap-2">
+          {total > limit && (
+            <button
+              onClick={() => { setPage(1); setLimit(500); }}
+              className="px-3.5 py-2 bg-white border border-gray-200 text-[#0F2C59] rounded-xl text-xs font-bold hover:bg-blue-50 shadow-2xs transition-all cursor-pointer"
+            >
+              Show All ({total})
+            </button>
+          )}
           <button
             onClick={handleExportCSV}
             className="px-3.5 py-2 bg-white border border-gray-200 text-gray-700 rounded-xl text-xs font-bold flex items-center gap-1.5 hover:bg-gray-50 shadow-2xs transition-all cursor-pointer"
@@ -113,12 +173,12 @@ export const UsersPage: React.FC = () => {
       </div>
 
       <div className="flex flex-wrap gap-3 items-center justify-between">
-        <div className="relative flex-1 min-w-full max-w-[200px] max-w-xs">
+        <div className="relative flex-1 min-w-[220px] max-w-sm">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
           <input
             value={q}
             onChange={e => setQ(e.target.value)}
-            placeholder="Search users..."
+            placeholder="Search by name, email, or phone..."
             className="w-full pl-9 pr-4 py-2.5 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-[#0F2C59]/20"
           />
         </div>
@@ -127,7 +187,7 @@ export const UsersPage: React.FC = () => {
           {ROLES.map(r => (
             <button
               key={r}
-              onClick={() => setRole(r)}
+              onClick={() => { setPage(1); setRole(r); }}
               className={`px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-all ${
                 role === r ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-700'
               }`}
@@ -162,14 +222,17 @@ export const UsersPage: React.FC = () => {
                 filtered.map(u => (
                   <tr key={u.id || u._id} className="hover:bg-gray-50/50">
                     <td className="px-5 py-4">
-                      <p className="font-semibold text-gray-900">{u.name}</p>
-                      <p className="text-xs text-gray-400">{u.email}</p>
+                      <p className="font-semibold text-gray-900">{u.name || '—'}</p>
+                      <p className="text-xs text-gray-400">{u.email || '—'}</p>
                     </td>
-                    <td className="px-5 py-4 text-gray-600">{u.phone}</td>
+                    <td className="px-5 py-4 text-gray-600">{u.phone || '—'}</td>
                     <td className="px-5 py-4">
                       <span className="inline-flex items-center px-2.5 py-0.5 rounded-md text-xs font-semibold bg-blue-50 text-blue-700 border border-blue-100">
                         {u.role}
                       </span>
+                      {renderProfileDetail(u) && (
+                        <p className="text-[11px] text-gray-500 mt-1 font-medium">{renderProfileDetail(u)}</p>
+                      )}
                     </td>
                     <td className="px-5 py-4">
                       <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium border ${
@@ -229,6 +292,31 @@ export const UsersPage: React.FC = () => {
             </tbody>
           </table>
         </div>
+        {pages > 1 && (
+          <div className="px-5 py-3.5 bg-gray-50 border-t border-gray-100 flex items-center justify-between text-xs">
+            <span className="text-gray-500 font-medium">
+              Page <strong className="text-gray-900">{page}</strong> of <strong className="text-gray-900">{pages}</strong> ({total} total users)
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={page <= 1}
+                onClick={() => setPage(p => Math.max(1, p - 1))}
+                className="px-3 py-1.5 rounded-lg border border-gray-200 bg-white font-bold text-gray-700 hover:bg-gray-100 disabled:opacity-40 cursor-pointer"
+              >
+                Previous
+              </button>
+              <button
+                type="button"
+                disabled={page >= pages}
+                onClick={() => setPage(p => Math.min(pages, p + 1))}
+                className="px-3 py-1.5 rounded-lg border border-gray-200 bg-white font-bold text-gray-700 hover:bg-gray-100 disabled:opacity-40 cursor-pointer"
+              >
+                Next
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* ─── Professional In-Page Delete Confirmation Modal ─── */}

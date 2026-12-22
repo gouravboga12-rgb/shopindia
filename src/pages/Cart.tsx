@@ -569,7 +569,7 @@ export const CartPage: React.FC = () => {
                               onClick={() => navigateTo('detail', item.product.id)}
                               className="font-extrabold text-xs text-brand-graphite line-clamp-1 hover:text-brand-blue cursor-pointer font-heading transition-colors"
                             >
-                              {item.product.title}
+                              {item.product.title}{item.product.variantName ? ` (${item.product.variantName})` : ''}
                             </h3>
                             <button
                               onClick={() => removeFromCart(item.product.variantId ? `${item.product.id}::${item.product.variantId}` : item.product.id)}
@@ -579,6 +579,15 @@ export const CartPage: React.FC = () => {
                               <Trash2 size={14} />
                             </button>
                           </div>
+                          {item.product.colorHex && (
+                            <div className="mt-1 flex items-center gap-1.5 text-[11px] font-semibold text-slate-600">
+                              <span
+                                className="w-2.5 h-2.5 rounded-full border border-slate-300 inline-block"
+                                style={{ backgroundColor: item.product.colorHex }}
+                              />
+                              <span>{item.product.colorName || item.product.variantName}</span>
+                            </div>
+                          )}
                           {item.product.specs?.['Weight'] && (
                             <span className="text-xs text-brand-slate font-extrabold block mt-1">Pack Size: {item.product.specs['Weight']}</span>
                           )}
@@ -923,7 +932,7 @@ export const CartPage: React.FC = () => {
                             onClick={() => navigateTo('detail', item.product.id)}
                             className="font-extrabold text-[13px] text-zinc-800 line-clamp-2 tracking-tight cursor-pointer hover:text-brand-blue transition-colors"
                           >
-                            {item.product.title}
+                            {item.product.title}{item.product.variantName ? ` (${item.product.variantName})` : ''}
                           </h3>
                           <button
                             onClick={() => removeFromCart(item.product.variantId ? `${item.product.id}::${item.product.variantId}` : item.product.id)}
@@ -932,6 +941,15 @@ export const CartPage: React.FC = () => {
                             <Trash2 size={14} strokeWidth={2.5} />
                           </button>
                         </div>
+                        {item.product.colorHex && (
+                          <div className="mt-1 flex items-center gap-1.5 text-[11px] font-semibold text-slate-600">
+                            <span
+                              className="w-2.5 h-2.5 rounded-full border border-slate-300 inline-block"
+                              style={{ backgroundColor: item.product.colorHex }}
+                            />
+                            <span>{item.product.colorName || item.product.variantName}</span>
+                          </div>
+                        )}
                         {stockIssue && (
                           <div className="mt-2 p-2 rounded-xl bg-red-50 border border-red-200 flex items-center justify-between gap-2 text-[11px] text-red-700 font-bold">
                             <span className="truncate">{stockIssue.message}</span>

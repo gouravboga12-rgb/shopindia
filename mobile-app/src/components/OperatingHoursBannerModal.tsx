@@ -59,12 +59,10 @@ export function useOperatingStatus() {
 
   useEffect(() => {
     refreshOperatingStatus();
-    const timer = setInterval(refreshOperatingStatus, 30000);
     const appSub = AppState.addEventListener('change', (state) => {
       if (state === 'active') refreshOperatingStatus();
     });
     return () => {
-      clearInterval(timer);
       appSub.remove();
     };
   }, [refreshOperatingStatus]);

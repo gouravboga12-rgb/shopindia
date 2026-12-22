@@ -110,9 +110,20 @@ router.get('/:id', async (req, res) => {
 function normalizeIncomingVariants(rawVariants, fallbackWeightGrams) {
   if (!Array.isArray(rawVariants) || rawVariants.length === 0) return [];
   const cleaned = rawVariants
-    .filter((v) => v && String(v.name || '').trim())
+    .filter((v) => v && String(v.name || v.colorName || '').trim())
     .map((v) => {
-      const name = String(v.name).trim();
+      const colorName = v.colorName && String(v.colorName).trim() ? String(v.colorName).trim() : null;
+      const rawHex = v.colorHex ? String(v.colorHex).trim() : '';
+      const colorHex = /^#[0-9a-fA-F]{6}$/.test(rawHex) ? rawHex.toLowerCase() : null;
+      const name = String(v.name || colorName || '').trim();
+      const rawImages = Array.isArray(v.images)
+        ? Array.from(new Set(v.images.map((u) => String(u || '').trim()).filter(Boolean))).slice(0, 8)
+        : [];
+      const imageUrl = v.imageUrl && String(v.imageUrl).trim()
+        ? String(v.imageUrl).trim()
+        : (rawImages[0] || null);
+      const images = rawImages.length > 0 ? rawImages : (imageUrl ? [imageUrl] : []);
+      const videoUrl = v.videoUrl && String(v.videoUrl).trim() ? String(v.videoUrl).trim() : null;
       const vPrice = Math.max(0, parseFloat(v.vendorPrice ?? v.price ?? 0) || 0);
       const mrp = v.mrp !== undefined && v.mrp !== null && v.mrp !== '' ? parseFloat(v.mrp) : null;
       const stock = Math.max(0, parseInt(v.stock ?? 0, 10) || 0);
@@ -121,6 +132,11 @@ function normalizeIncomingVariants(rawVariants, fallbackWeightGrams) {
         : (fallbackWeightGrams ? Math.max(1, parseInt(fallbackWeightGrams, 10) || 0) : null);
       return {
         name,
+        colorName,
+        colorHex,
+        imageUrl,
+        images,
+        videoUrl,
         price: vPrice,
         vendorPrice: vPrice,
         mrp,

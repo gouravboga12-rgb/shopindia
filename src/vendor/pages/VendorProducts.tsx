@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { api } from '../../lib/api';
 import { useQuickDepartments } from '../../hooks/useQuickDepartments';
+import { ColorVariantsBuilder, type ColorGroupDraft } from '../components/ColorVariantsBuilder';
 import { Plus, Edit2, Trash2, Search, X, Package, Zap, ShoppingBag, CheckCircle, AlertCircle, RefreshCw, Star, Video, Play } from 'lucide-react';
 
 const parseDescriptionAndReviews = (raw: string) => {
@@ -58,6 +59,8 @@ export const VendorProducts: React.FC = () => {
 
   // Multi-Variant / Pack Size State
   const [hasVariants, setHasVariants] = useState(false);
+  const [hasColorVariants, setHasColorVariants] = useState(false);
+  const [colorGroups, setColorGroups] = useState<ColorGroupDraft[]>([]);
   const [variantsList, setVariantsList] = useState<Array<{
     name: string;
     vendorPrice: number;
@@ -189,6 +192,8 @@ export const VendorProducts: React.FC = () => {
     setBreadthCm(20);
     setHeightCm(10);
     setHasVariants(false);
+    setHasColorVariants(false);
+    setColorGroups([]);
     setVariantsList([]);
   };
 
@@ -216,20 +221,82 @@ export const VendorProducts: React.FC = () => {
     setStock(Number(p.stock || 0));
 
     if (Array.isArray(p.variants) && p.variants.length > 0) {
-      setHasVariants(true);
-      setVariantsList(
-        p.variants.map((v: any, idx: number) => ({
-          name: String(v.name || ''),
-          vendorPrice: Number(v.vendorPrice ?? v.price ?? 0),
-          mrp: Number(v.mrp || 0),
-          stock: Number(v.stock ?? 0),
-          weightGrams: Number(v.weightGrams || p.weightGrams || 500),
-          sku: String(v.sku || ''),
-          isDefault: Boolean(v.isDefault) || idx === 0,
-        }))
-      );
+      const coloredVars = p.variants.filter((v: any) => v.colorName || v.colorHex);
+      if (coloredVars.length > 0) {
+        const hasDistinctSz = coloredVars.some((v: any) => {
+          const cN = String(v.colorName || '').trim().toLowerCase();
+          const vN = String(v.name || '').trim().toLowerCase();
+          return Boolean(vN && cN && vN !== cN);
+        });
+        setHasColorVariants(true);
+        setHasVariants(hasDistinctSz);
+        const map = new Map<string, ColorGroupDraft>();
+        coloredVars.forEach((v: any, idx: number) => {
+          const cName = String(v.colorName || v.name || 'Color').trim();
+          const key = cName.toLowerCase();
+          const vImgs = Array.isArray(v.images) && v.images.length > 0
+            ? v.images
+            : v.imageUrl
+            ? [v.imageUrl]
+            : [];
+          if (!map.has(key)) {
+            map.set(key, {
+              uid: `clr_edit_${idx}_${key.replace(/[^a-z0-9]/g, '')}`,
+              colorName: cName,
+              colorHex: v.colorHex || '#64748b',
+              images: [...vImgs],
+              videoUrl: v.videoUrl || '',
+              vendorPrice: Number(v.vendorPrice ?? v.price ?? 0),
+              mrp: Number(v.mrp || 0),
+              stock: Number(v.stock ?? 0),
+              weightGrams: Number(v.weightGrams || p.weightGrams || 500),
+              sku: String(v.sku || ''),
+              isDefault: Boolean(v.isDefault),
+              sizes: [],
+            });
+          }
+          const grp = map.get(key)!;
+          if (v.isDefault) grp.isDefault = true;
+          if (grp.images.length === 0 && vImgs.length > 0) grp.images = [...vImgs];
+          if (!grp.videoUrl && v.videoUrl) grp.videoUrl = v.videoUrl;
+          if (hasDistinctSz) {
+            grp.sizes.push({
+              name: String(v.name || ''),
+              vendorPrice: Number(v.vendorPrice ?? v.price ?? 0),
+              mrp: Number(v.mrp || 0),
+              stock: Number(v.stock ?? 0),
+              weightGrams: Number(v.weightGrams || p.weightGrams || 500),
+              sku: String(v.sku || ''),
+              isDefault: Boolean(v.isDefault),
+            });
+          }
+        });
+        const builtGroups = Array.from(map.values());
+        if (builtGroups.length > 0 && !builtGroups.some((g) => g.isDefault)) {
+          builtGroups[0].isDefault = true;
+        }
+        setColorGroups(builtGroups);
+        setVariantsList([]);
+      } else {
+        setHasColorVariants(false);
+        setColorGroups([]);
+        setHasVariants(true);
+        setVariantsList(
+          p.variants.map((v: any, idx: number) => ({
+            name: String(v.name || ''),
+            vendorPrice: Number(v.vendorPrice ?? v.price ?? 0),
+            mrp: Number(v.mrp || 0),
+            stock: Number(v.stock ?? 0),
+            weightGrams: Number(v.weightGrams || p.weightGrams || 500),
+            sku: String(v.sku || ''),
+            isDefault: Boolean(v.isDefault) || idx === 0,
+          }))
+        );
+      }
     } else {
       setHasVariants(false);
+      setHasColorVariants(false);
+      setColorGroups([]);
       setVariantsList([]);
     }
     
@@ -460,6 +527,68 @@ export const VendorProducts: React.FC = () => {
         finalDescription += `\n<!--SHOWCASE_REVIEWS:${JSON.stringify(showcaseReviews)}-->`;
       }
 
+      const builtVariants = hasColorVariants
+        ? colorGroups.flatMap((grp) => {
+            const cName = grp.colorName.trim();
+            if (!cName) return [];
+            const cImgs = grp.images.filter(Boolean);
+            const cCover = cImgs[0] || null;
+            const cVideo = grp.videoUrl || null;
+            if (hasVariants) {
+              return grp.sizes
+                .filter((sz) => sz.name.trim().length > 0)
+                .map((sz, sIdx) => ({
+                  name: sz.name.trim(),
+                  colorName: cName,
+                  colorHex: grp.colorHex || null,
+                  imageUrl: cCover,
+                  images: cImgs,
+                  videoUrl: cVideo,
+                  vendorPrice: Number(sz.vendorPrice || grp.vendorPrice || vendorPrice || price || 0),
+                  price: Number(sz.vendorPrice || grp.vendorPrice || vendorPrice || price || 0),
+                  mrp: (sz.mrp || grp.mrp || mrp) > 0 ? Number(sz.mrp || grp.mrp || mrp) : null,
+                  stock: Math.max(0, Number(sz.stock || 0)),
+                  weightGrams: sz.weightGrams > 0 ? Number(sz.weightGrams) : (grp.weightGrams > 0 ? Number(grp.weightGrams) : null),
+                  sku: sz.sku?.trim() || null,
+                  isDefault: Boolean(grp.isDefault && (sz.isDefault || sIdx === 0)),
+                }));
+            }
+            return [
+              {
+                name: cName,
+                colorName: cName,
+                colorHex: grp.colorHex || null,
+                imageUrl: cCover,
+                images: cImgs,
+                videoUrl: cVideo,
+                vendorPrice: Number(grp.vendorPrice || vendorPrice || price || 0),
+                price: Number(grp.vendorPrice || vendorPrice || price || 0),
+                mrp: (grp.mrp || mrp) > 0 ? Number(grp.mrp || mrp) : null,
+                stock: Math.max(0, Number(grp.stock || 0)),
+                weightGrams: grp.weightGrams > 0 ? Number(grp.weightGrams) : null,
+                sku: grp.sku?.trim() || null,
+                isDefault: Boolean(grp.isDefault),
+              },
+            ];
+          })
+        : hasVariants
+          ? variantsList.filter(v => v.name.trim().length > 0).map(v => ({
+              name: v.name.trim(),
+              colorName: null,
+              colorHex: null,
+              imageUrl: null,
+              images: [],
+              videoUrl: null,
+              vendorPrice: Number(v.vendorPrice || 0),
+              price: Number(v.vendorPrice || 0),
+              mrp: v.mrp > 0 ? Number(v.mrp) : null,
+              stock: Math.max(0, Number(v.stock || 0)),
+              weightGrams: v.weightGrams > 0 ? Number(v.weightGrams) : null,
+              sku: v.sku.trim() || null,
+              isDefault: Boolean(v.isDefault),
+            }))
+          : [];
+
       const payload: any = {
         name,
         brand: brand || undefined,
@@ -470,29 +599,27 @@ export const VendorProducts: React.FC = () => {
         stock,
         fulfillmentType,
         tags,
-        variants: hasVariants
-          ? variantsList.filter(v => v.name.trim().length > 0).map(v => ({
-              name: v.name.trim(),
-              vendorPrice: Number(v.vendorPrice || 0),
-              price: Number(v.vendorPrice || 0),
-              mrp: v.mrp > 0 ? Number(v.mrp) : null,
-              stock: Math.max(0, Number(v.stock || 0)),
-              weightGrams: v.weightGrams > 0 ? Number(v.weightGrams) : null,
-              sku: v.sku.trim() || null,
-              isDefault: Boolean(v.isDefault),
-            }))
-          : [],
+        variants: builtVariants,
       };
 
-      if (hasVariants && payload.variants.length === 0) {
+      if (hasColorVariants && builtVariants.length === 0) {
+        alert(
+          hasVariants
+            ? 'Please add at least one color with a size/pack option, or turn off Color Variants.'
+            : 'Please add at least one color option, or turn off Color Variants.'
+        );
+        return;
+      }
+
+      if (hasVariants && !hasColorVariants && payload.variants.length === 0) {
         alert('Please add at least one variant / pack size or switch back to Single Price.');
         return;
       }
 
       if (fulfillmentType === 'traditional') {
-        if (hasVariants) {
+        if (hasVariants || hasColorVariants) {
           const defVar = payload.variants.find((v: any) => v.isDefault) || payload.variants[0];
-          const defW = Number(defVar?.weightGrams || 500);
+          const defW = Number(defVar?.weightGrams || (weightUnit === 'kg' ? Number(weightValue) * 1000 : Number(weightValue)) || 500);
           if (defW < 50) {
             alert('Please enter a valid weight (min 50g) on your variants for Shiprocket delivery.');
             return;
@@ -1273,7 +1400,7 @@ export const VendorProducts: React.FC = () => {
                 </div>
               </div>
 
-              {hasVariants ? (
+              {hasVariants && !hasColorVariants ? (
                 <div className="space-y-3">
                   {/* Channel & Category-Aware Presets + Custom Button */}
                   <div>
@@ -1515,8 +1642,23 @@ export const VendorProducts: React.FC = () => {
               )}
             </div>
 
-            {/* Available Stock Units (Single Price mode only; Multi-Variant manages stock per pack) */}
-            {!hasVariants && (
+            {/* Color Variants Builder (Optional — works in both Single Price & Multi-Variant modes) */}
+            <ColorVariantsBuilder
+              enabled={hasColorVariants}
+              onToggleEnabled={setHasColorVariants}
+              hasVariants={hasVariants}
+              fulfillmentType={fulfillmentType}
+              subType={subType}
+              basePrice={vendorPrice || price || 0}
+              baseMrp={mrp || 0}
+              baseWeightGrams={weightUnit === 'kg' ? Math.round((Number(weightValue) || 0.5) * 1000) : Math.round(Number(weightValue) || 500)}
+              token={localStorage.getItem('shopindia_vendor_token') || localStorage.getItem('shopindia_admin_token')}
+              colorGroups={colorGroups}
+              onChangeColorGroups={setColorGroups}
+            />
+
+            {/* Available Stock Units (Single Price mode without color variants; colors/packs manage their own stock) */}
+            {!hasVariants && !hasColorVariants && (
             <div>
               <label className="block text-xs font-semibold text-gray-700 mb-1">Stock Quantity (Units) *</label>
               <input

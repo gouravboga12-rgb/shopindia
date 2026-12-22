@@ -167,9 +167,17 @@ function formatProductRecord(p, options = {}) {
           const vPrice = (vertical === 'shop' || vertical === 'quick') && v.vendorPrice != null && v.vendorPrice > 0
             ? v.vendorPrice
             : v.price;
+          const vImages = Array.isArray(v.images) && v.images.length > 0
+            ? v.images
+            : (v.imageUrl ? [v.imageUrl] : []);
           return {
             id: v.id,
             name: v.name,
+            colorName: v.colorName || null,
+            colorHex: v.colorHex || null,
+            imageUrl: v.imageUrl || vImages[0] || null,
+            images: vImages,
+            videoUrl: v.videoUrl || null,
             price: vPrice,
             vendorPrice: v.vendorPrice ?? v.price,
             mrp: v.mrp || p.mrp || vPrice,

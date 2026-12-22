@@ -32,6 +32,7 @@ import { resolveImageUrl } from '../../components/ProductDetailModal';
 import { SafeImage } from '../../components/SafeImage';
 import { BrandLogo } from '../../components/BrandLogo';
 import { AnimatedEntranceCard, AnimatedSection } from '../../components/AnimatedEntranceCard';
+import { groupVariantsByColor } from '../../utils/colorUtils';
 import type { Product } from '../../types';
 
 const PASTEL_COLORS = [
@@ -139,22 +140,30 @@ export const VerticalShopView: React.FC<Props> = ({
       }
     : undefined;
 
+  const shopBanners = useMemo(() => {
+    const filtered = (banners || []).filter((b) => {
+      const v = String(b?.vertical || '').toLowerCase();
+      return !v || v === 'shop' || v === 'traditional' || v === 'all';
+    });
+    return filtered;
+  }, [banners]);
+
   // Autoplay horizontal animated banner carousel every 4.5s (pauses while dragging)
   useEffect(() => {
-    if (!banners || banners.length <= 1) {
+    if (!shopBanners || shopBanners.length <= 1) {
       setCurrentSlide(0);
       return;
     }
     const timer = setInterval(() => {
       if (isBannerDraggingRef.current) return;
       setCurrentSlide((prev) => {
-        const next = (prev + 1) % banners.length;
+        const next = (prev + 1) % shopBanners.length;
         bannerScrollRef.current?.scrollTo({ x: next * bannerWidth, animated: true });
         return next;
       });
     }, 4500);
     return () => clearInterval(timer);
-  }, [banners, bannerWidth]);
+  }, [shopBanners, bannerWidth]);
 
   // Countdown timer for Deals of the Day
   useEffect(() => {
@@ -278,19 +287,21 @@ export const VerticalShopView: React.FC<Props> = ({
       }
     }
 
-    const fallbackDefaults = ['Apple', 'Samsung', 'boAt', 'OnePlus', "Levi's", 'Nike', 'Sony', 'Puma'];
-    for (const fb of fallbackDefaults) {
-      const key = normalizeBrand(fb);
-      if (!seen.has(key)) {
-        seen.add(key);
-        result.push({ name: fb, logo: null, count: countMap.get(key) || 0 });
+    if (brands.length === 0 && shopProducts.length === 0) {
+      const fallbackDefaults = ['Apple', 'Samsung', 'boAt', 'OnePlus', "Levi's", 'Nike', 'Sony', 'Puma'];
+      for (const fb of fallbackDefaults) {
+        const key = normalizeBrand(fb);
+        if (!seen.has(key)) {
+          seen.add(key);
+          result.push({ name: fb, logo: null, count: countMap.get(key) || 0 });
+        }
       }
     }
 
     return result;
   }, [brands, shopProducts]);
 
-  const topBrands = useMemo(() => allBrands.slice(0, 10), [allBrands]);
+  const topBrands = useMemo(() => allBrands.slice(0, 12), [allBrands]);
 
   const filteredModalBrands = useMemo(() => {
     const q = brandFilter.trim().toLowerCase();
@@ -412,6 +423,33 @@ export const VerticalShopView: React.FC<Props> = ({
           {p.title}
         </Text>
 
+        {Array.isArray(p.variants) && (() => {
+          const colors = groupVariantsByColor(p.variants);
+          if (colors.length < 2) return null;
+          return (
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 1 }}>
+              {colors.slice(0, 5).map((col) => (
+                <View
+                  key={col.key}
+                  style={{
+                    width: 10,
+                    height: 10,
+                    borderRadius: 5,
+                    backgroundColor: col.colorHex,
+                    borderWidth: 1,
+                    borderColor: '#CBD5E1',
+                  }}
+                />
+              ))}
+              {colors.length > 5 && (
+                <Text style={{ fontSize: 9, fontWeight: '800', color: COLORS.slate }}>
+                  +{colors.length - 5}
+                </Text>
+              )}
+            </View>
+          );
+        })()}
+
         <View style={styles.ratingRow}>
           <View style={styles.ratingBadge}>
             <Star size={10} color={COLORS.white} fill={COLORS.white} />
@@ -522,8 +560,8 @@ export const VerticalShopView: React.FC<Props> = ({
         </View>
       </View>
 
-      {/* 2. Static Swipeable & Auto-Scrolling Hero Banner Carousel (no scroll/slide animations) */}
-      {banners.length > 0 ? (
+      {/* 2. Static Swipeable & Auto-Scrolling Hero Banner Carousel (bright & vivid, filtered to ShopIndia) */}
+      {shopBanners.length > 0 && (
         <View
           onLayout={(e) => {
             const w = Math.round(e.nativeEvent.layout.width);
@@ -543,7 +581,7 @@ export const VerticalShopView: React.FC<Props> = ({
             onMomentumScrollEnd={(e) => {
               isBannerDraggingRef.current = false;
               const idx = Math.round((e.nativeEvent.contentOffset.x || 0) / bannerWidth);
-              setCurrentSlide(Math.max(0, Math.min(banners.length - 1, idx)));
+              setCurrentSlide(Math.max(0, Math.min(shopBanners.length - 1, idx)));
             }}
             onScrollEndDrag={() => {
               setTimeout(() => {
@@ -551,42 +589,48 @@ export const VerticalShopView: React.FC<Props> = ({
               }, 1200);
             }}
           >
-            {banners.map((b, idx) => (
-              <View
-                key={b.id || `banner-${idx}`}
-                style={{ width: bannerWidth }}
-              >
-                <TouchableOpacity
-                  activeOpacity={0.92}
-                  onPress={onBrowseAllCategories}
-                  style={styles.bannerCard}
+            {shopBanners.map((b, idx) => {
+              const hasText = Boolean(b.title?.trim() || b.subtitle?.trim());
+              return (
+                <View
+                  key={b.id || `banner-${idx}`}
+                  style={{ width: bannerWidth }}
                 >
-                  <Image
-                    source={{ uri: resolveImageUrl(b.image) }}
-                    style={styles.bannerImg}
-                    resizeMode="cover"
-                  />
-                  <View style={styles.bannerOverlay} />
-                  <View style={styles.bannerContent}>
-                    <View style={styles.superDealPill}>
-                      <Text style={styles.superDealText}>SUPER DEAL</Text>
-                    </View>
-                    <Text style={styles.bannerTitle} numberOfLines={2}>
-                      {b.title}
-                    </Text>
-                    {b.subtitle ? (
-                      <Text style={styles.bannerSub} numberOfLines={1}>
-                        {b.subtitle}
-                      </Text>
+                  <TouchableOpacity
+                    activeOpacity={0.92}
+                    onPress={onBrowseAllCategories}
+                    style={styles.bannerCard}
+                  >
+                    <Image
+                      source={{ uri: resolveImageUrl(b.image) }}
+                      style={styles.bannerImg}
+                      resizeMode="cover"
+                    />
+                    {hasText ? (
+                      <View style={styles.bannerBottomScrim}>
+                        <View style={styles.superDealPill}>
+                          <Text style={styles.superDealText}>SUPER DEAL</Text>
+                        </View>
+                        {b.title ? (
+                          <Text style={styles.bannerTitle} numberOfLines={2}>
+                            {b.title}
+                          </Text>
+                        ) : null}
+                        {b.subtitle ? (
+                          <Text style={styles.bannerSub} numberOfLines={1}>
+                            {b.subtitle}
+                          </Text>
+                        ) : null}
+                      </View>
                     ) : null}
-                  </View>
-                </TouchableOpacity>
-              </View>
-            ))}
+                  </TouchableOpacity>
+                </View>
+              );
+            })}
           </ScrollView>
-          {banners.length > 1 && (
+          {shopBanners.length > 1 && (
             <View style={styles.bannerDots}>
-              {banners.map((_, idx) => (
+              {shopBanners.map((_, idx) => (
                 <TouchableOpacity
                   key={`bd-${idx}`}
                   onPress={() => {
@@ -605,36 +649,7 @@ export const VerticalShopView: React.FC<Props> = ({
             </View>
           )}
         </View>
-      ) : spotlight ? (
-        <TouchableOpacity
-          activeOpacity={0.92}
-          onPress={onBrowseAllCategories}
-          style={styles.bannerCard}
-        >
-          {spotlight.image ? (
-            <Animated.Image
-              source={{ uri: resolveImageUrl(spotlight.image) }}
-              style={[styles.bannerImg, bannerParallaxStyle]}
-              resizeMode="cover"
-            />
-          ) : null}
-          <View style={styles.bannerOverlay} />
-          <View style={styles.bannerContent}>
-            <View style={styles.superDealPill}>
-              <Sparkles size={10} color={COLORS.white} />
-              <Text style={styles.superDealText}>
-                {spotlight.badge || 'SUPER DEAL'}
-              </Text>
-            </View>
-            <Text style={styles.bannerTitle} numberOfLines={2}>
-              {spotlight.title || 'ShopIndia Mega Deals'}
-            </Text>
-            <Text style={styles.bannerSub} numberOfLines={1}>
-              {spotlight.subtitle || 'Verified national brands & fast delivery across India.'}
-            </Text>
-          </View>
-        </TouchableOpacity>
-      ) : null}
+      )}
 
       {/* 3. Explore Top Brands Grid (Synced from /api/brands matching Desktop & Website Mobile) */}
       {topBrands.length > 0 && (
@@ -789,7 +804,6 @@ export const VerticalShopView: React.FC<Props> = ({
                 resizeMode="cover"
               />
             ) : null}
-            <View style={styles.spotlightOverlay} />
             <View style={styles.spotlightBody}>
               <View style={styles.superDealPill}>
                 <Sparkles size={10} color={COLORS.white} />
@@ -805,6 +819,18 @@ export const VerticalShopView: React.FC<Props> = ({
               ) : null}
             </View>
           </View>
+          {spotlight.partnerTitle ? (
+            <View style={{ paddingHorizontal: 4, paddingTop: 2 }}>
+              <Text style={{ fontSize: 12, fontWeight: '800', color: COLORS.graphite }}>
+                {spotlight.partnerTitle}
+              </Text>
+              {spotlight.partnerSub ? (
+                <Text style={{ fontSize: 10.5, fontWeight: '600', color: COLORS.slate }}>
+                  {spotlight.partnerSub}
+                </Text>
+              ) : null}
+            </View>
+          ) : null}
         </TouchableOpacity>
         </AnimatedSection>
       )}
@@ -1070,8 +1096,8 @@ const styles = StyleSheet.create({
     height: 172,
     borderRadius: 24,
     overflow: 'hidden',
-    backgroundColor: '#09090B',
-    justifyContent: 'center',
+    backgroundColor: '#F1F5F9',
+    justifyContent: 'flex-end',
   },
   bannerImg: {
     ...StyleSheet.absoluteFillObject,
@@ -1080,7 +1106,14 @@ const styles = StyleSheet.create({
   },
   bannerOverlay: {
     ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(15, 23, 42, 0.45)',
+    backgroundColor: 'transparent',
+  },
+  bannerBottomScrim: {
+    paddingHorizontal: 16,
+    paddingTop: 10,
+    paddingBottom: 18,
+    backgroundColor: 'rgba(15, 23, 42, 0.34)',
+    gap: 3,
   },
   bannerContent: {
     paddingHorizontal: 20,
@@ -1365,14 +1398,19 @@ const styles = StyleSheet.create({
     height: 156,
     borderRadius: 16,
     overflow: 'hidden',
-    backgroundColor: '#0F172A',
+    backgroundColor: '#F1F5F9',
     justifyContent: 'flex-end',
   },
   spotlightOverlay: {
     ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(15, 23, 42, 0.45)',
+    backgroundColor: 'transparent',
   },
-  spotlightBody: { padding: 14, gap: 3 },
+  spotlightBody: {
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    backgroundColor: 'rgba(15, 23, 42, 0.36)',
+    gap: 3,
+  },
   spotlightTitle: { color: COLORS.white, fontSize: 15, fontWeight: '900' },
   spotlightSub: { color: 'rgba(255,255,255,0.88)', fontSize: 11, fontWeight: '600' },
   catSecWrap: { gap: 10 },

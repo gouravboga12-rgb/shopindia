@@ -20,6 +20,7 @@ import {
   getActiveBreakState,
   useOperatingStatus,
 } from '../../components/OperatingHoursBannerModal';
+import { groupVariantsByColor } from '../../utils/colorUtils';
 import { PrescriptionUploadModal } from '../../components/PrescriptionUploadModal';
 import type { Product } from '../../types';
 
@@ -309,6 +310,32 @@ export const VerticalQuickView: React.FC<Props> = ({
                   <Text style={styles.cardTitle} numberOfLines={2}>
                     {p.title}
                   </Text>
+                  {Array.isArray(p.variants) && (() => {
+                    const colors = groupVariantsByColor(p.variants);
+                    if (colors.length < 2) return null;
+                    return (
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 1 }}>
+                        {colors.slice(0, 5).map((col) => (
+                          <View
+                            key={col.key}
+                            style={{
+                              width: 9,
+                              height: 9,
+                              borderRadius: 4.5,
+                              backgroundColor: col.colorHex,
+                              borderWidth: 1,
+                              borderColor: '#CBD5E1',
+                            }}
+                          />
+                        ))}
+                        {colors.length > 5 && (
+                          <Text style={{ fontSize: 8.5, fontWeight: '800', color: COLORS.slate }}>
+                            +{colors.length - 5}
+                          </Text>
+                        )}
+                      </View>
+                    );
+                  })()}
                   {p.requiresPrescription && (
                     <Text style={styles.rxReqText}>Rx Required</Text>
                   )}

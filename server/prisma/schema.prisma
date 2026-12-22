@@ -365,17 +365,22 @@ model Product {
 }
 
 model ProductVariant {
-  id          String  @id @default(uuid())
+  id          String   @id @default(uuid())
   productId   String
-  product     Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  product     Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
   name        String
+  colorName   String?
+  colorHex    String?
+  imageUrl    String?
+  images      String[] @default([])
+  videoUrl    String?
   price       Float
   vendorPrice Float?
   mrp         Float?
-  stock       Int     @default(0)
+  stock       Int      @default(0)
   weightGrams Int?
   sku         String?
-  isDefault   Boolean @default(false)
+  isDefault   Boolean  @default(false)
 
   @@index([productId, isDefault])
   @@map("product_variants")

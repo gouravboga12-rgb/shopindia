@@ -20,6 +20,11 @@ export interface AuthUser {
 export interface ProductVariant {
   id: string;
   name: string;
+  colorName?: string | null;
+  colorHex?: string | null;
+  imageUrl?: string | null;
+  images?: string[];
+  videoUrl?: string | null;
   price: number;
   vendorPrice?: number;
   mrp?: number;
@@ -60,6 +65,8 @@ export interface Product {
   variants?: ProductVariant[];
   variantId?: string;
   variantName?: string;
+  colorName?: string | null;
+  colorHex?: string | null;
   weightGrams?: number | null;
   deliveryTime?: string;
   requiresPrescription?: boolean;

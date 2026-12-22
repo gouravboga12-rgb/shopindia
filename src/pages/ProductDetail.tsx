@@ -10,6 +10,7 @@ import { isProductOutOfStock } from '../lib/stock';
 import { TimeSlotWheelPickerModal, type SlotConfirmationData } from '../components/common/TimeSlotWheelPickerModal';
 import { PrescriptionUploadModal } from '../components/common/PrescriptionUploadModal';
 import { motion } from 'framer-motion';
+import { groupVariantsByColor, formatVariantDisplayLabel, isLightHex } from '../lib/colorUtils';
 import type { Product } from '../data/types';
 
 export const ProductDetailPage: React.FC = () => {
@@ -73,6 +74,17 @@ export const ProductDetailPage: React.FC = () => {
 
   const [selectedVariantId, setSelectedVariantId] = useState<string | null>(null);
   const rawVariants = Array.isArray(product?.variants) ? product.variants : [];
+  const colorGroups = React.useMemo(() => groupVariantsByColor(rawVariants), [rawVariants]);
+  const hasColorVariants = colorGroups.length > 0;
+  const hasDistinctSizes = React.useMemo(() => {
+    if (!hasColorVariants) return rawVariants.length > 0;
+    return rawVariants.some((v) => {
+      const cName = String(v.colorName || '').trim().toLowerCase();
+      const vName = String(v.name || '').trim().toLowerCase();
+      return Boolean(vName && cName && vName !== cName);
+    });
+  }, [rawVariants, hasColorVariants]);
+
   useEffect(() => {
     if (rawVariants.length > 0) {
       const def = rawVariants.find((v) => v.isDefault) || rawVariants[0];
@@ -82,13 +94,35 @@ export const ProductDetailPage: React.FC = () => {
     }
   }, [product?.id]);
 
-  const activeVariant = rawVariants.find((v) => v.id === selectedVariantId) || rawVariants[0] || null;
+  const activeVariant = rawVariants.find((v) => v.id === selectedVariantId) || rawVariants.find((v) => v.isDefault) || rawVariants[0] || null;
+  const activeColorGroup = React.useMemo(() => {
+    if (!hasColorVariants) return null;
+    const key = String(activeVariant?.colorName || '').trim().toLowerCase();
+    return colorGroups.find((g) => g.key === key) || colorGroups[0] || null;
+  }, [colorGroups, hasColorVariants, activeVariant?.colorName]);
+
+  const handleSelectColor = (groupKey: string) => {
+    const grp = colorGroups.find((g) => g.key === groupKey);
+    if (!grp || grp.variants.length === 0) return;
+    const currentSizeName = String(activeVariant?.name || '').trim().toLowerCase();
+    const sameSize = hasDistinctSizes
+      ? grp.variants.find((v) => String(v.name || '').trim().toLowerCase() === currentSizeName && (v.stock ?? 0) > 0) ||
+        grp.variants.find((v) => String(v.name || '').trim().toLowerCase() === currentSizeName)
+      : null;
+    const nextVar = sameSize || grp.variants.find((v) => (v.stock ?? 0) > 0) || grp.variants[0];
+    setSelectedVariantId(nextVar.id);
+    setSelectedMediaIndex(0);
+  };
+
   const effectiveProduct: Product | undefined = product
     ? activeVariant
       ? {
           ...product,
+          image: activeColorGroup?.imageUrl || activeVariant.imageUrl || product.image,
           variantId: activeVariant.id,
-          variantName: activeVariant.name,
+          variantName: formatVariantDisplayLabel(activeVariant),
+          colorName: activeVariant.colorName || activeColorGroup?.colorName || null,
+          colorHex: activeVariant.colorHex || activeColorGroup?.colorHex || null,
           price: activeVariant.price,
           originalPrice: activeVariant.mrp || product.originalPrice,
           stock: activeVariant.stock,
@@ -188,16 +222,25 @@ export const ProductDetailPage: React.FC = () => {
   const mediaItems = React.useMemo(() => {
     if (!product) return [];
     const items: Array<{ type: 'image' | 'video'; url: string }> = [];
-    if (product.images && product.images.length > 0) {
+    const colorImgs = activeColorGroup?.images && activeColorGroup.images.length > 0
+      ? activeColorGroup.images
+      : (activeColorGroup?.imageUrl ? [activeColorGroup.imageUrl] : []);
+    const colorVideo = activeColorGroup?.videoUrl || null;
+
+    if (colorImgs.length > 0) {
+      colorImgs.forEach(url => items.push({ type: 'image', url }));
+    } else if (product.images && product.images.length > 0) {
       product.images.forEach(url => items.push({ type: 'image', url }));
     } else if (product.image) {
       items.push({ type: 'image', url: product.image });
     }
-    if (product.videoUrl) {
+    if (colorVideo) {
+      items.push({ type: 'video', url: colorVideo });
+    } else if (product.videoUrl) {
       items.push({ type: 'video', url: product.videoUrl });
     }
     return items;
-  }, [product?.id, product?.images, product?.image, product?.videoUrl]);
+  }, [product?.id, product?.images, product?.image, product?.videoUrl, activeColorGroup?.key, activeColorGroup?.images, activeColorGroup?.imageUrl, activeColorGroup?.videoUrl]);
 
   const activeMedia = mediaItems[selectedMediaIndex] || mediaItems[0] || (product ? { type: 'image', url: product.image } : null);
 
@@ -651,39 +694,92 @@ export const ProductDetailPage: React.FC = () => {
             </div>
 
             {rawVariants.length > 0 && (
-              <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-black uppercase tracking-wider text-slate-700">Select Pack / Size</span>
-                  {activeVariant && (
-                    <span className="text-[11px] font-bold text-emerald-700">
-                      {activeVariant.stock > 0 ? `${activeVariant.stock} in stock` : 'Out of stock'}
-                    </span>
-                  )}
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  {rawVariants.map((v) => {
-                    const isSel = v.id === activeVariant?.id;
-                    const vOut = (v.stock ?? 0) <= 0;
-                    return (
-                      <button
-                        key={v.id}
-                        type="button"
-                        onClick={() => setSelectedVariantId(v.id)}
-                        className={`px-3 py-1.5 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
-                          isSel
-                            ? vOut
-                              ? 'bg-red-600 text-white border-red-600 shadow-xs'
-                              : 'bg-brand-blue text-white border-brand-blue shadow-xs'
-                            : vOut
-                              ? 'bg-slate-100 text-slate-400 border-slate-200 line-through'
-                              : 'bg-white text-slate-800 border-slate-200 hover:border-brand-blue'
-                        }`}
-                      >
-                        {v.name} • ₹{Number(v.price).toLocaleString('en-IN')}{vOut ? ' (Out of Stock)' : ''}
-                      </button>
-                    );
-                  })}
-                </div>
+              <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-3">
+                {hasColorVariants && (
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-black uppercase tracking-wider text-slate-700">
+                        Color: <span className="text-brand-blue normal-case font-extrabold">{activeColorGroup?.colorName}</span>
+                      </span>
+                      {!hasDistinctSizes && activeVariant && (
+                        <span className={`text-[11px] font-bold ${activeVariant.stock > 0 ? 'text-emerald-700' : 'text-red-600'}`}>
+                          {activeVariant.stock > 0 ? `${activeVariant.stock} in stock` : 'Out of stock'}
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap gap-3">
+                      {colorGroups.map((grp) => {
+                        const isSel = grp.key === activeColorGroup?.key;
+                        const isOos = grp.totalStock <= 0;
+                        const checkColor = isLightHex(grp.colorHex) ? '#0f172a' : '#ffffff';
+                        return (
+                          <button
+                            key={grp.key}
+                            type="button"
+                            onClick={() => handleSelectColor(grp.key)}
+                            className="flex flex-col items-center gap-1 cursor-pointer group"
+                          >
+                            <span
+                              className={`relative w-9 h-9 rounded-full border border-slate-300 flex items-center justify-center transition-all ${
+                                isSel ? 'ring-2 ring-offset-2 ring-brand-blue scale-105' : 'hover:scale-105'
+                              } ${isOos ? 'opacity-50' : ''}`}
+                              style={{ backgroundColor: grp.colorHex }}
+                            >
+                              {isSel && !isOos && (
+                                <span style={{ color: checkColor }} className="text-xs font-black leading-none">✓</span>
+                              )}
+                              {isOos && (
+                                <span className="absolute inset-0 flex items-center justify-center pointer-events-none">
+                                  <span className="w-9 h-[2px] bg-red-600 -rotate-45 block" />
+                                </span>
+                              )}
+                            </span>
+                            <span className={`text-[10.5px] max-w-[74px] truncate ${isSel ? 'font-extrabold text-slate-900' : 'font-medium text-slate-500'}`}>
+                              {grp.colorName}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {(!hasColorVariants || hasDistinctSizes) && (
+                  <div className={`space-y-2 ${hasColorVariants ? 'pt-2.5 border-t border-slate-200' : ''}`}>
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-black uppercase tracking-wider text-slate-700">Select Pack / Size</span>
+                      {activeVariant && (
+                        <span className={`text-[11px] font-bold ${activeVariant.stock > 0 ? 'text-emerald-700' : 'text-red-600'}`}>
+                          {activeVariant.stock > 0 ? `${activeVariant.stock} in stock` : 'Out of stock'}
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {(hasColorVariants && activeColorGroup ? activeColorGroup.variants : rawVariants).map((v) => {
+                        const isSel = v.id === activeVariant?.id;
+                        const vOut = (v.stock ?? 0) <= 0;
+                        return (
+                          <button
+                            key={v.id}
+                            type="button"
+                            onClick={() => setSelectedVariantId(v.id)}
+                            className={`px-3 py-1.5 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
+                              isSel
+                                ? vOut
+                                  ? 'bg-red-600 text-white border-red-600 shadow-xs'
+                                  : 'bg-brand-blue text-white border-brand-blue shadow-xs'
+                                : vOut
+                                  ? 'bg-slate-100 text-slate-400 border-slate-200 line-through'
+                                  : 'bg-white text-slate-800 border-slate-200 hover:border-brand-blue'
+                            }`}
+                          >
+                            {v.name} • ₹{Number(v.price).toLocaleString('en-IN')}{vOut ? ' (Out of Stock)' : ''}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
               </div>
             )}
 
@@ -1121,34 +1217,92 @@ export const ProductDetailPage: React.FC = () => {
           </div>
 
           {rawVariants.length > 0 && (
-            <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-black uppercase tracking-wider text-slate-700">Select Pack / Size</span>
-                {activeVariant && (
-                  <span className="text-[11px] font-bold text-emerald-700">
-                    {activeVariant.stock > 0 ? `${activeVariant.stock} in stock` : 'Out of stock'}
-                  </span>
-                )}
-              </div>
-              <div className="flex flex-wrap gap-2">
-                {rawVariants.map((v) => {
-                  const isSel = v.id === activeVariant?.id;
-                  return (
-                    <button
-                      key={v.id}
-                      type="button"
-                      onClick={() => setSelectedVariantId(v.id)}
-                      className={`px-3 py-1.5 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
-                        isSel
-                          ? 'bg-brand-blue text-white border-brand-blue shadow-xs'
-                          : 'bg-white text-slate-800 border-slate-200 hover:border-brand-blue'
-                      }`}
-                    >
-                      {v.name} • ₹{Number(v.price).toLocaleString('en-IN')}
-                    </button>
-                  );
-                })}
-              </div>
+            <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-3">
+              {hasColorVariants && (
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-black uppercase tracking-wider text-slate-700">
+                      Color: <span className="text-brand-blue normal-case font-extrabold">{activeColorGroup?.colorName}</span>
+                    </span>
+                    {!hasDistinctSizes && activeVariant && (
+                      <span className={`text-[11px] font-bold ${activeVariant.stock > 0 ? 'text-emerald-700' : 'text-red-600'}`}>
+                        {activeVariant.stock > 0 ? `${activeVariant.stock} in stock` : 'Out of stock'}
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap gap-3">
+                    {colorGroups.map((grp) => {
+                      const isSel = grp.key === activeColorGroup?.key;
+                      const isOos = grp.totalStock <= 0;
+                      const checkColor = isLightHex(grp.colorHex) ? '#0f172a' : '#ffffff';
+                      return (
+                        <button
+                          key={grp.key}
+                          type="button"
+                          onClick={() => handleSelectColor(grp.key)}
+                          className="flex flex-col items-center gap-1 cursor-pointer"
+                        >
+                          <span
+                            className={`relative w-9 h-9 rounded-full border border-slate-300 flex items-center justify-center transition-all ${
+                              isSel ? 'ring-2 ring-offset-2 ring-brand-blue scale-105' : ''
+                            } ${isOos ? 'opacity-50' : ''}`}
+                            style={{ backgroundColor: grp.colorHex }}
+                          >
+                            {isSel && !isOos && (
+                              <span style={{ color: checkColor }} className="text-xs font-black leading-none">✓</span>
+                            )}
+                            {isOos && (
+                              <span className="absolute inset-0 flex items-center justify-center pointer-events-none">
+                                <span className="w-9 h-[2px] bg-red-600 -rotate-45 block" />
+                              </span>
+                            )}
+                          </span>
+                          <span className={`text-[10.5px] max-w-[74px] truncate ${isSel ? 'font-extrabold text-slate-900' : 'font-medium text-slate-500'}`}>
+                            {grp.colorName}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {(!hasColorVariants || hasDistinctSizes) && (
+                <div className={`space-y-2 ${hasColorVariants ? 'pt-2.5 border-t border-slate-200' : ''}`}>
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-black uppercase tracking-wider text-slate-700">Select Pack / Size</span>
+                    {activeVariant && (
+                      <span className={`text-[11px] font-bold ${activeVariant.stock > 0 ? 'text-emerald-700' : 'text-red-600'}`}>
+                        {activeVariant.stock > 0 ? `${activeVariant.stock} in stock` : 'Out of stock'}
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {(hasColorVariants && activeColorGroup ? activeColorGroup.variants : rawVariants).map((v) => {
+                      const isSel = v.id === activeVariant?.id;
+                      const vOut = (v.stock ?? 0) <= 0;
+                      return (
+                        <button
+                          key={v.id}
+                          type="button"
+                          onClick={() => setSelectedVariantId(v.id)}
+                          className={`px-3 py-1.5 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
+                            isSel
+                              ? vOut
+                                ? 'bg-red-600 text-white border-red-600 shadow-xs'
+                                : 'bg-brand-blue text-white border-brand-blue shadow-xs'
+                              : vOut
+                                ? 'bg-slate-100 text-slate-400 border-slate-200 line-through'
+                                : 'bg-white text-slate-800 border-slate-200 hover:border-brand-blue'
+                          }`}
+                        >
+                          {v.name} • ₹{Number(v.price).toLocaleString('en-IN')}{vOut ? ' (Out)' : ''}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </div>
           )}
 

@@ -26,12 +26,13 @@ const DEFAULT_BRANDS = [
  */
 router.get('/', async (req, res) => {
   try {
+    const totalCount = await prisma.brand.count();
     let brands = await prisma.brand.findMany({
       where: { isActive: true },
-      orderBy: [{ isFeatured: 'desc' }, { name: 'asc' }]
+      orderBy: [{ isFeatured: 'desc' }, { updatedAt: 'desc' }, { name: 'asc' }]
     });
 
-    if (brands.length === 0) {
+    if (totalCount === 0) {
       try {
         for (const b of DEFAULT_BRANDS) {
           await prisma.brand.upsert({
@@ -48,7 +49,7 @@ router.get('/', async (req, res) => {
         }
         brands = await prisma.brand.findMany({
           where: { isActive: true },
-          orderBy: [{ isFeatured: 'desc' }, { name: 'asc' }]
+          orderBy: [{ isFeatured: 'desc' }, { updatedAt: 'desc' }, { name: 'asc' }]
         });
       } catch (seedErr) {
         console.warn('Auto-seeding default brands error:', seedErr.message);
