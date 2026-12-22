@@ -42,7 +42,7 @@ router.get('/', restrictView, async (req, res) => {
         include: {
           branch: { select: { name: true } },
           vendor: { select: { id: true, businessName: true, approvalStatus: true, city: true } },
-          riderProfile: { select: { id: true, partnerType: true, city: true, isOnline: true, kycStatus: true } },
+          riderProfile: { select: { id: true, partnerType: true, address: true, isApproved: true } },
           regionalAdminProfile: { select: { id: true, regionName: true, status: true } },
           _count: { select: { orders: true } },
         },

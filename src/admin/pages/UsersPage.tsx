@@ -102,7 +102,7 @@ export const UsersPage: React.FC = () => {
     }
     if (u.riderProfile) {
       const pType = String(u.riderProfile.partnerType || 'delivery').toUpperCase();
-      return `${pType}${u.riderProfile.city ? ` • ${u.riderProfile.city}` : ''}`;
+      return `${pType}${u.riderProfile.address ? ` • ${u.riderProfile.address}` : ''}`;
     }
     if (u.regionalAdminProfile?.regionName) {
       return `Region: ${u.regionalAdminProfile.regionName}`;
