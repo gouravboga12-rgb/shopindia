@@ -163,9 +163,7 @@ export const PromotionsPage: React.FC = () => {
       title: banner.title || '',
       subtitle: banner.subtitle || '',
       image: banner.image || '',
-      vertical: String(banner.vertical || 'shop').toLowerCase() === 'traditional'
-        ? 'shop'
-        : String(banner.vertical || 'shop').toLowerCase(),
+      vertical: 'shop',
       isActive: banner.isActive !== false,
     });
     setEditError(null);
@@ -452,15 +450,13 @@ export const PromotionsPage: React.FC = () => {
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">Storefront Target</label>
                   <select
-                    value={form.vertical}
-                    onChange={e => setForm({ ...form, vertical: e.target.value })}
+                    value="shop"
+                    onChange={() => setForm({ ...form, vertical: 'shop' })}
                     className="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs font-bold bg-white text-slate-800 focus:ring-2 focus:ring-indigo-500/20"
                   >
                     <option value="shop">ShopIndia (Main Hero Carousel)</option>
-                    <option value="quick">Quick Shopping</option>
-                    <option value="services">Services</option>
                   </select>
-                  <p className="text-[10px] text-slate-400 mt-1">Banners set to ShopIndia appear in the main ShopIndia Hero Carousel.</p>
+                  <p className="text-[10px] text-slate-400 mt-1">All hero banners appear in the main ShopIndia Hero Carousel.</p>
                 </div>
                 <div className="flex flex-col justify-center">
                   <label className="flex items-center gap-2 cursor-pointer mt-4">
@@ -516,18 +512,8 @@ export const PromotionsPage: React.FC = () => {
                         <h3 className="font-bold text-slate-900 text-xs line-clamp-1">{banner.title || 'Untitled Banner'}</h3>
                         {banner.subtitle && <p className="text-[11px] text-slate-500 line-clamp-1">{banner.subtitle}</p>}
                       </div>
-                      <span className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-full shrink-0 ${
-                        String(banner.vertical || 'shop').toLowerCase() === 'quick'
-                          ? 'bg-emerald-50 text-emerald-700'
-                          : String(banner.vertical || 'shop').toLowerCase() === 'services'
-                          ? 'bg-purple-50 text-purple-700'
-                          : 'bg-blue-50 text-blue-700'
-                      }`}>
-                        {String(banner.vertical || 'shop').toLowerCase() === 'quick'
-                          ? 'Quick'
-                          : String(banner.vertical || 'shop').toLowerCase() === 'services'
-                          ? 'Services'
-                          : 'ShopIndia'}
+                      <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full shrink-0 bg-blue-50 text-blue-700">
+                        ShopIndia
                       </span>
                     </div>
 
@@ -646,16 +632,14 @@ export const PromotionsPage: React.FC = () => {
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">Storefront Target</label>
                   <select
-                    value={editForm.vertical}
-                    onChange={e => setEditForm({ ...editForm, vertical: e.target.value })}
+                    value="shop"
+                    onChange={() => setEditForm({ ...editForm, vertical: 'shop' })}
                     className="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs font-bold bg-white text-slate-800 focus:ring-2 focus:ring-indigo-500/20"
                   >
                     <option value="shop">ShopIndia (Main Hero Carousel)</option>
-                    <option value="quick">Quick Shopping</option>
-                    <option value="services">Services</option>
                   </select>
                   <p className="text-[10px] text-slate-500 mt-1">
-                    Only banners set to <strong>ShopIndia</strong> appear in the main ShopIndia Hero Carousel on the app and website.
+                    All hero banners appear in the main <strong>ShopIndia</strong> Hero Carousel on the app and website.
                   </p>
                 </div>
 

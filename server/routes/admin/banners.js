@@ -43,19 +43,10 @@ router.get('/', async (req, res) => {
   }
 });
 
-const ALLOWED_VERTICALS = new Set(['shop', 'quick', 'services']);
-
-function normalizeBannerVertical(val, fallback = 'shop') {
-  const v = String(val || '').trim().toLowerCase();
-  if (!v) return fallback;
-  if (v === 'traditional') return 'shop';
-  return ALLOWED_VERTICALS.has(v) ? v : fallback;
-}
-
-// Create banner
+// Create banner (always targets ShopIndia main hero carousel)
 router.post('/', async (req, res) => {
   try {
-    const { title, subtitle, image, vertical, isActive } = req.body;
+    const { title, subtitle, image, isActive } = req.body;
     const cleanImage = String(image || '').trim();
     if (!cleanImage) {
       return res.status(400).json({ error: 'Banner image URL is required.' });
@@ -65,7 +56,7 @@ router.post('/', async (req, res) => {
         title: title !== undefined ? String(title).trim() : '',
         subtitle: subtitle !== undefined ? String(subtitle).trim() : '',
         image: cleanImage,
-        vertical: normalizeBannerVertical(vertical, 'shop'),
+        vertical: 'shop',
         isActive: isActive !== undefined ? Boolean(isActive) : true
       }
     });
@@ -75,7 +66,7 @@ router.post('/', async (req, res) => {
   }
 });
 
-// Update banner
+// Update banner (always targets ShopIndia main hero carousel)
 router.put('/:id', async (req, res) => {
   try {
     const existing = await prisma.banner.findUnique({ where: { id: req.params.id } });
@@ -83,8 +74,8 @@ router.put('/:id', async (req, res) => {
       return res.status(404).json({ error: 'Banner not found' });
     }
 
-    const { title, subtitle, image, vertical, isActive } = req.body;
-    const data = {};
+    const { title, subtitle, image, isActive } = req.body;
+    const data = { vertical: 'shop' };
     if (title !== undefined) data.title = String(title).trim();
     if (subtitle !== undefined) data.subtitle = String(subtitle).trim();
     if (image !== undefined) {
@@ -93,9 +84,6 @@ router.put('/:id', async (req, res) => {
         return res.status(400).json({ error: 'Banner image URL cannot be empty.' });
       }
       data.image = cleanImage;
-    }
-    if (vertical !== undefined) {
-      data.vertical = normalizeBannerVertical(vertical, 'shop');
     }
     if (isActive !== undefined) {
       data.isActive = Boolean(isActive);
