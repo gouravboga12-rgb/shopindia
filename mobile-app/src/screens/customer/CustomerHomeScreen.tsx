@@ -67,7 +67,7 @@ const CustomerHomeContent: React.FC = () => {
   const { notifyScroll } = useScrollViewport();
   const navigation = useNavigation<any>();
   const route = useRoute<any>();
-  const { isAuthenticated, isGuest } = useAuth();
+  const { isAuthenticated, isGuest, needsLocationPrompt, dismissLocationPrompt } = useAuth();
   const {
     activeVertical,
     setActiveVertical,
@@ -110,6 +110,8 @@ const CustomerHomeContent: React.FC = () => {
   const [locError, setLocError] = useState<string | null>(null);
   const [savedAddresses, setSavedAddresses] = useState<any[]>([]);
   const [detectingGps, setDetectingGps] = useState(false);
+  const [promptDetectingGps, setPromptDetectingGps] = useState(false);
+  const [promptError, setPromptError] = useState<string | null>(null);
   const scrollY = useRef(new Animated.Value(0)).current;
   const cartBadgeScale = useRef(new Animated.Value(1)).current;
   const wishBadgeScale = useRef(new Animated.Value(1)).current;
@@ -891,6 +893,9 @@ const CustomerHomeContent: React.FC = () => {
             categories={categories}
             city={selectedLocation.city}
             pincode={selectedLocation.pincode}
+            lat={selectedLocation.lat}
+            lng={selectedLocation.lng}
+            locality={selectedLocation.label}
             onOpenService={setDetailProduct}
             onBookService={setBookingService}
           />
@@ -938,6 +943,147 @@ const CustomerHomeContent: React.FC = () => {
         onClose={() => setBookingService(null)}
         onConfirm={handleConfirmServiceBooking}
       />
+
+      {/* Post-Login Location Confirmation Prompt */}
+      <Modal
+        visible={Boolean(needsLocationPrompt && isAuthenticated && !isGuest && !locModalOpen)}
+        transparent
+        animationType="fade"
+        onRequestClose={() => {
+          setPromptError(null);
+          dismissLocationPrompt();
+        }}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 10 }}>
+              <View
+                style={{
+                  width: 40,
+                  height: 40,
+                  borderRadius: 12,
+                  backgroundColor: '#EFF6FF',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                <MapPin size={20} color={COLORS.shopBlue} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.modalTitle, { marginBottom: 2 }]}>Confirm Your Delivery Location</Text>
+                <Text style={{ fontSize: 11.5, color: COLORS.slate, lineHeight: 16 }}>
+                  Update to your current GPS location or keep your saved area so we show accurate local stores &amp; services.
+                </Text>
+              </View>
+            </View>
+
+            <View
+              style={{
+                backgroundColor: '#F8FAFC',
+                borderWidth: 1,
+                borderColor: COLORS.border,
+                borderRadius: 12,
+                padding: 12,
+                marginBottom: 12,
+              }}
+            >
+              <Text style={{ fontSize: 10, fontWeight: '900', color: COLORS.slate, textTransform: 'uppercase', letterSpacing: 0.4 }}>
+                Current Saved Location
+              </Text>
+              <Text style={{ fontSize: 14, fontWeight: '900', color: COLORS.graphite, marginTop: 3 }}>
+                {selectedLocation.label}
+              </Text>
+              <Text style={{ fontSize: 11.5, color: COLORS.slate, marginTop: 1 }}>
+                {selectedLocation.city}
+              </Text>
+            </View>
+
+            {promptError ? (
+              <Text style={{ fontSize: 11.5, color: COLORS.danger, fontWeight: '700', marginBottom: 10 }}>
+                {promptError}
+              </Text>
+            ) : null}
+
+            <TouchableOpacity
+              disabled={promptDetectingGps}
+              onPress={async () => {
+                setPromptDetectingGps(true);
+                setPromptError(null);
+                try {
+                  const loc = await detectGpsLocation();
+                  if (loc) {
+                    dismissLocationPrompt();
+                  } else {
+                    setPromptError('Could not detect GPS location. Enable Location Services or choose an area manually.');
+                  }
+                } catch {
+                  setPromptError('Could not detect GPS location. Try choosing your location manually.');
+                } finally {
+                  setPromptDetectingGps(false);
+                }
+              }}
+              style={{
+                backgroundColor: COLORS.shopBlue,
+                borderRadius: 12,
+                paddingVertical: 13,
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 8,
+                marginBottom: 8,
+                opacity: promptDetectingGps ? 0.7 : 1,
+              }}
+            >
+              {promptDetectingGps ? (
+                <ActivityIndicator size="small" color={COLORS.white} />
+              ) : (
+                <>
+                  <Navigation size={15} color={COLORS.white} />
+                  <Text style={{ color: COLORS.white, fontSize: 13, fontWeight: '900' }}>
+                    Update to Current GPS Location
+                  </Text>
+                </>
+              )}
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              onPress={() => {
+                setPromptError(null);
+                dismissLocationPrompt();
+              }}
+              style={{
+                backgroundColor: '#F1F5F9',
+                borderRadius: 12,
+                paddingVertical: 12,
+                alignItems: 'center',
+                justifyContent: 'center',
+                marginBottom: 8,
+              }}
+            >
+              <Text style={{ color: COLORS.navy, fontSize: 12.5, fontWeight: '800' }}>
+                Keep Current Location
+              </Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              onPress={() => {
+                setPromptError(null);
+                dismissLocationPrompt();
+                setLocModalOpen(true);
+              }}
+              style={{
+                paddingVertical: 8,
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <Text style={{ color: COLORS.shopBlue, fontSize: 12, fontWeight: '800' }}>
+                Choose / Search Another Location
+              </Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
 
       <Modal visible={locModalOpen} transparent animationType="fade" onRequestClose={() => setLocModalOpen(false)}>
         <View style={styles.modalBackdrop}>

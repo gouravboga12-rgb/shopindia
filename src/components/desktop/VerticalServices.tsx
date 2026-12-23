@@ -46,6 +46,13 @@ export const VerticalServices: React.FC = () => {
   const [activeSubVertical, setActiveSubVertical] = useState<ServiceSubVertical>('home');
   const [selectedCategory, setSelectedCategory] = useState('');
   const [notifiedLeadIds, setNotifiedLeadIds] = useState<Record<string, boolean>>({});
+  const locationKey = [
+    String(userCoords?.city || '').trim().toLowerCase(),
+    String(userCoords?.pincode || '').trim(),
+    userCoords?.lat != null ? Number(userCoords.lat).toFixed(3) : '',
+    userCoords?.lng != null ? Number(userCoords.lng).toFixed(3) : '',
+    String(location || '').trim().toLowerCase(),
+  ].join('|');
   const showSkeleton = useTransitionSkeleton(`services-desktop-${activeSubVertical}`, 220) || (productsLoading && products.length === 0);
 
   // Booking Slot Modal
@@ -150,7 +157,8 @@ export const VerticalServices: React.FC = () => {
 
   const handleNotifyMe = async (service: Product, e: React.MouseEvent) => {
     e.stopPropagation();
-    if (notifiedLeadIds[service.id]) return;
+    const notifyKey = `${locationKey}::${service.id}`;
+    if (notifiedLeadIds[notifyKey]) return;
 
     try {
       const rawBase = import.meta.env.VITE_API_URL || '';
@@ -169,7 +177,7 @@ export const VerticalServices: React.FC = () => {
         }),
       });
 
-      setNotifiedLeadIds((prev) => ({ ...prev, [service.id]: true }));
+      setNotifiedLeadIds((prev) => ({ ...prev, [notifyKey]: true }));
 
       addNotification({
         type: 'service',
@@ -404,19 +412,22 @@ export const VerticalServices: React.FC = () => {
                           )}
                         </div>
 
-                        {service.isServiceAvailable === false ? (
+                        {service.isServiceAvailable === false ? (() => {
+                          const isNotified = Boolean(notifiedLeadIds[`${locationKey}::${service.id}`]);
+                          return (
                           <button
                             onClick={(e) => handleNotifyMe(service, e)}
                             className={`px-3.5 py-2 text-[11px] font-black rounded-xl transition-all shadow-sm flex items-center gap-1.5 cursor-pointer ${
-                              notifiedLeadIds[service.id]
+                              isNotified
                                 ? 'bg-emerald-50 text-emerald-700 border border-emerald-300'
                                 : 'bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white shadow-blue-500/20'
                             }`}
                           >
-                            <Bell size={13} className={notifiedLeadIds[service.id] ? 'fill-emerald-600' : ''} />
-                            <span>{notifiedLeadIds[service.id] ? 'Notification Set ✓' : 'Notify Me When Available'}</span>
+                            <Bell size={13} className={isNotified ? 'fill-emerald-600' : ''} />
+                            <span>{isNotified ? 'Notification Set ✓' : 'Notify Me When Available'}</span>
                           </button>
-                        ) : (
+                          );
+                        })() : (
                           <button
                             onClick={(e) => handleBookNow(service, e)}
                             className={`px-5 py-2 text-xs font-black rounded-xl transition-all shadow-md flex items-center gap-1.5 text-white cursor-pointer ${

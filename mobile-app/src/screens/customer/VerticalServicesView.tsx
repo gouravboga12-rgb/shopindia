@@ -46,6 +46,9 @@ interface Props {
   categories?: any[];
   city: string;
   pincode: string;
+  lat?: number;
+  lng?: number;
+  locality?: string;
   onOpenService: (p: Product) => void;
   onBookService?: (p: Product) => void;
 }
@@ -66,12 +69,22 @@ export const VerticalServicesView: React.FC<Props> = ({
   categories: apiCategories = [],
   city,
   pincode,
+  lat,
+  lng,
+  locality,
   onOpenService,
   onBookService,
 }) => {
   const [subType, setSubType] = useState<'all' | 'home' | 'vehicle'>('all');
   const [selectedCat, setSelectedCat] = useState<string>('All');
   const [notifiedIds, setNotifiedIds] = useState<Record<string, boolean>>({});
+  const locationKey = [
+    String(city || '').trim().toLowerCase(),
+    String(pincode || '').trim(),
+    lat != null ? Number(lat).toFixed(3) : '',
+    lng != null ? Number(lng).toFixed(3) : '',
+    String(locality || '').trim().toLowerCase(),
+  ].join('|');
   const { operatingStatus } = useOperatingStatus();
   const [operatingModalOpen, setOperatingModalOpen] = useState(false);
 
@@ -159,17 +172,23 @@ export const VerticalServicesView: React.FC<Props> = ({
   }, [apiCategories, allServices, subType]);
 
   const handleNotifyMe = async (p: Product) => {
+    const notifyKey = `${locationKey}::${p.id}`;
+    if (notifiedIds[notifyKey]) return;
     try {
       await api.post('/api/products/demand-lead', {
         productId: p.id,
         serviceName: p.title,
+        category: p.category,
+        locality: locality || city,
         city,
         pincode,
+        lat,
+        lng,
       });
-      setNotifiedIds((prev) => ({ ...prev, [p.id]: true }));
-      Alert.alert('Demand Captured', 'We will notify you when a verified technician joins your area.');
+      setNotifiedIds((prev) => ({ ...prev, [notifyKey]: true }));
+      Alert.alert('Demand Captured', `We will notify you when a verified technician joins ${locality || city || 'your area'}.`);
     } catch {
-      setNotifiedIds((prev) => ({ ...prev, [p.id]: true }));
+      setNotifiedIds((prev) => ({ ...prev, [notifyKey]: true }));
     }
   };
 
@@ -282,7 +301,7 @@ export const VerticalServicesView: React.FC<Props> = ({
                       <TouchableOpacity onPress={() => handleNotifyMe(s)} style={styles.notifyBtn}>
                         <Bell size={12} color={COLORS.servicesGold} />
                         <Text style={styles.notifyText}>
-                          {notifiedIds[s.id] ? 'Notified ✓' : 'Notify Me'}
+                          {notifiedIds[`${locationKey}::${s.id}`] ? 'Notified ✓' : 'Notify Me'}
                         </Text>
                       </TouchableOpacity>
                     ) : (

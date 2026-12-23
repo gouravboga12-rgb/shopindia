@@ -42,6 +42,8 @@ import {
   Navigation,
   Search,
   X,
+  Bot,
+  Clock,
 } from 'lucide-react-native';
 import { useAuth } from '../../context/AuthContext';
 import { useNotifications } from '../../context/NotificationContext';
@@ -170,8 +172,8 @@ export const CustomerAccountScreen: React.FC = () => {
     }
   };
 
-  // Support Center (matching website Support.tsx)
-  const [supportView, setSupportView] = useState<'tickets' | 'new' | 'faqs'>('tickets');
+  // Support Center (Full Website Support.tsx Clone incl. Chatbot)
+  const [supportView, setSupportView] = useState<'chat' | 'tickets' | 'new' | 'faqs'>('chat');
   const [tickets, setTickets] = useState<any[]>([]);
   const [activeTicket, setActiveTicket] = useState<any | null>(null);
   const [ticketReply, setTicketReply] = useState('');
@@ -184,6 +186,64 @@ export const CustomerAccountScreen: React.FC = () => {
   const [message, setMessage] = useState('');
   const [sendingTicket, setSendingTicket] = useState(false);
 
+  // Support Chatbot state (synced with /api/support/chat & /api/support/chat/history)
+  const defaultWelcomeChat = {
+    id: 'welcome',
+    from: 'agent',
+    senderLabel: 'ShopIndia Assistant',
+    text: 'Hi! 👋 Welcome to ShopIndia Support Chat.\n\nSelect any common question below regarding Shop India (2–5 day delivery), Quick Shopping (10–20 min delivery), Services (30-day guarantee), or Refunds (2–4 business days), or ask anything directly.',
+  };
+  const [chatMessages, setChatMessages] = useState<
+    { id?: string; from: string; senderLabel?: string; text: string; time?: string }[]
+  >([defaultWelcomeChat]);
+  const [chatInput, setChatInput] = useState('');
+  const [chatTyping, setChatTyping] = useState(false);
+  const [chatAgentConnected, setChatAgentConnected] = useState(false);
+  const [chatAgentName, setChatAgentName] = useState<string | null>(null);
+  const [chatSessionNumber, setChatSessionNumber] = useState<string | null>(null);
+  const [selectedFaqCat, setSelectedFaqCat] = useState<string>('All');
+  const chatScrollRef = React.useRef<ScrollView>(null);
+
+  const FALLBACK_CHAT_FAQS = [
+    {
+      id: 'fb_shop',
+      question: 'When will my Shop India order be delivered?',
+      answer:
+        'Standard Shop India orders are dispatched via our verified logistics partners and delivered within 2 to 5 business working days depending on your pin code.',
+      category: 'Shop India',
+    },
+    {
+      id: 'fb_quick',
+      question: 'How fast is Quick Shopping delivery?',
+      answer:
+        'Quick Shopping grocery and food orders are delivered within 10 to 20 minutes from our nearest local dark stores and vendor hubs by dedicated express riders.',
+      category: 'Quick Shopping',
+    },
+    {
+      id: 'fb_services',
+      question: 'Is there a warranty on Services repairs?',
+      answer:
+        'Yes! All appliance and home services booked on ShopIndia include a 30-Day Guarantee with free technician revisit for complete peace of mind.',
+      category: 'Services',
+    },
+    {
+      id: 'fb_refund',
+      question: 'How long does a refund take?',
+      answer:
+        'Once approved, refunds are credited back to your original payment method (UPI / Cards / Netbanking) within 2 to 4 business working days.',
+      category: 'Refunds & Payments',
+      canRaiseTicket: true,
+    },
+    {
+      id: 'fb_escalate',
+      question: 'How do I escalate an issue?',
+      answer:
+        'Submit your complaint using the "+ Raise Ticket" tab. Higher-level support executives review all escalated tickets and resolve them within 2 to 4 business working days.',
+      category: 'Superiors & Tickets',
+      canRaiseTicket: true,
+    },
+  ];
+
   useEffect(() => {
     setProfAvatar('');
     setProfName('');
@@ -193,6 +253,10 @@ export const CustomerAccountScreen: React.FC = () => {
     setServerNotifs([]);
     setTickets([]);
     setActiveTicket(null);
+    setChatMessages([defaultWelcomeChat]);
+    setChatAgentConnected(false);
+    setChatAgentName(null);
+    setChatSessionNumber(null);
   }, [user?.id]);
 
   useEffect(() => {
@@ -212,7 +276,7 @@ export const CustomerAccountScreen: React.FC = () => {
       return;
     }
     try {
-      const [profRes, notifRes, addrRes, wishRes, ordersRes, ticketsRes, faqsRes] = await Promise.all([
+      const [profRes, notifRes, addrRes, wishRes, ordersRes, ticketsRes, faqsRes, chatHistRes] = await Promise.all([
         api.get<any>('/api/customer/profile').catch(() => null),
         api.get<any>('/api/customer/notifications').catch(() => ({ notifications: [] })),
         api.get<any>('/api/customer/addresses').catch(() => ({ addresses: [] })),
@@ -220,6 +284,7 @@ export const CustomerAccountScreen: React.FC = () => {
         api.get<any[]>('/api/orders').catch(() => []),
         api.get<any>('/api/support/tickets').catch(() => ({ tickets: [] })),
         api.get<any>('/api/support/faqs').catch(() => ({ faqs: [] })),
+        api.get<any>('/api/support/chat/history').catch(() => null),
       ]);
 
       if (profRes?.user) {
@@ -231,7 +296,27 @@ export const CustomerAccountScreen: React.FC = () => {
       setServerNotifs(notifRes?.notifications || []);
       setAddresses(addrRes?.addresses || []);
       setTickets(Array.isArray(ticketsRes?.tickets) ? ticketsRes.tickets : []);
-      setFaqs(Array.isArray(faqsRes?.faqs) ? faqsRes.faqs : []);
+      const rawFaqs = Array.isArray(faqsRes?.faqs) ? faqsRes.faqs : [];
+      const cleanedFaqs = rawFaqs.map((f: any) => ({
+        ...f,
+        category: f.category
+          ? String(f.category).replace(/glacons\s*services/gi, 'Services').replace(/glacons/gi, 'Services')
+          : f.category,
+        question: f.question ? String(f.question).replace(/glacons/gi, 'Services') : f.question,
+        answer: f.answer ? String(f.answer).replace(/glacons/gi, 'Services') : f.answer,
+      }));
+      setFaqs(cleanedFaqs);
+
+      if (chatHistRes && Array.isArray(chatHistRes.messages) && chatHistRes.messages.length > 0) {
+        setChatMessages(chatHistRes.messages);
+      }
+      if (chatHistRes?.isAgentConnected) {
+        setChatAgentConnected(true);
+        setChatAgentName(chatHistRes.agentName || 'Support Specialist');
+      }
+      if (chatHistRes?.sessionNumber) {
+        setChatSessionNumber(chatHistRes.sessionNumber);
+      }
       const wList = Array.isArray(wishRes?.wishlist)
         ? wishRes.wishlist
         : Array.isArray(wishRes)
@@ -487,6 +572,80 @@ export const CustomerAccountScreen: React.FC = () => {
       setSendingTicket(false);
     }
   };
+
+  const handleSendSupportChat = async (
+    directQuery?: string,
+    instantAnswer?: string,
+    canRaiseTicket?: boolean,
+    _ticketSubject?: string
+  ) => {
+    const q = (directQuery ?? chatInput).trim();
+    if (!q) return;
+
+    const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    setChatMessages((prev) => [...prev, { id: `u-${Date.now()}`, from: 'me', text: q, time }]);
+    if (!directQuery) setChatInput('');
+    setTimeout(() => chatScrollRef.current?.scrollToEnd({ animated: true }), 80);
+
+    if (instantAnswer) {
+      let fullAnswer = instantAnswer;
+      if (canRaiseTicket && !fullAnswer.includes('Raise a Support Ticket') && !fullAnswer.includes('Raise Ticket')) {
+        fullAnswer += '\n\nNeed further assistance? Use the "+ Raise Ticket" tab and our team will resolve it within 2 to 4 business working days.';
+      }
+      setChatMessages((prev) => [
+        ...prev,
+        { id: `b-${Date.now()}`, from: 'agent', senderLabel: 'ShopIndia Assistant', text: fullAnswer, time },
+      ]);
+      setTimeout(() => chatScrollRef.current?.scrollToEnd({ animated: true }), 120);
+      api.post('/api/support/chat', { query: q }).catch(() => {});
+      return;
+    }
+
+    setChatTyping(true);
+    try {
+      const res = await api.post<any>('/api/support/chat', { query: q });
+      setChatTyping(false);
+      setChatMessages((prev) => [
+        ...prev,
+        {
+          id: `b-${Date.now()}`,
+          from: 'agent',
+          senderLabel: res?.isEscalated ? 'Support Desk' : 'ShopIndia Assistant',
+          text:
+            res?.answer ||
+            'Thank you for contacting ShopIndia Support. Select any common question below or raise a support ticket.',
+          time: res?.time || new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        },
+      ]);
+      if (res?.isEscalated) {
+        setChatAgentConnected(true);
+        setChatAgentName('Support Specialist (Queued)');
+      }
+      if (res?.sessionNumber) {
+        setChatSessionNumber(res.sessionNumber);
+      }
+    } catch {
+      setChatTyping(false);
+      setChatMessages((prev) => [
+        ...prev,
+        {
+          id: `b-${Date.now()}`,
+          from: 'agent',
+          senderLabel: 'ShopIndia Assistant',
+          text: 'Thanks for reaching out! You can choose any topic chip below or submit a ticket in the "+ Raise Ticket" tab (SLA: 2–4 business working days).',
+          time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        },
+      ]);
+    } finally {
+      setTimeout(() => chatScrollRef.current?.scrollToEnd({ animated: true }), 120);
+    }
+  };
+
+  const faqCategoryList = React.useMemo(() => {
+    const src = faqs.length > 0 ? faqs : FALLBACK_CHAT_FAQS;
+    const cats = Array.from(new Set(src.map((f: any) => f.category).filter(Boolean)));
+    return ['All', ...cats];
+  }, [faqs]);
 
   const handleOpenTicket = async (ticket: any) => {
     setActiveTicket(ticket);
@@ -1092,8 +1251,13 @@ export const CustomerAccountScreen: React.FC = () => {
               </View>
 
               {/* Sub-navigation pills */}
-              <View style={styles.supportSubTabs}>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.supportSubTabsScroll}
+              >
                 {[
+                  { id: 'chat' as const, label: 'Support Chat' },
                   { id: 'tickets' as const, label: `My Tickets (${tickets.length})` },
                   { id: 'new' as const, label: '+ Raise Ticket' },
                   { id: 'faqs' as const, label: 'FAQs' },
@@ -1106,7 +1270,7 @@ export const CustomerAccountScreen: React.FC = () => {
                         setSupportView(t.id);
                         if (t.id !== 'tickets') setActiveTicket(null);
                       }}
-                      style={[styles.supportSubPill, active && styles.supportSubPillActive]}
+                      style={[styles.supportSubPillScroll, active && styles.supportSubPillActive]}
                     >
                       <Text style={[styles.supportSubTxt, active && { color: COLORS.white }]}>
                         {t.label}
@@ -1114,8 +1278,186 @@ export const CustomerAccountScreen: React.FC = () => {
                     </TouchableOpacity>
                   );
                 })}
-              </View>
+              </ScrollView>
             </View>
+
+            {/* 0. Support Chatbot (Full Website Support Chat Clone) */}
+            {supportView === 'chat' && (
+              <View style={styles.chatCard}>
+                {/* Chat Header */}
+                <View style={styles.chatHeader}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 }}>
+                    <View style={styles.chatBotAvatar}>
+                      <Bot size={18} color={COLORS.white} />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                        <Text style={styles.chatHeaderTitle}>Support Chat</Text>
+                        <View style={styles.chatOnlineDot} />
+                        {chatSessionNumber ? (
+                          <View style={styles.chatSessionPill}>
+                            <Text style={styles.chatSessionTxt}>#{chatSessionNumber}</Text>
+                          </View>
+                        ) : null}
+                      </View>
+                      <Text style={styles.chatHeaderSub} numberOfLines={1}>
+                        {chatAgentConnected
+                          ? `Connected with ${chatAgentName || 'Specialist'}`
+                          : 'Instant answers for Shop India, Quick & Services'}
+                      </Text>
+                    </View>
+                  </View>
+                  <View style={styles.chatStatusBadge}>
+                    <Text style={styles.chatStatusTxt}>
+                      {chatAgentConnected ? 'Specialist' : 'Online'}
+                    </Text>
+                  </View>
+                </View>
+
+                {/* Messages Timeline */}
+                <ScrollView
+                  ref={chatScrollRef}
+                  nestedScrollEnabled
+                  style={styles.chatTimeline}
+                  contentContainerStyle={{ gap: 10, paddingBottom: 8 }}
+                  showsVerticalScrollIndicator={false}
+                >
+                  {chatMessages.map((m, idx) => {
+                    const isMe = m.from === 'me';
+                    const showTicketCta =
+                      !isMe &&
+                      (m.text.includes('Raise a Support Ticket') ||
+                        m.text.includes('Raise Ticket') ||
+                        m.text.includes('support ticket') ||
+                        m.text.includes('official complaint'));
+                    return (
+                      <View
+                        key={m.id || `cm-${idx}`}
+                        style={[styles.chatBubble, isMe ? styles.chatBubbleMe : styles.chatBubbleBot]}
+                      >
+                        {!isMe && m.senderLabel ? (
+                          <Text style={styles.chatSenderLbl}>{m.senderLabel}</Text>
+                        ) : null}
+                        <Text style={[styles.chatBubbleTxt, isMe && { color: COLORS.white }]}>
+                          {m.text}
+                        </Text>
+                        {showTicketCta && (
+                          <View style={styles.chatTicketCtaRow}>
+                            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                              <Clock size={11} color="#4F46E5" />
+                              <Text style={{ fontSize: 10, color: COLORS.slate, fontWeight: '600' }}>
+                                2–4 business days SLA
+                              </Text>
+                            </View>
+                            <TouchableOpacity
+                              onPress={() => {
+                                setSubject('Support Request from Chat');
+                                setSupportView('new');
+                              }}
+                              style={styles.chatTicketCtaBtn}
+                            >
+                              <Text style={styles.chatTicketCtaTxt}>Raise Ticket</Text>
+                            </TouchableOpacity>
+                          </View>
+                        )}
+                        {m.time ? (
+                          <Text
+                            style={[
+                              styles.chatTimeTxt,
+                              isMe ? { color: '#DBEAFE', textAlign: 'right' } : { color: '#94A3B8' },
+                            ]}
+                          >
+                            {m.time}
+                          </Text>
+                        ) : null}
+                      </View>
+                    );
+                  })}
+
+                  {chatTyping && (
+                    <View style={styles.chatTypingPill}>
+                      <ActivityIndicator size="small" color={COLORS.shopBlue} />
+                      <Text style={{ fontSize: 11, fontWeight: '700', color: COLORS.slate }}>
+                        Support Assistant is typing...
+                      </Text>
+                    </View>
+                  )}
+                </ScrollView>
+
+                {/* Topic Filter Pills */}
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={styles.chatTopicStrip}
+                >
+                  {faqCategoryList.map((cat) => {
+                    const active = selectedFaqCat === cat;
+                    return (
+                      <TouchableOpacity
+                        key={cat}
+                        onPress={() => setSelectedFaqCat(cat)}
+                        style={[styles.chatTopicPill, active && styles.chatTopicPillActive]}
+                      >
+                        <Text style={[styles.chatTopicTxt, active && { color: COLORS.white }]}>
+                          {cat}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </ScrollView>
+
+                {/* Tappable FAQ Quick Question Chips */}
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={styles.chatFaqChipStrip}
+                >
+                  {(faqs.length > 0 ? faqs : FALLBACK_CHAT_FAQS)
+                    .filter((f: any) => selectedFaqCat === 'All' || f.category === selectedFaqCat)
+                    .map((faq: any, i: number) => (
+                      <TouchableOpacity
+                        key={faq.id || `cfq-${i}`}
+                        onPress={() =>
+                          handleSendSupportChat(
+                            faq.question,
+                            faq.answer,
+                            faq.canRaiseTicket,
+                            faq.ticketSubject
+                          )
+                        }
+                        style={styles.chatFaqChip}
+                      >
+                        <Text style={styles.chatFaqChipTxt} numberOfLines={1}>
+                          {faq.question}
+                        </Text>
+                      </TouchableOpacity>
+                    ))}
+                </ScrollView>
+
+                {/* Chat Input Bar */}
+                <View style={styles.chatInputBar}>
+                  <TextInput
+                    value={chatInput}
+                    onChangeText={setChatInput}
+                    onSubmitEditing={() => handleSendSupportChat()}
+                    placeholder="Ask anything about orders, services..."
+                    placeholderTextColor={COLORS.slate}
+                    style={styles.chatTextInput}
+                    returnKeyType="send"
+                  />
+                  <TouchableOpacity
+                    disabled={!chatInput.trim() || chatTyping}
+                    onPress={() => handleSendSupportChat()}
+                    style={[
+                      styles.chatSendBtn,
+                      (!chatInput.trim() || chatTyping) && { opacity: 0.45 },
+                    ]}
+                  >
+                    <Send size={15} color={COLORS.white} />
+                  </TouchableOpacity>
+                </View>
+              </View>
+            )}
 
             {/* 1. My Tickets & Thread */}
             {supportView === 'tickets' && (
@@ -1771,5 +2113,236 @@ const styles = StyleSheet.create({
     borderTopColor: COLORS.border,
     paddingTop: 10,
     marginTop: 10,
+  },
+  supportSubTabsScroll: {
+    gap: 8,
+    paddingTop: 6,
+    paddingBottom: 2,
+  },
+  supportSubPillScroll: {
+    backgroundColor: '#F1F5F9',
+    paddingVertical: 8,
+    paddingHorizontal: 13,
+    borderRadius: 10,
+    alignItems: 'center',
+  },
+  chatCard: {
+    backgroundColor: COLORS.white,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    overflow: 'hidden',
+  },
+  chatHeader: {
+    backgroundColor: '#0F2C59',
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  chatBotAvatar: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: 'rgba(255,255,255,0.16)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.25)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  chatHeaderTitle: {
+    fontSize: 13,
+    fontWeight: '900',
+    color: COLORS.white,
+  },
+  chatHeaderSub: {
+    fontSize: 10.5,
+    color: 'rgba(255,255,255,0.75)',
+    marginTop: 1,
+  },
+  chatOnlineDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 4,
+    backgroundColor: '#34D399',
+  },
+  chatSessionPill: {
+    backgroundColor: 'rgba(255,255,255,0.18)',
+    borderRadius: 6,
+    paddingHorizontal: 5,
+    paddingVertical: 1,
+  },
+  chatSessionTxt: {
+    fontSize: 9,
+    fontWeight: '800',
+    color: COLORS.white,
+  },
+  chatStatusBadge: {
+    backgroundColor: 'rgba(52,211,153,0.2)',
+    borderWidth: 1,
+    borderColor: 'rgba(52,211,153,0.4)',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 99,
+  },
+  chatStatusTxt: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: '#6EE7B7',
+  },
+  chatTimeline: {
+    maxHeight: 320,
+    minHeight: 200,
+    paddingHorizontal: 12,
+    paddingTop: 12,
+    backgroundColor: '#F8FAFC',
+  },
+  chatBubble: {
+    maxWidth: '86%',
+    borderRadius: 14,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+  },
+  chatBubbleMe: {
+    alignSelf: 'flex-end',
+    backgroundColor: COLORS.shopBlue,
+    borderBottomRightRadius: 4,
+  },
+  chatBubbleBot: {
+    alignSelf: 'flex-start',
+    backgroundColor: COLORS.white,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderBottomLeftRadius: 4,
+  },
+  chatSenderLbl: {
+    fontSize: 9.5,
+    fontWeight: '900',
+    color: COLORS.shopBlue,
+    textTransform: 'uppercase',
+    marginBottom: 3,
+  },
+  chatBubbleTxt: {
+    fontSize: 12.5,
+    color: COLORS.graphite,
+    lineHeight: 18,
+    fontWeight: '500',
+  },
+  chatTimeTxt: {
+    fontSize: 9,
+    marginTop: 4,
+  },
+  chatTicketCtaRow: {
+    marginTop: 8,
+    paddingTop: 7,
+    borderTopWidth: 1,
+    borderTopColor: '#F1F5F9',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    flexWrap: 'wrap',
+  },
+  chatTicketCtaBtn: {
+    backgroundColor: '#0F2C59',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 8,
+  },
+  chatTicketCtaTxt: {
+    fontSize: 10.5,
+    fontWeight: '800',
+    color: COLORS.white,
+  },
+  chatTypingPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    alignSelf: 'flex-start',
+    backgroundColor: COLORS.white,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: 99,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
+  chatTopicStrip: {
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingTop: 8,
+    paddingBottom: 6,
+    backgroundColor: '#F8FAFC',
+    borderTopWidth: 1,
+    borderTopColor: COLORS.border,
+  },
+  chatTopicPill: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 99,
+    backgroundColor: COLORS.white,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+  chatTopicPillActive: {
+    backgroundColor: '#0F2C59',
+    borderColor: '#0F2C59',
+  },
+  chatTopicTxt: {
+    fontSize: 10.5,
+    fontWeight: '700',
+    color: COLORS.slate,
+  },
+  chatFaqChipStrip: {
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    backgroundColor: '#F1F5F9',
+    borderTopWidth: 1,
+    borderTopColor: '#E2E8F0',
+  },
+  chatFaqChip: {
+    maxWidth: 260,
+    backgroundColor: COLORS.white,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 99,
+  },
+  chatFaqChipTxt: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: COLORS.graphite,
+  },
+  chatInputBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    padding: 10,
+    backgroundColor: COLORS.white,
+    borderTopWidth: 1,
+    borderTopColor: COLORS.border,
+  },
+  chatTextInput: {
+    flex: 1,
+    backgroundColor: '#F1F5F9',
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: 99,
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    fontSize: 12.5,
+    color: COLORS.graphite,
+    fontWeight: '600',
+  },
+  chatSendBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: COLORS.shopBlue,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });

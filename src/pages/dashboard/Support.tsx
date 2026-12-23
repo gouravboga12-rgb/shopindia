@@ -81,6 +81,7 @@ export const SupportCenterPage: React.FC = () => {
   const subjectInputRef = useRef<HTMLInputElement>(null);
 
   // Dedicated Chat container ref to eliminate window jumping
+  const chatSectionRef = useRef<HTMLDivElement>(null);
   const chatContainerRef = useRef<HTMLDivElement>(null);
   const threadEndRef = useRef<HTMLDivElement>(null);
   const chatInputRef = useRef<HTMLInputElement>(null);
@@ -384,7 +385,10 @@ export const SupportCenterPage: React.FC = () => {
             color: 'bg-brand-blue/10 text-brand-blue',
             action: () => {
               setIsChatOpen(true);
-              setTimeout(() => chatInputRef.current?.focus(), 100);
+              setTimeout(() => {
+                chatSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                chatInputRef.current?.focus();
+              }, 100);
             }
           },
           { 
@@ -420,7 +424,7 @@ export const SupportCenterPage: React.FC = () => {
             <div className={`w-11 h-11 rounded-xl flex items-center justify-center ${c.color}`}>{c.icon}</div>
             <div className="leading-tight">
               <span className="text-xs font-extrabold text-brand-graphite block font-heading">{c.label}</span>
-              <span className="text-[10px] text-brand-slate font-medium">{c.sub}</span>
+              <span className="text-[10px] text-brand-slate font-medium break-all">{c.sub}</span>
             </div>
           </button>
         ))}
@@ -441,7 +445,10 @@ export const SupportCenterPage: React.FC = () => {
             type="button"
             onClick={() => {
               setIsChatOpen(true);
-              setTimeout(() => chatInputRef.current?.focus(), 100);
+              setTimeout(() => {
+                chatSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                chatInputRef.current?.focus();
+              }, 100);
             }}
             className="px-4 py-2 bg-white text-[#0F2C59] hover:bg-blue-50 rounded-xl text-xs font-extrabold shadow-sm transition-colors cursor-pointer flex items-center gap-1.5"
           >
@@ -452,11 +459,11 @@ export const SupportCenterPage: React.FC = () => {
       )}
 
       <div className={`grid grid-cols-1 ${isChatOpen ? 'lg:grid-cols-2' : 'lg:grid-cols-1'} gap-6 items-start`}>
-        {/* Left Column: Raise Ticket & My Tickets */}
+        {/* Left Column: Raise Ticket & My Tickets (shows below Support Chat on mobile, left on desktop) */}
         <div 
           ref={ticketSectionRef}
           id="raise-ticket-section" 
-          className={`min-w-0 w-full bg-white border rounded-2xl shadow-premium p-5 flex flex-col transition-all duration-500 ${
+          className={`order-2 lg:order-1 min-w-0 w-full bg-white border rounded-2xl shadow-premium p-5 flex flex-col transition-all duration-500 ${
             highlightForm ? 'ring-4 ring-indigo-500/40 border-indigo-600 shadow-xl' : 'border-brand-border'
           }`}
         >
@@ -664,7 +671,7 @@ export const SupportCenterPage: React.FC = () => {
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="flex flex-col gap-1">
                   <label className="text-[10.5px] font-black uppercase text-brand-slate font-heading">Category</label>
                   <div className="relative w-full">
@@ -780,9 +787,9 @@ export const SupportCenterPage: React.FC = () => {
           )}
         </div>
 
-        {/* Right Column: Support Chat & FAQ Knowledge Base */}
+        {/* Right Column: Support Chat & FAQ Knowledge Base (shows first on mobile, right on desktop) */}
         {isChatOpen && (
-        <div className="min-w-0 w-full bg-white border border-brand-border rounded-2xl shadow-premium flex flex-col overflow-hidden">
+        <div ref={chatSectionRef} className="order-1 lg:order-2 min-w-0 w-full bg-white border border-brand-border rounded-2xl shadow-premium flex flex-col overflow-hidden">
           {/* Chat Header */}
           <div className="bg-gradient-to-r from-[#0F2C59] to-[#1E3E62] text-white px-5 py-4 flex items-center justify-between gap-2 shadow-sm">
             <div className="flex items-center gap-3 min-w-0">

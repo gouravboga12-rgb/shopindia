@@ -47,6 +47,13 @@ export const VerticalServicesMobile: React.FC = () => {
   const [selectedDate, setSelectedDate] = useState('Tomorrow');
   const [selectedTime, setSelectedTime] = useState('10:00 AM');
   const [notifiedLeadIds, setNotifiedLeadIds] = useState<Record<string, boolean>>({});
+  const locationKey = [
+    String(userCoords?.city || '').trim().toLowerCase(),
+    String(userCoords?.pincode || '').trim(),
+    userCoords?.lat != null ? Number(userCoords.lat).toFixed(3) : '',
+    userCoords?.lng != null ? Number(userCoords.lng).toFixed(3) : '',
+    String(location || '').trim().toLowerCase(),
+  ].join('|');
   const { wishlist, toggleWishlist: customerToggleWishlist } = useCustomer();
 
   const services = products.filter((p) => {
@@ -144,7 +151,8 @@ export const VerticalServicesMobile: React.FC = () => {
 
   const handleNotifyMe = async (service: Product, e: React.MouseEvent) => {
     e.stopPropagation();
-    if (notifiedLeadIds[service.id]) return;
+    const notifyKey = `${locationKey}::${service.id}`;
+    if (notifiedLeadIds[notifyKey]) return;
 
     try {
       const rawBase = import.meta.env.VITE_API_URL || '';
@@ -163,7 +171,7 @@ export const VerticalServicesMobile: React.FC = () => {
         }),
       });
 
-      setNotifiedLeadIds((prev) => ({ ...prev, [service.id]: true }));
+      setNotifiedLeadIds((prev) => ({ ...prev, [notifyKey]: true }));
 
       addNotification({
         type: 'service',
@@ -325,18 +333,21 @@ export const VerticalServicesMobile: React.FC = () => {
                         )}
                       </div>
 
-                      {service.isServiceAvailable === false ? (
+                      {service.isServiceAvailable === false ? (() => {
+                        const isNotified = Boolean(notifiedLeadIds[`${locationKey}::${service.id}`]);
+                        return (
                         <button
                           onClick={(e) => handleNotifyMe(service, e)}
-                          className={`px-2.5 py-1 text-[10.5px] font-black rounded-xl shadow-xs flex items-center gap-1 ${notifiedLeadIds[service.id]
+                          className={`px-2.5 py-1 text-[10.5px] font-black rounded-xl shadow-xs flex items-center gap-1 ${isNotified
                             ? 'bg-emerald-50 text-emerald-700 border border-emerald-300'
                             : 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white'
                             }`}
                         >
-                          <Bell size={10} className={notifiedLeadIds[service.id] ? 'fill-emerald-600' : ''} />
-                          <span>{notifiedLeadIds[service.id] ? 'Notified ✓' : 'Notify Me'}</span>
+                          <Bell size={10} className={isNotified ? 'fill-emerald-600' : ''} />
+                          <span>{isNotified ? 'Notified ✓' : 'Notify Me'}</span>
                         </button>
-                      ) : (
+                        );
+                      })() : (
                         <button
                           onClick={(e) => handleBookClick(service, e)}
                           className={`px-3 py-1.5 text-xs font-black rounded-xl text-white shadow-sm flex items-center gap-1 ${activeSubVertical === 'home'

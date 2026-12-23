@@ -56,6 +56,8 @@ interface AuthContextValue {
   loginWithGoogle: (credential: string) => Promise<GoogleLoginResult>;
   signupWithGoogle: (payload: { credential: string; phone: string; name?: string }) => Promise<void>;
   updateAuthUser: (patch: Partial<AuthUser>) => Promise<void>;
+  needsLocationPrompt: boolean;
+  dismissLocationPrompt: () => void;
   continueAsGuest: () => void;
   logout: () => Promise<void>;
 }
@@ -67,6 +69,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [activePortal, setActivePortal] = useState<PortalRole | null>(null);
   const [user, setUser] = useState<AuthUser | null>(null);
   const [isGuest, setIsGuest] = useState(false);
+  const [needsLocationPrompt, setNeedsLocationPrompt] = useState(false);
 
   useEffect(() => {
     (async () => {
@@ -96,6 +99,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setActivePortal(portal);
     setUser(nextUser);
     setIsGuest(false);
+    if (portal === 'customer') {
+      setNeedsLocationPrompt(true);
+    }
   };
 
   const login = useCallback(async (portal: PortalRole, email: string, password: string) => {
@@ -356,6 +362,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setActivePortal(null);
     setUser(null);
     setIsGuest(false);
+    setNeedsLocationPrompt(false);
   }, []);
 
   return (
@@ -375,6 +382,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         loginWithGoogle,
         signupWithGoogle,
         updateAuthUser,
+        needsLocationPrompt,
+        dismissLocationPrompt: () => setNeedsLocationPrompt(false),
         continueAsGuest,
         logout,
       }}

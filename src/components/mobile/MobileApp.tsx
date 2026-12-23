@@ -544,6 +544,12 @@ export const MobileApp: React.FC = () => {
                 >
                   Active Cart
                 </button>
+                <button
+                  onClick={() => { navigateTo('support'); setDrawerOpen(false); }}
+                  className="flex items-center gap-3 px-5 py-3 hover:bg-slate-50 transition-colors text-left text-brand-graphite"
+                >
+                  Customer Support &amp; Chat
+                </button>
               </div>
             </motion.div>
           </>

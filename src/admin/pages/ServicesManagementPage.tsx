@@ -52,10 +52,12 @@ export const ServicesManagementPage: React.FC = () => {
 
   // Commission Settings State
   const [commissionPct, setCommissionPct] = useState('20');
+  const [savedCommissionPct, setSavedCommissionPct] = useState('20');
   const [savingCommission, setSavingCommission] = useState(false);
   const [applyingCommission, setApplyingCommission] = useState(false);
   const [simPrice, setSimPrice] = useState(500);
   const [commissionToast, setCommissionToast] = useState<string | null>(null);
+  const [togglingStatusId, setTogglingStatusId] = useState<string | null>(null);
 
   // Form Fields
   const [name, setName] = useState('');
@@ -105,7 +107,9 @@ export const ServicesManagementPage: React.FC = () => {
       setCategories(serviceCats);
 
       if (setRes?.settings?.service_commission_pct) {
-        setCommissionPct(String(setRes.settings.service_commission_pct));
+        const pctStr = String(setRes.settings.service_commission_pct);
+        setCommissionPct(pctStr);
+        setSavedCommissionPct(pctStr);
       }
     } catch (err: any) {
       console.error('Failed to load services data:', err);
@@ -125,6 +129,7 @@ export const ServicesManagementPage: React.FC = () => {
       await api.post('/api/admin/pricing/settings', {
         settings: { service_commission_pct: commissionPct }
       });
+      setSavedCommissionPct(commissionPct);
       setCommissionToast('Platform service commission saved successfully!');
       setTimeout(() => setCommissionToast(null), 4000);
     } catch (err: any) {
@@ -155,6 +160,7 @@ export const ServicesManagementPage: React.FC = () => {
       const res: any = await api.post('/api/admin/pricing/apply-service-commission', {
         commissionPct: pct
       });
+      setSavedCommissionPct(String(pct));
       setCommissionToast(res.message || `Updated ${res.updatedServicesCount || 'all'} services to ${pct}% commission!`);
       setTimeout(() => setCommissionToast(null), 5000);
       await loadData();
@@ -402,6 +408,28 @@ export const ServicesManagementPage: React.FC = () => {
       setFormError(err.message || 'Failed to save service');
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleToggleStatus = async (service: ServiceItem) => {
+    const id = service.id || service._id || '';
+    if (!id || togglingStatusId === id) return;
+    const nextStatus = service.status === 'active' ? 'inactive' : 'active';
+    setTogglingStatusId(id);
+    try {
+      await api.put(`/api/admin/products/${id}`, { status: nextStatus });
+      setServices(prev =>
+        prev.map(item => ((item.id || item._id) === id ? { ...item, status: nextStatus } : item))
+      );
+      if ((nextStatus === 'inactive' && statusFilter === 'active') || (nextStatus === 'active' && statusFilter === 'inactive')) {
+        setStatusFilter('all');
+      }
+      setCommissionToast(`"${service.name}" marked ${nextStatus === 'active' ? 'Active' : 'Inactive'}`);
+      setTimeout(() => setCommissionToast(null), 3500);
+    } catch (err: any) {
+      alert(err.message || 'Failed to update service status');
+    } finally {
+      setTogglingStatusId(null);
     }
   };
 
@@ -771,11 +799,14 @@ export const ServicesManagementPage: React.FC = () => {
               const hasImg = s.images?.[0]?.url;
               const imgCount = s.images?.length || 0;
               
-              // Reactive real-time calculation synced to commissionPct slider
-              const dynamicTechPay = Math.round(s.basePrice * (1 - activeCommNum / 100));
-              const techPay = dynamicTechPay;
-              const margin = s.basePrice - techPay;
-              const marginPct = activeCommNum;
+              // Show real saved DB payout unless the user is actively previewing a different slider value
+              const isPreviewingSlider = Number(commissionPct) !== Number(savedCommissionPct);
+              const techPay = !isPreviewingSlider && s.vendorPrice != null && Number(s.vendorPrice) >= 0
+                ? Number(s.vendorPrice)
+                : Math.round(s.basePrice * (1 - activeCommNum / 100));
+              const margin = Math.round((s.basePrice - techPay) * 100) / 100;
+              const marginPct = s.basePrice > 0 ? Math.round((margin / s.basePrice) * 100) : activeCommNum;
+              const techPct = Math.max(0, 100 - marginPct);
 
               const isVehicle = (s.category?.vertical || '').includes('vehicle') || s.name.toLowerCase().includes('car') || s.name.toLowerCase().includes('bike') || s.name.toLowerCase().includes('towing');
 
@@ -844,7 +875,7 @@ export const ServicesManagementPage: React.FC = () => {
                       ₹{techPay}
                     </div>
                     <span className="text-[10px] text-emerald-600 font-semibold block">
-                      Guaranteed Payout ({100 - activeCommNum}%)
+                      Guaranteed Payout ({techPct}%)
                     </span>
                   </td>
 
@@ -887,16 +918,33 @@ export const ServicesManagementPage: React.FC = () => {
                     )}
                   </td>
 
-                  {/* Status */}
+                  {/* Status (1-click toggle button) */}
                   <td className="px-4 py-4">
-                    <span className={`inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full border ${
-                      s.status === 'active'
-                        ? 'bg-emerald-50 text-emerald-700 border-emerald-300'
-                        : 'bg-gray-100 text-gray-600 border-gray-200'
-                    }`}>
-                      <span className={`w-1.5 h-1.5 rounded-full ${s.status === 'active' ? 'bg-emerald-500' : 'bg-gray-400'}`} />
-                      <span className="capitalize">{s.status}</span>
-                    </span>
+                    {(() => {
+                      const sid = s.id || s._id || '';
+                      const isToggling = togglingStatusId === sid;
+                      const isActive = s.status === 'active';
+                      return (
+                        <button
+                          type="button"
+                          disabled={isToggling}
+                          onClick={() => handleToggleStatus(s)}
+                          title={isActive ? 'Click to pause (set Inactive)' : 'Click to activate (set Active)'}
+                          className={`inline-flex items-center gap-1.5 text-[11px] font-bold px-2.5 py-1 rounded-full border transition-all cursor-pointer active:scale-95 disabled:opacity-60 ${
+                            isActive
+                              ? 'bg-emerald-50 text-emerald-700 border-emerald-300 hover:bg-emerald-100 hover:ring-2 hover:ring-emerald-200'
+                              : 'bg-gray-100 text-gray-600 border-gray-300 hover:bg-gray-200 hover:ring-2 hover:ring-gray-200'
+                          }`}
+                        >
+                          {isToggling ? (
+                            <RefreshCw className="w-3 h-3 animate-spin" />
+                          ) : (
+                            <span className={`w-1.5 h-1.5 rounded-full ${isActive ? 'bg-emerald-500' : 'bg-gray-400'}`} />
+                          )}
+                          <span className="capitalize">{isToggling ? 'Updating…' : s.status}</span>
+                        </button>
+                      );
+                    })()}
                   </td>
 
                   {/* Actions */}

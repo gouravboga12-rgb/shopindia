@@ -1357,6 +1357,7 @@ router.post(['/:id/complete', '/orders/:id/complete'], async (req, res) => {
 
       // Record platform commission strictly on its own isolated side
       if (isServiceJob && serviceCommVal > 0) {
+        const actualCommPct = serviceTotalVal > 0 ? Math.round((serviceCommVal / serviceTotalVal) * 100) : 20;
         await tx.ledgerEntry.create({
           data: {
             type: 'CREDIT',
@@ -1365,7 +1366,7 @@ router.post(['/:id/complete', '/orders/:id/complete'], async (req, res) => {
             amount: serviceCommVal,
             entryType: 'PLATFORM_FEE',
             orderId: delivery.orderId,
-            description: `Services platform commission (20%) for Service Order #${ordNumberRef}`,
+            description: `Services platform commission (${actualCommPct}%) for Service Order #${ordNumberRef}`,
             metadata: {
               side: 'service',
               orderType: 'hvac_service',
