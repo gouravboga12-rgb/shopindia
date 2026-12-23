@@ -21,7 +21,7 @@ export const ProductsPage: React.FC = () => {
 
   const load = () => {
     setLoading(true);
-    let url = `/api/admin/products?vertical=products&limit=100`;
+    let url = `/api/admin/products?vertical=products&status=all&limit=100`;
     if (q) url += `&q=${encodeURIComponent(q)}`;
     api.get<{ products: any[] }>(url)
       .then(d => setProducts(d.products || []))

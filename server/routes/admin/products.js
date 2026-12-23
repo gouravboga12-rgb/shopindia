@@ -24,9 +24,13 @@ router.use(verifyToken, requirePermission('manage_products'));
 /** GET /api/admin/products — Supports vertical filtering ('services' vs 'products') & order demand counts */
 router.get('/', async (req, res) => {
   try {
-    const { vendorId, status = 'active', page = 1, limit = 50, q, vertical, fulfillmentType } = req.query;
+    const { vendorId, status = 'all', page = 1, limit = 50, q, vertical, fulfillmentType } = req.query;
     const where = {};
-    if (status && status !== 'all') where.status = status;
+    if (status && status !== 'all') {
+      where.status = status;
+    } else {
+      where.status = { not: 'deleted' };
+    }
     if (vendorId) where.vendorId = vendorId;
     if (q) where.name = { contains: q, mode: 'insensitive' };
 

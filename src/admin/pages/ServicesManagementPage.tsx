@@ -90,7 +90,7 @@ export const ServicesManagementPage: React.FC = () => {
     setLoading(true);
     try {
       const [prodRes, catRes, setRes]: any = await Promise.all([
-        api.get<{ products: ServiceItem[] }>('/api/admin/products?vertical=services&limit=150'),
+        api.get<{ products: ServiceItem[] }>('/api/admin/products?vertical=services&status=all&limit=150'),
         api.get<Category[] | { categories: Category[] }>('/api/admin/categories'),
         api.get('/api/admin/pricing/settings').catch(() => ({ settings: {} }))
       ]);
@@ -394,6 +394,9 @@ export const ServicesManagementPage: React.FC = () => {
       }
 
       setModalOpen(false);
+      if ((status === 'inactive' && statusFilter === 'active') || (status === 'active' && statusFilter === 'inactive')) {
+        setStatusFilter('all');
+      }
       loadData();
     } catch (err: any) {
       setFormError(err.message || 'Failed to save service');
@@ -443,6 +446,7 @@ export const ServicesManagementPage: React.FC = () => {
 
   const totalBookings = services.reduce((sum, s) => sum + (s._count?.orderItems || 0), 0);
   const activeCount = services.filter(s => s.status === 'active').length;
+  const inactiveCount = services.filter(s => s.status === 'inactive').length;
   const activeCommNum = Math.max(0, Math.min(100, parseFloat(commissionPct) || 20));
 
   return (
@@ -709,9 +713,9 @@ export const ServicesManagementPage: React.FC = () => {
           onChange={e => setStatusFilter(e.target.value)}
           className="px-3 py-2 border border-gray-200 rounded-xl text-xs font-semibold bg-gray-50 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
         >
-          <option value="all">⚡ All Statuses</option>
-          <option value="active">Active Only</option>
-          <option value="inactive">Inactive / Paused</option>
+          <option value="all">⚡ All Statuses ({services.length})</option>
+          <option value="active">Active Only ({activeCount})</option>
+          <option value="inactive">Inactive / Paused ({inactiveCount})</option>
         </select>
 
         <button
