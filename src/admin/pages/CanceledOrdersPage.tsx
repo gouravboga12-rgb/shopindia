@@ -350,7 +350,11 @@ export const CanceledOrdersPage: React.FC = () => {
                   const isPrepaid = order.paymentMethod === 'razorpay' || order.paymentMethod === 'online';
                   const isRefunded = order.paymentStatus === 'refunded';
                   const cleanPhone = (order.customer?.phone || '').replace(/\D/g, '');
-                  const waPhone = cleanPhone.length === 10 ? `91${cleanPhone}` : cleanPhone;
+                  const waPhone = cleanPhone.length === 12 && cleanPhone.startsWith('91')
+                    ? cleanPhone
+                    : cleanPhone.length >= 10
+                    ? `91${cleanPhone.slice(-10)}`
+                    : cleanPhone;
                   const waMessage = encodeURIComponent(
                     `Hello ${order.customer?.name || 'Customer'}, regarding your ShopIndia order #${order.orderNumber}: The store was unable to fulfill your items (${order.refundReason || 'Out of stock'}). ${isPrepaid ? (isRefunded ? 'Your refund has already been initiated via Razorpay.' : 'We are processing your refund immediately back to your original payment method.') : 'No payment was deducted since it was Cash on Delivery.'} If you need assistance, please reply to this message.`
                   );
@@ -377,10 +381,16 @@ export const CanceledOrdersPage: React.FC = () => {
                             className={`text-[9.5px] font-extrabold uppercase px-2 py-0.5 rounded-full ${
                               order.type === 'quick_commerce'
                                 ? 'bg-orange-100 text-orange-800'
+                                : ['hvac', 'hvac_service', 'services'].includes(String(order.type || '').toLowerCase())
+                                ? 'bg-purple-100 text-purple-800'
                                 : 'bg-blue-100 text-blue-800'
                             }`}
                           >
-                            {order.type === 'quick_commerce' ? '⚡ Quick (10-Min)' : '🇮🇳 Shop India'}
+                            {order.type === 'quick_commerce'
+                              ? '⚡ Quick (10-Min)'
+                              : ['hvac', 'hvac_service', 'services'].includes(String(order.type || '').toLowerCase())
+                              ? '🔧 Services'
+                              : '🇮🇳 Shop India'}
                           </span>
                         </div>
                         {order.items && order.items.length > 0 && (

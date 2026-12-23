@@ -12,7 +12,7 @@ router.use(verifyToken, requirePermission('manage_orders'));
 /** GET /api/admin/orders — FR-05.3: Monitor all orders */
 router.get('/', async (req, res) => {
   try {
-    const { status, type, vendorId, page = 1, limit = 20 } = req.query;
+    const { status, type, vendorId, page = 1, limit = 200 } = req.query;
     const where = {};
     if (status)   where.status   = status;
     if (type)     where.type     = type;
@@ -23,8 +23,8 @@ router.get('/', async (req, res) => {
       where.branchId = req.user.branchId;
     }
 
-    const pageNum = Number(page);
-    const limitNum = Number(limit);
+    const pageNum = Math.max(1, Number(page) || 1);
+    const limitNum = Math.min(2000, Math.max(1, Number(limit) || 200));
 
     const [orders, total] = await Promise.all([
       prisma.order.findMany({

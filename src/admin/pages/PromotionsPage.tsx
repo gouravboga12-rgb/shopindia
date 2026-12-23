@@ -116,9 +116,15 @@ export const PromotionsPage: React.FC = () => {
         }
         const adminProds = productsRes?.products || [];
         const sfProds = Array.isArray(storefrontProds) ? storefrontProds : (storefrontProds as any)?.products || [];
+        const sfById = new Map<string, any>();
+        for (const sp of sfProds) {
+          if (sp?.id) sfById.set(sp.id, sp);
+        }
         const prodMap = new Map();
         for (const p of [...adminProds, ...sfProds]) {
-          if (p?.id && !prodMap.has(p.id)) prodMap.set(p.id, p);
+          if (!p?.id || prodMap.has(p.id)) continue;
+          const sf = sfById.get(p.id);
+          prodMap.set(p.id, sf ? { ...p, storefrontPrice: sf.price, originalPrice: sf.originalPrice ?? p.mrp } : p);
         }
         setAllProducts(Array.from(prodMap.values()));
       })
@@ -915,7 +921,9 @@ export const PromotionsPage: React.FC = () => {
 
                         <div className="flex items-center gap-4">
                           <div className="text-right">
-                            <div className="font-bold text-xs text-slate-900">₹{(p.basePrice || p.price || 0).toLocaleString('en-IN')}</div>
+                            <div className="font-bold text-xs text-slate-900">
+                              ₹{Number(p.storefrontPrice ?? p.price ?? p.basePrice ?? 0).toLocaleString('en-IN')}
+                            </div>
                             {discount > 0 ? (
                               <span className="text-[10px] font-black text-orange-600 bg-orange-50 px-2 py-0.5 rounded-full border border-orange-200/60">
                                 {discount}% OFF

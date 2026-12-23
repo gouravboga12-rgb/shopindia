@@ -343,7 +343,7 @@ export const VendorSettings: React.FC = () => {
             Store Settings & GPS Location
           </h1>
           <p className="text-sm text-gray-500 mt-1">
-            Manage your store's storefront visibility, GPS delivery radius for 10-min Quick Commerce, and audited payout details.
+            Manage your store's storefront visibility, GPS address & coordinates, and audited payout details.
           </p>
         </div>
 

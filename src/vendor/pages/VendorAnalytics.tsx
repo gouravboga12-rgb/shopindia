@@ -5,7 +5,7 @@ import { Award, ArrowUpRight, Download, Calendar } from 'lucide-react';
 export const VendorAnalytics: React.FC = () => {
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
-  const [period, setPeriod] = useState<string>('30d');
+  const [period, setPeriod] = useState<string>('monthly');
   const [startDate, setStartDate] = useState<string>('');
   const [endDate, setEndDate] = useState<string>('');
 
@@ -66,7 +66,7 @@ export const VendorAnalytics: React.FC = () => {
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-gray-900">Vendor Sales Analytics</h1>
-          <p className="text-sm text-gray-500">Track revenue performance, top products, and daily sales trends (FR-02.4)</p>
+          <p className="text-sm text-gray-500">Track revenue performance, top products, and daily sales trends</p>
         </div>
 
         <div className="flex flex-wrap items-center gap-3 bg-white p-3 rounded-2xl border border-gray-100 shadow-sm">

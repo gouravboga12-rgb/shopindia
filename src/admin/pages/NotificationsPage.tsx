@@ -47,6 +47,10 @@ export const NotificationsPage: React.FC = () => {
   };
 
   useEffect(() => {
+    loadHistory();
+  }, []);
+
+  useEffect(() => {
     if (activeTab === 'history') {
       loadHistory();
     }

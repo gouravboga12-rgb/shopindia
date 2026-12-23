@@ -888,10 +888,21 @@ export const VendorProducts: React.FC = () => {
                           {p.variants.map((v: any) => {
                             const vKey = `${p.id || p._id}:${v.id}`;
                             const vStock = Number(v.stock ?? 0);
+                            const vLabel = v.colorName
+                              ? (String(v.colorName).toLowerCase() === String(v.name || '').toLowerCase()
+                                  ? v.colorName
+                                  : `${v.colorName} • ${v.name}`)
+                              : v.name;
                             return (
                               <div key={v.id} className="flex items-center justify-between gap-2 bg-gray-50 border border-gray-200 rounded-lg px-2 py-1">
-                                <span className="text-[11px] font-bold text-gray-700 truncate max-w-[90px]" title={v.name}>
-                                  {v.name}
+                                <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-gray-700 truncate max-w-[140px]" title={vLabel}>
+                                  {v.colorName && (
+                                    <span
+                                      className="w-2.5 h-2.5 rounded-full border border-gray-300 shrink-0 inline-block"
+                                      style={{ backgroundColor: v.colorHex || '#64748b' }}
+                                    />
+                                  )}
+                                  <span className="truncate">{vLabel}</span>
                                 </span>
                                 <div className="inline-flex items-center gap-1">
                                   <button
@@ -1400,7 +1411,11 @@ export const VendorProducts: React.FC = () => {
                 </div>
               </div>
 
-              {hasVariants && !hasColorVariants ? (
+              {hasVariants && hasColorVariants ? (
+                <div className="p-3 rounded-xl bg-indigo-50/70 border border-indigo-200 text-xs font-semibold text-indigo-800">
+                  Prices, MRPs, and stock for each color &times; size combination are configured inside the <strong>Color Variants</strong> section below.
+                </div>
+              ) : hasVariants && !hasColorVariants ? (
                 <div className="space-y-3">
                   {/* Channel & Category-Aware Presets + Custom Button */}
                   <div>

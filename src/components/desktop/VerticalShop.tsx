@@ -68,6 +68,7 @@ export const VerticalShop: React.FC = () => {
   });
 
   const normalizeBrand = (str: string) => str.trim().toLowerCase().replace(/[^a-z0-9]/g, '');
+const FALLBACK_PRODUCT_IMG = "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 200'><rect width='200' height='200' fill='%23F1F5F9'/><text x='100' y='106' text-anchor='middle' fill='%2394A3B8' font-family='Arial,sans-serif' font-size='14' font-weight='700'>No Image</text></svg>";
 
   useEffect(() => {
     // 1. Fetch active ShopIndia banners for the carousel
@@ -512,8 +513,9 @@ export const VerticalShop: React.FC = () => {
                     {/* Uniform Image Frame */}
                     <div className="w-full h-[140px] flex items-center justify-center bg-slate-50/80 rounded-xl p-3 relative overflow-hidden mb-2 border border-slate-100">
                       <img
-                        src={product.image}
+                        src={product.image || FALLBACK_PRODUCT_IMG}
                         alt={product.title}
+                        onError={(e) => { e.currentTarget.src = FALLBACK_PRODUCT_IMG; }}
                         className={`max-h-full max-w-full object-contain group-hover:scale-105 transition-transform duration-500 ease-out mix-blend-multiply ${outOfStock ? 'opacity-50 grayscale-[35%]' : ''}`}
                       />
                       {outOfStock ? (
@@ -533,6 +535,30 @@ export const VerticalShop: React.FC = () => {
                         <h4 className="text-xs font-bold text-brand-graphite line-clamp-2 leading-snug group-hover:text-brand-blue transition-colors font-heading min-h-[32px]">
                           {product.title}
                         </h4>
+                        {Array.isArray(product.variants) && (() => {
+                          const colors = Array.from(
+                            new Map(
+                              product.variants
+                                .filter((v: any) => v.colorName)
+                                .map((v: any) => [String(v.colorName).toLowerCase(), v.colorHex || '#64748b'])
+                            ).entries()
+                          );
+                          if (colors.length < 2) return null;
+                          return (
+                            <div className="flex items-center gap-1 mt-1">
+                              {colors.slice(0, 5).map(([cKey, cHex]) => (
+                                <span
+                                  key={cKey}
+                                  className="w-2.5 h-2.5 rounded-full border border-slate-300 inline-block"
+                                  style={{ backgroundColor: cHex as string }}
+                                />
+                              ))}
+                              {colors.length > 5 && (
+                                <span className="text-[9px] font-bold text-slate-400">+{colors.length - 5}</span>
+                              )}
+                            </div>
+                          );
+                        })()}
                         <div className="flex items-center gap-1.5 mt-1.5 leading-none font-numbers">
                           <div className="flex items-center gap-0.5 bg-emerald-50 border border-emerald-200/60 text-emerald-700 font-extrabold text-[10px] px-1.5 py-0.5 rounded">
                             <span>{product.rating}</span>
@@ -714,8 +740,9 @@ export const VerticalShop: React.FC = () => {
                       {/* Editorial zoom wrapper */}
                       <div className="w-full max-w-[120px] h-[120px] flex items-center justify-center mb-3 bg-slate-50/50 rounded-full p-4 relative overflow-hidden group-hover:bg-slate-100/50 transition-colors">
                         <img
-                          src={product.image}
+                          src={product.image || FALLBACK_PRODUCT_IMG}
                           alt={product.title}
+                          onError={(e) => { e.currentTarget.src = FALLBACK_PRODUCT_IMG; }}
                           className="max-h-full max-w-full object-contain group-hover:scale-110 transition-transform duration-500 ease-out mix-blend-multiply"
                         />
                       </div>
@@ -823,8 +850,9 @@ export const VerticalShop: React.FC = () => {
 
                             <div className="w-full aspect-[4/3] flex items-center justify-center relative overflow-hidden bg-slate-50/50 p-6 border-b border-brand-border/30">
                               <img
-                                src={product.image}
+                                src={product.image || FALLBACK_PRODUCT_IMG}
                                 alt={product.title}
+                                onError={(e) => { e.currentTarget.src = FALLBACK_PRODUCT_IMG; }}
                                 className={`max-h-full max-w-full object-contain group-hover:scale-105 transition-transform duration-500 ease-out mix-blend-multiply ${outOfStock ? 'opacity-50 grayscale-[35%]' : ''}`}
                               />
                               {outOfStock ? (

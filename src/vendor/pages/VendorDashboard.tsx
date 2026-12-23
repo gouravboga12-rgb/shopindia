@@ -69,7 +69,7 @@ export const VendorDashboard: React.FC = () => {
           </div>
           <div>
             <p className="text-xs text-gray-400 font-semibold uppercase">Wallet Balance</p>
-            <p className="text-2xl font-bold text-gray-900 font-numbers">₹{wallet?.walletBalance || 0}</p>
+            <p className="text-2xl font-bold text-gray-900 font-numbers">₹{Number(wallet?.walletBalance ?? wallet?.pendingFromShopIndia ?? 0).toLocaleString('en-IN')}</p>
           </div>
         </div>
       </div>

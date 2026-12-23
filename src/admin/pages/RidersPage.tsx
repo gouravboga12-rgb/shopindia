@@ -166,12 +166,22 @@ export const RidersPage: React.FC = () => {
     }
   };
 
-  // Derive unique cities from rider data
+  // Derive unique clean city names from rider data
+  const IGNORED_CITY_TOKENS = new Set([
+    'india', 'karnataka', 'telangana', 'andhra pradesh', 'maharashtra',
+    'tamil nadu', 'kerala', 'delhi', 'gujarat', 'west bengal',
+    'rajasthan', 'uttar pradesh', 'madhya pradesh', 'bihar', 'punjab',
+  ]);
   const cities = Array.from(new Set(riders.map(r => {
-    const rawCity = r.branch?.city || r.riderProfile?.branch?.city || r.riderProfile?.address || '';
-    if (!rawCity) return null;
-    const parts = rawCity.split(',');
-    return parts[parts.length - 1]?.trim() || rawCity.trim();
+    const branchCity = (r.branch?.city || r.riderProfile?.branch?.city || '').trim();
+    if (branchCity) return branchCity;
+    const rawAddr = (r.riderProfile?.address || '').trim();
+    if (!rawAddr) return null;
+    const cleanedParts = rawAddr
+      .split(',')
+      .map((s: string) => s.replace(/\s*-?\s*\b\d{6}\b\s*/g, '').trim())
+      .filter((s: string) => s.length >= 3 && !/^\d+$/.test(s) && !IGNORED_CITY_TOKENS.has(s.toLowerCase()));
+    return cleanedParts[cleanedParts.length - 1] || null;
   }).filter(Boolean))) as string[];
 
   const filtered = riders.filter(r => {
@@ -440,7 +450,9 @@ export const RidersPage: React.FC = () => {
 
                   {/* Wallet / Payout */}
                   <td className="px-5 py-4">
-                    <p className="font-numbers font-bold text-gray-900">₹{profile?.walletBalance || 0}</p>
+                    <p className="font-numbers font-bold text-gray-900">
+                      {(profile?.walletBalance || 0) < 0 ? '-₹' : '₹'}{Math.abs(profile?.walletBalance || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+                    </p>
                     {profile?.walletBalance > 0 && (
                       <button
                         type="button"

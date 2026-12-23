@@ -41,6 +41,7 @@ const BRAND_LOGOS: Record<string, string> = {
 };
 
 const normalizeBrand = (str: string) => str.trim().toLowerCase().replace(/[^a-z0-9]/g, '');
+const FALLBACK_PRODUCT_IMG = "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 200'><rect width='200' height='200' fill='%23F1F5F9'/><text x='100' y='106' text-anchor='middle' fill='%2394A3B8' font-family='Arial,sans-serif' font-size='14' font-weight='700'>No Image</text></svg>";
 
 export const VerticalShopMobile: React.FC = () => {
   const { navigateTo, setSearchQuery, addToCart } = useApp();
@@ -529,7 +530,12 @@ export const VerticalShopMobile: React.FC = () => {
 
                   <div>
                     <div className="w-full aspect-[5/4] border border-brand-border/50 rounded-xl flex items-center justify-center p-1.5 bg-slate-50/60 mb-2 overflow-hidden relative">
-                      <img src={product.image} alt={product.title} className={`max-h-full max-w-full object-contain ${dealOutOfStock ? 'opacity-50 grayscale-[35%]' : ''}`} />
+                      <img
+                        src={product.image || FALLBACK_PRODUCT_IMG}
+                        alt={product.title}
+                        onError={(e) => { e.currentTarget.src = FALLBACK_PRODUCT_IMG; }}
+                        className={`max-h-full max-w-full object-contain ${dealOutOfStock ? 'opacity-50 grayscale-[35%]' : ''}`}
+                      />
                       {dealOutOfStock && (
                         <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-red-600 text-white text-[8.5px] font-black uppercase tracking-wider">
                           Out of Stock
@@ -746,7 +752,12 @@ export const VerticalShopMobile: React.FC = () => {
 
                       {/* Image panel */}
                       <div className="w-full aspect-[5/4] flex items-center justify-center mb-2 bg-white rounded-[16px] overflow-hidden shadow-sm border border-brand-border/60 relative">
-                        <img src={product.image} alt={product.title} className={`max-h-full max-w-full object-contain ${outOfStock ? 'opacity-50 grayscale-[35%]' : ''}`} />
+                        <img
+                          src={product.image || FALLBACK_PRODUCT_IMG}
+                          alt={product.title}
+                          onError={(e) => { e.currentTarget.src = FALLBACK_PRODUCT_IMG; }}
+                          className={`max-h-full max-w-full object-contain ${outOfStock ? 'opacity-50 grayscale-[35%]' : ''}`}
+                        />
                         {outOfStock ? (
                           <span className="absolute bottom-1.5 left-1.5 px-2 py-0.5 rounded-md bg-red-600 text-white text-[9px] font-black uppercase tracking-wider shadow-xs">
                             Out of Stock

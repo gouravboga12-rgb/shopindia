@@ -706,7 +706,7 @@ export const PricingSettingsPage: React.FC = () => {
                           <input
                             type="number"
                             min={slab.minPrice + 1}
-                            step={500}
+                            step={1}
                             value={slab.maxPrice ?? ''}
                             onChange={e => updateSlabList(setShopSlabs, idx, 'maxPrice', e.target.value)}
                             className="w-full px-2.5 py-1.5 bg-white border border-indigo-200 rounded-xl font-bold text-gray-900 font-numbers focus:ring-2 focus:ring-indigo-500 focus:outline-none"
@@ -1113,7 +1113,7 @@ export const PricingSettingsPage: React.FC = () => {
                           <input
                             type="number"
                             min={slab.minPrice + 1}
-                            step={500}
+                            step={1}
                             value={slab.maxPrice ?? ''}
                             onChange={e => updateSlabList(setQuickSlabs, idx, 'maxPrice', e.target.value)}
                             className="w-full px-2.5 py-1.5 bg-white border border-amber-200 rounded-xl font-bold text-gray-900 font-numbers focus:ring-2 focus:ring-amber-500 focus:outline-none"

@@ -57,7 +57,10 @@ router.get('/', async (req, res) => {
     // 1. Fetch ALL delivered orders for this vendor (Strictly delivered; no cancelled/refunded)
     const allDeliveredOrders = await prisma.order.findMany({
       where: {
-        vendorId,
+        OR: [
+          { vendorId },
+          { items: { some: { vendorId } } },
+        ],
         status: 'delivered',
       },
       include: {
@@ -70,6 +73,7 @@ router.get('/', async (req, res) => {
             price: true,
             vendorPrice: true,
             productId: true,
+            vendorId: true,
           }
         }
       },
@@ -85,10 +89,11 @@ router.get('/', async (req, res) => {
       orderBy: { requestedAt: 'desc' }
     });
 
-    // Calculate all-time earned from delivered items (Vendor Net: 100% of vendor item price)
+    // Calculate all-time earned from delivered items belonging to this vendor
     let allTimeEarned = 0;
     const formattedOrders = allDeliveredOrders.map(o => {
-      const orderTotal = o.items.reduce((sum, it) => {
+      const vendorItems = o.items.filter(it => it.vendorId === vendorId || (!it.vendorId && o.vendorId === vendorId));
+      const orderTotal = vendorItems.reduce((sum, it) => {
         const itemVal = (it.vendorPrice != null ? it.vendorPrice : (it.price || 0)) * (it.quantity || 1);
         return sum + itemVal;
       }, 0);
@@ -101,7 +106,7 @@ router.get('/', async (req, res) => {
         date: o.createdAt,
         customerName: o.customer?.name || 'Customer',
         customerPhone: o.customer?.phone || '',
-        items: o.items.map(it => ({
+        items: vendorItems.map(it => ({
           name: it.name,
           quantity: it.quantity,
           unitPrice: it.vendorPrice != null ? it.vendorPrice : it.price,
@@ -122,17 +127,23 @@ router.get('/', async (req, res) => {
         pendingPayoutsSum += p.amount;
       }
 
-      // Extract payment mode & clean UTR
+      // Extract payment mode: explicit mode in notes takes precedence over bankSnapshot
       let paymentMode = 'Bank Transfer';
       const notesLower = (p.notes || '').toLowerCase();
-      if (notesLower.includes('upi') || (p.bankSnapshot && p.bankSnapshot.upiId)) {
+      if (notesLower.includes('bank transfer') || notesLower.includes('neft') || notesLower.includes('imps') || notesLower.includes('rtgs')) {
+        paymentMode = 'Bank Transfer';
+      } else if (notesLower.includes('upi')) {
+        paymentMode = 'UPI Transfer';
+      } else if (p.bankSnapshot && p.bankSnapshot.accountNumber) {
+        paymentMode = 'Bank Transfer';
+      } else if (p.bankSnapshot && p.bankSnapshot.upiId) {
         paymentMode = 'UPI Transfer';
       }
 
       // Clean UTR
       let utr = p.razorpayPayoutId || '';
       if (!utr && p.notes) {
-        const utrMatch = p.notes.match(/UTR[:\s]+([A-Za-z0-9_-]+)/i);
+        const utrMatch = p.notes.match(/(?:UTR|Ref|TXN)[:\s#]+([A-Za-z0-9_-]+)/i);
         if (utrMatch) utr = utrMatch[1];
       }
 
@@ -153,8 +164,9 @@ router.get('/', async (req, res) => {
       };
     });
 
-    // Pending from Shop India = All delivered sales minus all completed payouts
-    const pendingFromShopIndia = Math.max(0, Math.round((allTimeEarned - allTimeCleared) * 100) / 100);
+    // Authoritative wallet balance synced with Super Admin Accounts & Payouts
+    const authoritativeBalance = Math.max(0, Math.round(Number(vendor.walletBalance || 0) * 100) / 100);
+    const pendingFromShopIndia = authoritativeBalance;
 
     // Link orders with payout status
     let remainingClearedPool = allTimeCleared;
@@ -197,6 +209,7 @@ router.get('/', async (req, res) => {
 
     res.json({
       success: true,
+      walletBalance: authoritativeBalance,
       pendingFromShopIndia,
       totalClearedByAdmin: Math.round(allTimeCleared * 100) / 100,
       totalDeliveredEarnings: Math.round(allTimeEarned * 100) / 100,
@@ -244,29 +257,16 @@ router.post('/withdraw', async (req, res) => {
     });
     if (!vendor) return res.status(404).json({ error: 'Vendor not found.' });
 
-    // Calculate pending from Shop India
-    const allDeliveredOrders = await prisma.order.findMany({
-      where: { vendorId: vendor.id, status: 'delivered' },
-      include: { items: true }
-    });
     const allPayouts = await prisma.payoutRequest.findMany({
       where: { partyType: 'VENDOR', partyId: vendor.id }
     });
 
-    const totalEarned = allDeliveredOrders.reduce((sum, o) => {
-      const itTot = o.items.reduce((s, it) => s + ((it.vendorPrice != null ? it.vendorPrice : (it.price || 0)) * it.quantity), 0);
-      return sum + itTot;
-    }, 0);
-
-    const totalCleared = allPayouts
-      .filter(p => p.status === 'completed')
-      .reduce((sum, p) => sum + p.amount, 0);
-
+    const authoritativeBalance = Math.max(0, Math.round(Number(vendor.walletBalance || 0) * 100) / 100);
     const totalPendingPayouts = allPayouts
       .filter(p => p.status === 'pending' || p.status === 'approved')
       .reduce((sum, p) => sum + p.amount, 0);
 
-    const availableForWithdrawal = Math.max(0, totalEarned - totalCleared - totalPendingPayouts);
+    const availableForWithdrawal = Math.max(0, Math.round((authoritativeBalance - totalPendingPayouts) * 100) / 100);
 
     if (withdrawAmount > availableForWithdrawal) {
       return res.status(400).json({

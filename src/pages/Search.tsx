@@ -18,6 +18,8 @@ const normalizeText = (s?: string | null) =>
 const stripPunct = (s?: string | null) =>
   normalizeText(s).replace(/[^a-z0-9\s]/g, '');
 
+const FALLBACK_PRODUCT_IMG = "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 200'><rect width='200' height='200' fill='%23F1F5F9'/><text x='100' y='106' text-anchor='middle' fill='%2394A3B8' font-family='Arial,sans-serif' font-size='14' font-weight='700'>No Image</text></svg>";
+
 export const SearchPage: React.FC = () => {
   const { currentVertical, searchQuery, setSearchQuery, navigateTo, addToCart } = useApp();
   const { wishlist, toggleWishlist: customerToggleWishlist } = useCustomer();
@@ -368,7 +370,12 @@ export const SearchPage: React.FC = () => {
                     </motion.button>
 
                     <div className="w-full aspect-square flex items-center justify-center mb-5 bg-brand-elevated rounded-card border border-brand-border/40 p-2 overflow-hidden shadow-soft relative">
-                      <img src={product.image} alt={product.title} className={`max-h-full max-w-full object-contain group-hover:scale-105 transition-transform duration-300 ${outOfStock ? 'opacity-50 grayscale-[35%]' : ''}`} />
+                      <img
+                        src={product.image || FALLBACK_PRODUCT_IMG}
+                        alt={product.title}
+                        onError={(e) => { e.currentTarget.src = FALLBACK_PRODUCT_IMG; }}
+                        className={`max-h-full max-w-full object-contain group-hover:scale-105 transition-transform duration-300 ${outOfStock ? 'opacity-50 grayscale-[35%]' : ''}`}
+                      />
                       {outOfStock && (
                         <span className="absolute bottom-2.5 left-2.5 px-2.5 py-1 rounded-md bg-red-600 text-white text-[10px] font-black uppercase tracking-wider shadow-sm">
                           Out of Stock
@@ -378,6 +385,30 @@ export const SearchPage: React.FC = () => {
                     <h3 className="text-xs font-bold text-brand-graphite line-clamp-2 leading-relaxed mb-2.5 min-h-[36px] group-hover:text-brand-blue transition-colors font-heading">
                       {product.title}
                     </h3>
+                    {Array.isArray(product.variants) && (() => {
+                      const colors = Array.from(
+                        new Map(
+                          product.variants
+                            .filter((v: any) => v.colorName)
+                            .map((v: any) => [String(v.colorName).toLowerCase(), v.colorHex || '#64748b'])
+                        ).entries()
+                      );
+                      if (colors.length < 2) return null;
+                      return (
+                        <div className="flex items-center gap-1.5 mb-2">
+                          {colors.slice(0, 5).map(([cKey, cHex]) => (
+                            <span
+                              key={cKey}
+                              className="w-3 h-3 rounded-full border border-slate-300 inline-block"
+                              style={{ backgroundColor: cHex as string }}
+                            />
+                          ))}
+                          {colors.length > 5 && (
+                            <span className="text-[10px] font-bold text-slate-400">+{colors.length - 5}</span>
+                          )}
+                        </div>
+                      );
+                    })()}
                     <div className="flex items-center gap-2 mb-3 mt-auto leading-none">
                       <div className="flex items-center gap-0.5 bg-brand-green text-white font-extrabold text-xs px-1.5 py-0.5 rounded shadow-soft font-numbers">
                         <span>{product.rating}</span>
@@ -492,7 +523,12 @@ export const SearchPage: React.FC = () => {
                   </motion.button>
 
                   <div className="w-full aspect-square flex items-center justify-center mb-2.5 bg-brand-elevated rounded-[20px] p-1.5 overflow-hidden shadow-soft border border-brand-border/40 relative">
-                    <img src={product.image} alt={product.title} className={`max-h-full max-w-full object-contain ${outOfStock ? 'opacity-50 grayscale-[35%]' : ''}`} />
+                    <img
+                      src={product.image || FALLBACK_PRODUCT_IMG}
+                      alt={product.title}
+                      onError={(e) => { e.currentTarget.src = FALLBACK_PRODUCT_IMG; }}
+                      className={`max-h-full max-w-full object-contain ${outOfStock ? 'opacity-50 grayscale-[35%]' : ''}`}
+                    />
                     {outOfStock && (
                       <span className="absolute bottom-1.5 left-1.5 px-2 py-0.5 rounded-md bg-red-600 text-white text-[9px] font-black uppercase tracking-wider shadow-xs">
                         Out of Stock
@@ -502,6 +538,30 @@ export const SearchPage: React.FC = () => {
                   <h3 className="text-xs font-bold text-brand-graphite line-clamp-2 leading-snug mb-1 min-h-[30px] font-heading">
                     {product.title}
                   </h3>
+                  {Array.isArray(product.variants) && (() => {
+                    const colors = Array.from(
+                      new Map(
+                        product.variants
+                          .filter((v: any) => v.colorName)
+                          .map((v: any) => [String(v.colorName).toLowerCase(), v.colorHex || '#64748b'])
+                      ).entries()
+                    );
+                    if (colors.length < 2) return null;
+                    return (
+                      <div className="flex items-center gap-1 mb-1">
+                        {colors.slice(0, 5).map(([cKey, cHex]) => (
+                          <span
+                            key={cKey}
+                            className="w-2.5 h-2.5 rounded-full border border-slate-300 inline-block"
+                            style={{ backgroundColor: cHex as string }}
+                          />
+                        ))}
+                        {colors.length > 5 && (
+                          <span className="text-[9px] font-bold text-slate-400">+{colors.length - 5}</span>
+                        )}
+                      </div>
+                    );
+                  })()}
                   <div className="flex items-center gap-1.5 mb-1.5 mt-auto leading-none">
                     <div className="flex items-center gap-0.5 bg-brand-green text-white font-extrabold text-xs px-1.5 py-0.5 rounded shadow-soft font-numbers">
                       <span>{product.rating}</span>

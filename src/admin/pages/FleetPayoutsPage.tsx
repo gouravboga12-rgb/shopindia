@@ -225,7 +225,10 @@ export const FleetPayoutsPage: React.FC<FleetPayoutsPageProps> = ({ onOpenStatem
     }
   };
 
-  const formatINR = (val?: number) => `₹${(val || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
+  const formatINR = (val?: number) => {
+    const n = Number(val || 0);
+    return `${n < 0 ? '-₹' : '₹'}${Math.abs(n).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
+  };
 
   const getStatusBadge = (status: string, notes?: string) => {
     const isRegionalVerified = notes?.includes('[Regional Verification');
@@ -522,7 +525,12 @@ export const FleetPayoutsPage: React.FC<FleetPayoutsPageProps> = ({ onOpenStatem
                         {/* Dynamic Quick Call / WhatsApp / KYC Inspector Buttons */}
                         {(() => {
                           const contactPhone = user?.phone || rider?.user?.phone || (rider as any)?.phone;
-                          const cleanDigits = contactPhone ? contactPhone.replace(/\D/g, '').slice(-10) : '';
+                          const rawDigits = contactPhone ? contactPhone.replace(/\D/g, '') : '';
+                          const waPhone = rawDigits.length === 12 && rawDigits.startsWith('91')
+                            ? rawDigits
+                            : rawDigits.length >= 10
+                            ? `91${rawDigits.slice(-10)}`
+                            : rawDigits;
                           return (
                             <div className="flex items-center gap-1.5 mt-2 flex-wrap">
                               {contactPhone ? (
@@ -536,7 +544,7 @@ export const FleetPayoutsPage: React.FC<FleetPayoutsPageProps> = ({ onOpenStatem
                                     <span>Call</span>
                                   </a>
                                   <a
-                                    href={`https://wa.me/91${cleanDigits}?text=${encodeURIComponent(`Hello ${user?.name || 'Partner'}, regarding your ShopIndia payout request of ₹${req.amount}...`)}`}
+                                    href={`https://wa.me/${waPhone}?text=${encodeURIComponent(`Hello ${user?.name || 'Partner'}, regarding your ShopIndia payout request of ₹${req.amount}...`)}`}
                                     target="_blank"
                                     rel="noreferrer"
                                     className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-[10.5px] font-bold transition-colors"

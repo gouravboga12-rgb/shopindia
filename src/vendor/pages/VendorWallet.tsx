@@ -533,6 +533,8 @@ export const VendorWallet: React.FC = () => {
                               <span className="text-[9.5px] text-emerald-700 font-sans font-bold">Copied!</span>
                             )}
                           </div>
+                        ) : p.status === 'completed' ? (
+                          <span className="text-emerald-700 font-mono text-[11px] font-semibold">Settled</span>
                         ) : (
                           <span className="text-gray-400 font-mono italic">Pending UTR</span>
                         )}

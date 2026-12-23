@@ -26,7 +26,7 @@ export const OrdersPage: React.FC = () => {
 
   const load = () => {
     setLoading(true);
-    api.get<{ orders: any[] }>('/api/admin/orders')
+    api.get<{ orders: any[] }>('/api/admin/orders?limit=500')
       .then(d => setOrders(d.orders || []))
       .catch(console.error)
       .finally(() => setLoading(false));

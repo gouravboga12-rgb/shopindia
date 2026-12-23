@@ -824,7 +824,11 @@ export const CODSettingsPage: React.FC = () => {
                   <tbody className="divide-y divide-slate-100">
                     {filteredRiders.map((r) => {
                       const cleanPhone = (r.phone || '').replace(/\D/g, '');
-                      const waPhone = cleanPhone.length === 10 ? `91${cleanPhone}` : cleanPhone;
+                      const waPhone = cleanPhone.length === 12 && cleanPhone.startsWith('91')
+                        ? cleanPhone
+                        : cleanPhone.length >= 10
+                        ? `91${cleanPhone.slice(-10)}`
+                        : cleanPhone;
                       const waMsg = encodeURIComponent(
                         `Hi ${r.name}, this is ShopIndia Operations. You have an outstanding cash due of ₹${(r.codCashFloat || 0).toLocaleString('en-IN')} (Wallet: ₹${(r.walletBalance || 0).toLocaleString('en-IN')}). Please complete more delivery rides today to offset this balance, or your account may be temporarily paused. Thank you!`
                       );
@@ -856,7 +860,7 @@ export const CODSettingsPage: React.FC = () => {
                                 ? 'bg-red-50 text-red-700 border border-red-200'
                                 : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
                             }`}>
-                              ₹{(r.walletBalance || 0).toLocaleString('en-IN')} {(r.walletBalance || 0) < 0 ? 'DUE' : ''}
+                              {(r.walletBalance || 0) < 0 ? '-₹' : '₹'}{Math.abs(r.walletBalance || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })} {(r.walletBalance || 0) < 0 ? 'DUE' : ''}
                             </span>
                           </td>
 
