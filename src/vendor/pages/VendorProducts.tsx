@@ -720,25 +720,25 @@ export const VendorProducts: React.FC = () => {
       </div>
 
       {/* Two Prominent Clickable Sections / Channel Tabs */}
-      <div className="bg-white p-2 rounded-2xl border border-gray-100 shadow-sm flex flex-wrap gap-2">
+      <div className="bg-white p-2 rounded-2xl border border-gray-100 shadow-sm grid grid-cols-1 sm:grid-cols-2 lg:flex gap-2">
         <button
           onClick={() => setActiveTab('traditional')}
-          className={`flex-1 min-w-[200px] flex items-center justify-between px-5 py-3.5 rounded-xl font-bold text-sm transition-all cursor-pointer ${
+          className={`lg:flex-1 lg:min-w-[200px] flex items-center justify-between gap-2 px-4 sm:px-5 py-3 sm:py-3.5 rounded-xl font-bold text-sm transition-all cursor-pointer ${
             activeTab === 'traditional'
               ? 'bg-[#0F2C59] text-white shadow-md'
               : 'bg-gray-50 text-gray-700 hover:bg-gray-100'
           }`}
         >
-          <div className="flex items-center gap-2.5">
-            <ShoppingBag className="w-5 h-5 text-indigo-400" />
-            <div className="text-left">
-              <div className="leading-tight">Shop India Products</div>
-              <div className={`text-[11px] font-normal ${activeTab === 'traditional' ? 'text-gray-300' : 'text-gray-500'}`}>
+          <div className="flex items-center gap-2.5 min-w-0">
+            <ShoppingBag className="w-5 h-5 text-indigo-400 shrink-0" />
+            <div className="text-left min-w-0">
+              <div className="leading-tight truncate">Shop India Products</div>
+              <div className={`text-[11px] font-normal truncate ${activeTab === 'traditional' ? 'text-gray-300' : 'text-gray-500'}`}>
                 Courier &amp; Pan-India Delivery
               </div>
             </div>
           </div>
-          <span className={`px-2.5 py-0.5 rounded-full text-xs font-numbers font-black ${
+          <span className={`px-2.5 py-0.5 rounded-full text-xs font-numbers font-black shrink-0 ${
             activeTab === 'traditional' ? 'bg-white/20 text-white' : 'bg-gray-200 text-gray-700'
           }`}>
             {traditionalCount}
@@ -747,22 +747,22 @@ export const VendorProducts: React.FC = () => {
 
         <button
           onClick={() => setActiveTab('quick_commerce')}
-          className={`flex-1 min-w-[200px] flex items-center justify-between px-5 py-3.5 rounded-xl font-bold text-sm transition-all cursor-pointer ${
+          className={`lg:flex-1 lg:min-w-[200px] flex items-center justify-between gap-2 px-4 sm:px-5 py-3 sm:py-3.5 rounded-xl font-bold text-sm transition-all cursor-pointer ${
             activeTab === 'quick_commerce'
               ? 'bg-amber-500 text-white shadow-md'
               : 'bg-gray-50 text-gray-700 hover:bg-gray-100'
           }`}
         >
-          <div className="flex items-center gap-2.5">
-            <Zap className="w-5 h-5 text-yellow-200" />
-            <div className="text-left">
-              <div className="leading-tight">Quick Shopping</div>
-              <div className={`text-[11px] font-normal ${activeTab === 'quick_commerce' ? 'text-amber-100' : 'text-gray-500'}`}>
+          <div className="flex items-center gap-2.5 min-w-0">
+            <Zap className="w-5 h-5 text-yellow-200 shrink-0" />
+            <div className="text-left min-w-0">
+              <div className="leading-tight truncate">Quick Shopping</div>
+              <div className={`text-[11px] font-normal truncate ${activeTab === 'quick_commerce' ? 'text-amber-100' : 'text-gray-500'}`}>
                 Hyperlocal (10-20 Mins / 5-10 Km Radius)
               </div>
             </div>
           </div>
-          <span className={`px-2.5 py-0.5 rounded-full text-xs font-numbers font-black ${
+          <span className={`px-2.5 py-0.5 rounded-full text-xs font-numbers font-black shrink-0 ${
             activeTab === 'quick_commerce' ? 'bg-white/20 text-white' : 'bg-gray-200 text-gray-700'
           }`}>
             {quickCount}
@@ -771,7 +771,7 @@ export const VendorProducts: React.FC = () => {
 
         <button
           onClick={() => setActiveTab('all')}
-          className={`px-4 py-3.5 rounded-xl font-bold text-sm transition-all cursor-pointer ${
+          className={`sm:col-span-2 lg:col-span-1 lg:flex-none px-4 py-3 sm:py-3.5 rounded-xl font-bold text-sm transition-all cursor-pointer ${
             activeTab === 'all'
               ? 'bg-gray-900 text-white'
               : 'bg-gray-50 text-gray-600 hover:bg-gray-100'
@@ -782,8 +782,8 @@ export const VendorProducts: React.FC = () => {
       </div>
 
       {/* Search and Refresh Bar */}
-      <div className="flex items-center justify-between gap-3 bg-white p-3.5 rounded-2xl border border-gray-100 shadow-sm">
-        <div className="relative flex-1 max-w-md">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3 bg-white p-3.5 rounded-2xl border border-gray-100 shadow-sm">
+        <div className="relative w-full sm:flex-1 sm:max-w-md">
           <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
           <input
             value={q}
@@ -795,15 +795,15 @@ export const VendorProducts: React.FC = () => {
 
         <button
           onClick={load}
-          className="flex items-center gap-1.5 px-3.5 py-2 border border-gray-200 rounded-xl text-xs font-bold text-gray-600 hover:bg-gray-50 transition-colors"
+          className="flex items-center justify-center sm:justify-start gap-1.5 px-3.5 py-2 border border-gray-200 rounded-xl text-xs font-bold text-gray-600 hover:bg-gray-50 transition-colors cursor-pointer"
         >
           <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
           <span>Refresh</span>
         </button>
       </div>
 
-      {/* Products Table */}
-      <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
+      {/* Desktop Products Table (lg+) */}
+      <div className="hidden lg:block bg-white rounded-2xl border border-gray-100 shadow-sm overflow-x-auto">
         <table className="w-full text-sm text-left">
           <thead className="bg-gray-50/80 border-b border-gray-100 text-gray-600 text-xs uppercase tracking-wider font-semibold">
             <tr>
@@ -1016,12 +1016,223 @@ export const VendorProducts: React.FC = () => {
         </table>
       </div>
 
+      {/* Mobile & Tablet Product Cards (< lg) */}
+      <div className="lg:hidden">
+        {loading ? (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {Array.from({ length: 3 }).map((_, i) => (
+              <div key={i} className="bg-white rounded-2xl p-4 border border-gray-100 shadow-sm space-y-3">
+                <div className="h-12 skeleton-shimmer rounded-xl" />
+                <div className="h-10 skeleton-shimmer rounded-xl" />
+                <div className="h-9 skeleton-shimmer rounded-xl" />
+              </div>
+            ))}
+          </div>
+        ) : filtered.length === 0 ? (
+          <div className="bg-white rounded-2xl border border-gray-100 shadow-sm text-center py-12 px-4 text-gray-400">
+            <Package className="w-10 h-10 text-gray-300 mx-auto mb-2" />
+            <p className="font-medium text-gray-600">No products found in this section</p>
+            <p className="text-xs text-gray-400 mt-1">Tap &quot;+ Add Product&quot; above to list an item</p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {filtered.map(p => {
+              const isOut = p.isOutOfStock || p.stock <= 0;
+              const isQuick = p.fulfillmentType === 'quick_commerce';
+              const pid = p.id || p._id;
+              return (
+                <div key={`card-${pid}`} className="bg-white rounded-2xl border border-gray-100 shadow-sm p-3.5 sm:p-4 flex flex-col gap-3 min-w-0">
+                  {/* Card Top: Thumbnail + Title + Channel Pill */}
+                  <div className="flex items-start gap-3 min-w-0">
+                    {p.images?.[0]?.url ? (
+                      <img src={p.images[0].url} alt="" className="w-12 h-12 rounded-xl object-cover border border-gray-100 shrink-0 bg-gray-50" />
+                    ) : (
+                      <div className="w-12 h-12 rounded-xl bg-gray-100 flex items-center justify-center text-gray-400 shrink-0">
+                        <Package className="w-5 h-5" />
+                      </div>
+                    )}
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-start justify-between gap-2">
+                        <h3 className="font-bold text-gray-900 text-sm leading-snug line-clamp-2 min-w-0">{p.name}</h3>
+                        {isQuick ? (
+                          <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200 shrink-0">
+                            <Zap className="w-2.5 h-2.5 text-amber-600 fill-amber-600" />
+                            <span>Quick</span>
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-50 text-indigo-800 border border-indigo-200 shrink-0">
+                            <ShoppingBag className="w-2.5 h-2.5 text-indigo-600" />
+                            <span>Shop</span>
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-[11px] text-gray-500 mt-0.5 truncate">
+                        {p.brand ? `${p.brand} • ` : ''}{p.category?.name || 'Uncategorized'}
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Pricing Strip */}
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className="bg-gray-50 border border-gray-100 rounded-xl px-3 py-2 font-numbers">
+                      <span className="text-[10px] font-bold uppercase text-gray-400 block">Store Price</span>
+                      <span className="text-sm font-black text-gray-900">₹{p.basePrice}</span>
+                    </div>
+                    <div className="bg-emerald-50/70 border border-emerald-100 rounded-xl px-3 py-2 font-numbers">
+                      <span className="text-[10px] font-bold uppercase text-emerald-700/80 block">Net Payout</span>
+                      <span className="text-sm font-black text-emerald-800">₹{p.vendorPrice || p.basePrice}</span>
+                    </div>
+                  </div>
+
+                  {/* Stock Controls */}
+                  <div className="space-y-1.5 font-numbers">
+                    {Array.isArray(p.variants) && p.variants.length > 0 ? (
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between text-[10px] font-bold">
+                          <span className="text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded-full">
+                            {p.variants.length} pack / color variants
+                          </span>
+                          <span className="text-gray-500">Total: {p.stock} units</span>
+                        </div>
+                        <div className="space-y-1">
+                          {p.variants.map((v: any) => {
+                            const vKey = `${pid}:${v.id}`;
+                            const vStock = Number(v.stock ?? 0);
+                            const vLabel = v.colorName
+                              ? (String(v.colorName).toLowerCase() === String(v.name || '').toLowerCase()
+                                  ? v.colorName
+                                  : `${v.colorName} • ${v.name}`)
+                              : v.name;
+                            return (
+                              <div key={`m-${v.id}`} className="flex items-center justify-between gap-2 bg-gray-50 border border-gray-200 rounded-xl px-2.5 py-1.5 min-w-0">
+                                <span className="inline-flex items-center gap-1.5 text-xs font-bold text-gray-700 truncate min-w-0" title={vLabel}>
+                                  {v.colorName && (
+                                    <span
+                                      className="w-2.5 h-2.5 rounded-full border border-gray-300 shrink-0 inline-block"
+                                      style={{ backgroundColor: v.colorHex || '#64748b' }}
+                                    />
+                                  )}
+                                  <span className="truncate">{vLabel}</span>
+                                </span>
+                                <div className="inline-flex items-center gap-1 shrink-0">
+                                  <button
+                                    type="button"
+                                    disabled={stockSavingId === vKey || vStock <= 0}
+                                    onClick={() => updateStockCount(pid, vStock - 1, v.id)}
+                                    className="w-7 h-7 rounded-lg bg-white border border-gray-200 hover:bg-gray-100 text-gray-700 font-bold text-sm flex items-center justify-center cursor-pointer disabled:opacity-40"
+                                    title={`Decrease ${v.name} stock`}
+                                  >
+                                    −
+                                  </button>
+                                  <span className={`min-w-[30px] text-center text-xs font-bold ${vStock <= 0 ? 'text-red-600' : vStock <= 5 ? 'text-amber-700' : 'text-gray-800'}`}>
+                                    {vStock}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    disabled={stockSavingId === vKey}
+                                    onClick={() => updateStockCount(pid, vStock + 1, v.id)}
+                                    className="w-7 h-7 rounded-lg bg-white border border-gray-200 hover:bg-gray-100 text-gray-700 font-bold text-sm flex items-center justify-center cursor-pointer disabled:opacity-40"
+                                    title={`Increase ${v.name} stock`}
+                                  >
+                                    +
+                                  </button>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="inline-flex items-center gap-1.5 bg-gray-50 border border-gray-200 rounded-xl px-1.5 py-1">
+                          <button
+                            type="button"
+                            disabled={stockSavingId === pid || p.stock <= 0}
+                            onClick={() => updateStockCount(pid, (p.stock || 0) - 1)}
+                            className="w-7 h-7 rounded-lg bg-white border border-gray-200 hover:bg-gray-100 text-gray-700 font-bold text-sm flex items-center justify-center cursor-pointer disabled:opacity-40"
+                            title="Decrease stock"
+                          >
+                            −
+                          </button>
+                          <span className={`min-w-[52px] text-center text-xs font-bold ${isOut ? 'text-red-600' : p.stock <= 5 ? 'text-amber-700' : 'text-gray-800'}`}>
+                            {p.stock} units
+                          </span>
+                          <button
+                            type="button"
+                            disabled={stockSavingId === pid}
+                            onClick={() => updateStockCount(pid, (p.stock || 0) + 1)}
+                            className="w-7 h-7 rounded-lg bg-white border border-gray-200 hover:bg-gray-100 text-gray-700 font-bold text-sm flex items-center justify-center cursor-pointer disabled:opacity-40"
+                            title="Increase stock"
+                          >
+                            +
+                          </button>
+                        </div>
+                        {!isOut && p.stock <= 5 && (
+                          <span className="text-[11px] font-bold text-amber-600">Low stock ({p.stock} left)</span>
+                        )}
+                      </div>
+                    )}
+                    {!isQuick && p.weightGrams && (
+                      <p className="text-[10.5px] text-gray-400">
+                        {p.weightGrams >= 1000 ? `${(p.weightGrams / 1000).toFixed(2)} kg` : `${p.weightGrams} g`} • {p.lengthCm}×{p.breadthCm}×{p.heightCm} cm
+                      </p>
+                    )}
+                  </div>
+
+                  {/* Actions Footer */}
+                  <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-gray-100 mt-auto">
+                    <button
+                      type="button"
+                      onClick={() => toggleStock(pid, isOut)}
+                      className={`flex-1 min-w-[120px] min-h-[36px] text-xs font-bold px-3 py-1.5 rounded-xl border transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
+                        isOut
+                          ? 'bg-red-50 text-red-700 border-red-200 hover:bg-red-100'
+                          : 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
+                      }`}
+                    >
+                      {isOut ? (
+                        <>
+                          <AlertCircle className="w-3.5 h-3.5 text-red-500 shrink-0" />
+                          <span>Out of Stock</span>
+                        </>
+                      ) : (
+                        <>
+                          <CheckCircle className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                          <span>In Stock</span>
+                        </>
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openEdit(p)}
+                      title="Edit Product"
+                      className="min-h-[36px] px-3 py-1.5 rounded-xl bg-amber-50 text-amber-700 hover:bg-amber-100 transition-colors cursor-pointer inline-flex items-center gap-1 text-xs font-bold"
+                    >
+                      <Edit2 className="w-3.5 h-3.5" />
+                      <span>Edit</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => deleteProduct(pid, p.name)}
+                      title="Delete Product"
+                      className="min-h-[36px] px-2.5 py-1.5 rounded-xl bg-red-50 text-red-600 hover:bg-red-100 transition-colors cursor-pointer inline-flex items-center justify-center"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
       {/* Add / Edit Product Modal */}
       {modal && (
-        <div className="fixed inset-0 bg-black/50 backdrop-blur-xs flex items-center justify-center z-50 p-4 overflow-y-auto">
+        <div className="fixed inset-0 bg-black/50 backdrop-blur-xs flex items-center justify-center z-50 p-2 sm:p-4 overflow-y-auto">
           <form
             onSubmit={saveProduct}
-            className="bg-white rounded-3xl p-6 w-full max-w-lg shadow-2xl space-y-4 my-8 max-h-[90vh] overflow-y-auto"
+            className="bg-white rounded-2xl sm:rounded-3xl p-4 sm:p-6 w-full max-w-lg shadow-2xl space-y-4 my-2 sm:my-8 max-h-[92dvh] overflow-y-auto"
           >
             <div className="flex items-center justify-between border-b pb-3">
               <div>
@@ -1044,7 +1255,7 @@ export const VendorProducts: React.FC = () => {
               <label className="block text-xs font-bold text-gray-700 mb-1.5">
                 Select Fulfillment Channel *
               </label>
-              <div className="grid grid-cols-2 gap-2.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <button
                   type="button"
                   onClick={() => {
@@ -1148,7 +1359,7 @@ export const VendorProducts: React.FC = () => {
                     <span className="block font-bold text-gray-800 text-xs">
                       Doctor Prescription (Rx) Status:
                     </span>
-                    <div className="grid grid-cols-3 gap-2">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                       <button
                         type="button"
                         onClick={() => setRxMode('required')}
@@ -1586,7 +1797,7 @@ export const VendorProducts: React.FC = () => {
                 </div>
               ) : (
               <>
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-bold text-gray-700 mb-1">
                     Your Net Payout (Base Price ₹) *
@@ -1698,7 +1909,7 @@ export const VendorProducts: React.FC = () => {
 
               {/* Photo thumbnails grid */}
               {(existingImages.length > 0 || filePreviews.length > 0) && (
-                <div className="grid grid-cols-4 gap-2 mb-2.5">
+                <div className="grid grid-cols-3 sm:grid-cols-4 gap-2 mb-2.5">
                   {existingImages.map((url, idx) => (
                     <div key={`existing-${idx}`} className="relative aspect-square rounded-xl border border-gray-200 overflow-hidden bg-gray-50 group">
                       <img src={url} alt={`Photo ${idx + 1}`} className="w-full h-full object-cover" />
@@ -1875,7 +2086,7 @@ export const VendorProducts: React.FC = () => {
                       Cancel
                     </button>
                   </div>
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     <div>
                       <label className="block text-[10px] font-bold text-gray-600 mb-0.5">Customer Name</label>
                       <input

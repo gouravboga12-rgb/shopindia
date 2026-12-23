@@ -211,10 +211,10 @@ export const VendorOrders: React.FC = () => {
     <div className="space-y-6">
       {/* Toast Notification */}
       {successToast && (
-        <div className="fixed top-6 right-6 z-50 bg-emerald-600 text-white px-4 py-3 rounded-2xl shadow-2xl flex items-center gap-3 text-sm font-bold animate-in fade-in slide-in-from-top-4 duration-300 border border-emerald-500">
+        <div className="fixed top-4 left-3 right-3 sm:left-auto sm:top-6 sm:right-6 sm:max-w-md z-50 bg-emerald-600 text-white px-4 py-3 rounded-2xl shadow-2xl flex items-center gap-3 text-sm font-bold animate-in fade-in slide-in-from-top-4 duration-300 border border-emerald-500">
           <CheckCircle2 className="w-5 h-5 shrink-0" />
-          <span>{successToast}</span>
-          <button onClick={() => setSuccessToast(null)} className="ml-2 hover:opacity-75">
+          <span className="flex-1 min-w-0 break-words">{successToast}</span>
+          <button onClick={() => setSuccessToast(null)} className="ml-1 hover:opacity-75 shrink-0 cursor-pointer">
             <X className="w-4 h-4" />
           </button>
         </div>
@@ -236,7 +236,7 @@ export const VendorOrders: React.FC = () => {
       </div>
 
       {/* Channel Selector Pills */}
-      <div className="flex items-center gap-2 overflow-x-auto pb-1">
+      <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 pb-1">
         <button
           onClick={() => setChannelFilter('all')}
           className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
@@ -273,7 +273,7 @@ export const VendorOrders: React.FC = () => {
 
       {/* Filter and Search Bar */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0">
+        <div className="flex flex-wrap items-center gap-1.5 pb-1 sm:pb-0">
           {[
             { id: 'all', label: 'All Orders' },
             { id: 'placed', label: 'Placed' },
@@ -309,8 +309,8 @@ export const VendorOrders: React.FC = () => {
         </div>
       </div>
 
-      {/* Orders Table */}
-      <div className="bg-white rounded-2xl border border-gray-100 shadow-premium overflow-x-auto">
+      {/* Desktop Orders Table (lg+) */}
+      <div className="hidden lg:block bg-white rounded-2xl border border-gray-100 shadow-premium overflow-x-auto">
         <table className="w-full text-xs text-left min-w-[1050px]">
           <thead className="bg-gray-50/80 border-b border-gray-100 text-gray-500 uppercase tracking-wider text-[11px]">
             <tr>
@@ -826,6 +826,488 @@ export const VendorOrders: React.FC = () => {
         </table>
       </div>
 
+      {/* Mobile & Tablet Order Fulfillment Cards (< lg) */}
+      <div className="lg:hidden">
+        {loading ? (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+            {Array.from({ length: 3 }).map((_, i) => (
+              <div key={i} className="bg-white rounded-2xl p-4 border border-gray-100 shadow-sm space-y-3">
+                <div className="h-6 skeleton-shimmer rounded-lg w-2/3" />
+                <div className="h-14 skeleton-shimmer rounded-xl" />
+                <div className="h-10 skeleton-shimmer rounded-xl" />
+              </div>
+            ))}
+          </div>
+        ) : filtered.length === 0 ? (
+          <div className="bg-white rounded-2xl border border-gray-100 shadow-sm text-center py-14 px-4 text-gray-400 font-medium">
+            No matching orders found.
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+            {paginatedOrders.map(o => {
+              const customer = o.customer || {};
+              const customerName = customer.name || 'Customer';
+              const customerPhone = customer.phone || o.deliveryPhone || '';
+              const cleanPhone = customerPhone.replace(/\D/g, '');
+              const waPhone = cleanPhone.length === 10 ? `91${cleanPhone}` : cleanPhone;
+              const waMessage = encodeURIComponent(`Hello ${customerName}, this is regarding your ShopIndia order #${o.orderNumber}.`);
+              const rx = isPharmacyOrder(o) ? parseOrderPrescription(o.notes) : null;
+              const vendorItemTotal = o.items && o.items.length > 0
+                ? o.items.reduce((sum: number, it: any) => sum + ((Number(it.price) || 0) * (Number(it.quantity) || 1)), 0)
+                : (o.total || 0);
+
+              return (
+                <div key={`m-order-${o.id}`} className="bg-white rounded-2xl border border-gray-100 shadow-premium p-3.5 sm:p-4 flex flex-col gap-3 min-w-0">
+                  {/* Card Header: Token + Order # + Copy + Status */}
+                  <div className="flex flex-col gap-1.5 pb-2.5 border-b border-gray-100">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-center gap-1.5 flex-wrap min-w-0">
+                        <span className="px-1.5 py-0.5 bg-orange-100 text-orange-900 border border-orange-300 font-black rounded text-[10px] font-mono shadow-2xs shrink-0">
+                          Token: #{(o.orderNumber || '').replace(/^OD-/, '').slice(-4)}
+                        </span>
+                        <span className="font-mono font-black text-gray-900 text-xs tracking-tight break-all">{o.orderNumber}</span>
+                        <button
+                          type="button"
+                          onClick={() => copyOrderNumber(o.orderNumber)}
+                          className="text-gray-400 hover:text-gray-700 transition-colors p-0.5 rounded cursor-pointer shrink-0"
+                          title="Copy Order ID"
+                        >
+                          {copiedId === o.orderNumber ? <Check size={12} className="text-emerald-600" /> : <Copy size={12} />}
+                        </button>
+                      </div>
+                      <span className={`text-[10.5px] font-bold px-2.5 py-0.5 rounded-full capitalize shrink-0 ${
+                        o.status === 'delivered' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' :
+                        o.status === 'cancelled' || o.status === 'refunded' ? 'bg-red-50 text-red-700 border border-red-200' :
+                        o.status === 'ready_to_ship' || o.status === 'shipped' ? 'bg-purple-50 text-purple-700 border border-purple-200' :
+                        o.status === 'packing' ? 'bg-amber-50 text-amber-700 border border-amber-200' :
+                        'bg-blue-50 text-blue-700 border border-blue-200'
+                      }`}>
+                        {o.status?.replace('_', ' ')}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1.5 flex-wrap text-[10.5px] text-gray-400">
+                      <span>
+                        {o.createdAt ? new Date(o.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : 'Recent'}
+                      </span>
+                      <span className="inline-block px-1.5 py-0.5 bg-gray-100 text-gray-600 text-[10px] font-bold rounded capitalize">
+                        {o.type?.replace('_', ' ') || 'Traditional'}
+                      </span>
+                      {rx && (
+                        <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 bg-emerald-100 text-emerald-800 border border-emerald-300 text-[9.5px] font-black rounded">
+                          <FileCheck size={10} className="text-emerald-700" />
+                          <span>Rx</span>
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Customer Info & 1-Tap Actions */}
+                  <div className="space-y-1.5 min-w-0">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="font-bold text-gray-900 text-xs truncate">{customerName}</p>
+                        {customerPhone ? (
+                          <span className="font-mono text-[11px] text-gray-600 font-semibold">{customerPhone}</span>
+                        ) : (
+                          <span className="text-[11px] text-gray-400 italic">No phone on file</span>
+                        )}
+                      </div>
+                      {customerPhone && (
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <a
+                            href={`tel:${customerPhone}`}
+                            title={`Call ${customerName}`}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-blue-50 text-blue-700 hover:bg-blue-100 border border-blue-200 rounded-lg text-[11px] font-bold transition-all"
+                          >
+                            <Phone size={11} />
+                            <span>Call</span>
+                          </a>
+                          <a
+                            href={`https://wa.me/${waPhone}?text=${waMessage}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            title="Chat on WhatsApp"
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200 rounded-lg text-[11px] font-bold transition-all"
+                          >
+                            <MessageSquare size={11} className="fill-emerald-600/30" />
+                            <span>WhatsApp</span>
+                          </a>
+                        </div>
+                      )}
+                    </div>
+                    {customer.email && (
+                      <a
+                        href={`mailto:${customer.email}?subject=Regarding Order ${o.orderNumber}`}
+                        className="text-[10.5px] text-gray-400 hover:text-gray-700 flex items-center gap-1 truncate"
+                        title={customer.email}
+                      >
+                        <Mail size={10} className="shrink-0" />
+                        <span className="truncate">{customer.email}</span>
+                      </a>
+                    )}
+                  </div>
+
+                  {/* Product Items & Prescription */}
+                  <div className="space-y-2 min-w-0">
+                    {o.items && o.items.length > 0 ? (
+                      o.items.map((item: any, idx: number) => {
+                        const prod = item.product || {};
+                        const prodId = item.productId || prod.id;
+                        const prodImg = prod.images?.[0]?.url || item.image || '';
+                        const prodTitle = item.name || prod.name || 'Product Item';
+                        return (
+                          <div key={`m-it-${idx}`} className="flex items-start gap-2.5 p-2 rounded-xl bg-gray-50/80 border border-gray-100 min-w-0">
+                            {prodImg ? (
+                              <img
+                                src={prodImg}
+                                alt={prodTitle}
+                                className="w-10 h-10 object-contain rounded-lg bg-white border border-gray-200 p-0.5 shrink-0"
+                              />
+                            ) : (
+                              <div className="w-10 h-10 rounded-lg bg-white border border-gray-200 flex items-center justify-center text-gray-400 shrink-0 font-bold text-[10px]">
+                                ITEM
+                              </div>
+                            )}
+                            <div className="flex-1 min-w-0">
+                              <p className="font-bold text-gray-900 text-xs truncate" title={prodTitle}>
+                                {prodTitle}
+                              </p>
+                              <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-gray-500 font-numbers mt-0.5">
+                                <span>Qty: <strong className="text-gray-800 font-bold">{item.quantity}</strong></span>
+                                <span>•</span>
+                                <span>₹{item.price} each</span>
+                              </div>
+                              {prodId && (
+                                <a
+                                  href={`/?productId=${prodId}#/detail`}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1 text-[10.5px] font-bold text-emerald-600 hover:text-emerald-700 hover:underline mt-0.5"
+                                >
+                                  <span>View Product</span>
+                                  <ExternalLink size={10} />
+                                </a>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })
+                    ) : (
+                      <span className="text-gray-400 italic text-[11px]">No items listed</span>
+                    )}
+
+                    {rx && (
+                      <div className="p-2.5 bg-gradient-to-r from-emerald-50 to-teal-50 border border-emerald-200 rounded-xl space-y-1.5 shadow-xs">
+                        <div className="flex items-center justify-between gap-2 flex-wrap">
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <div className="w-5 h-5 rounded-md bg-emerald-600 text-white flex items-center justify-center shrink-0">
+                              <FileCheck size={12} />
+                            </div>
+                            <span className="text-[11px] font-extrabold text-emerald-950 truncate">
+                              Doctor&apos;s Rx Attached
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setViewingPrescription({ ...rx, orderNumber: o.orderNumber })}
+                            className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white text-[10.5px] font-black rounded-lg shadow-xs flex items-center gap-1 cursor-pointer transition-all active:scale-95 shrink-0"
+                          >
+                            <Eye size={11} />
+                            <span>View Rx</span>
+                          </button>
+                        </div>
+                        <div className="text-[10.5px] text-emerald-800 flex flex-wrap items-center gap-x-2 gap-y-0.5 font-medium">
+                          <span>Patient: <strong>{rx.patient}</strong></span>
+                          {rx.age && <span>• Age: <strong>{rx.age}</strong></span>}
+                        </div>
+                        {rx.doctorNote && (
+                          <p className="text-[10px] text-emerald-700 line-clamp-2 italic">&quot;{rx.doctorNote}&quot;</p>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Highlighted Net Payout Strip */}
+                  <div className="bg-emerald-50/70 border border-emerald-100 rounded-xl px-3 py-2 flex items-center justify-between gap-2 font-numbers">
+                    <span className="text-[11px] font-bold text-emerald-900">Item Total (Payout)</span>
+                    <div className="text-right">
+                      <span className="font-black text-emerald-800 text-sm">₹{vendorItemTotal.toLocaleString('en-IN')}</span>
+                      <span className="block text-[9.5px] text-emerald-700/75 font-sans">Item price only</span>
+                    </div>
+                  </div>
+
+                  {/* Full-Width Fulfillment Actions */}
+                  <div className="flex flex-col gap-2">
+                    {o.type === 'quick_commerce' ? (
+                      <div className="flex flex-col gap-2">
+                        {o.delivery?.riderProfile?.user ? (
+                          <div className="p-2.5 bg-emerald-50/90 border border-emerald-200 rounded-xl text-xs space-y-2">
+                            <div className="flex items-center justify-between gap-2 flex-wrap">
+                              <div className="flex items-center gap-2 min-w-0">
+                                {o.delivery.riderProfile.photoUrl || o.delivery.riderProfile.user.avatar ? (
+                                  <img
+                                    src={o.delivery.riderProfile.photoUrl || o.delivery.riderProfile.user.avatar}
+                                    alt={o.delivery.riderProfile.user.name}
+                                    className="w-8 h-8 rounded-full object-cover border border-emerald-300 shrink-0"
+                                  />
+                                ) : (
+                                  <div className="p-1.5 bg-emerald-500 text-white rounded-lg shrink-0">
+                                    <Bike size={13} />
+                                  </div>
+                                )}
+                                <div className="min-w-0">
+                                  <div className="font-bold text-slate-900 flex items-center gap-1.5 flex-wrap">
+                                    <span className="truncate">{o.delivery.riderProfile.user.name}</span>
+                                    <span className="text-[10px] font-semibold text-emerald-800 bg-emerald-100 px-1.5 py-0.2 rounded capitalize shrink-0">
+                                      {o.delivery.riderProfile.vehicleType || 'Bike'}
+                                    </span>
+                                  </div>
+                                  {o.delivery.riderProfile.user.phone && (
+                                    <a
+                                      href={`tel:${o.delivery.riderProfile.user.phone}`}
+                                      className="text-[11px] text-emerald-700 font-mono font-semibold hover:underline flex items-center gap-1 mt-0.5"
+                                    >
+                                      <Phone size={10} />
+                                      <span>{o.delivery.riderProfile.user.phone}</span>
+                                    </a>
+                                  )}
+                                </div>
+                              </div>
+                              {o.status === 'delivered' || o.delivery?.status === 'delivered' ? (
+                                <span className="px-2 py-1 bg-emerald-100 text-emerald-800 rounded-lg text-[10px] font-bold flex items-center gap-1 whitespace-nowrap shrink-0">
+                                  <CheckCircle2 size={11} className="text-emerald-600" />
+                                  <span>Delivered</span>
+                                </span>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => setTrackingOrderId(o.id)}
+                                  className="px-2.5 py-1 bg-white hover:bg-emerald-100/50 text-emerald-900 border border-emerald-300 rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
+                                >
+                                  <Zap size={10} className="fill-emerald-500 text-emerald-500" />
+                                  <span>Track</span>
+                                </button>
+                              )}
+                            </div>
+
+                            {(!o.delivery.vendorHandoverAt && o.delivery.status !== 'picked_up' && o.delivery.status !== 'arrived_customer' && o.delivery.status !== 'delivered' && o.status !== 'delivered') ? (
+                              <div className="bg-white p-2.5 rounded-lg border border-emerald-200 flex flex-col gap-2">
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="text-[10px] font-bold text-gray-500 uppercase">Store Pickup Code</span>
+                                  <span className="font-mono font-black text-emerald-700 text-sm tracking-wider">
+                                    PK-{o.orderNumber?.slice(-4) || '0000'}
+                                  </span>
+                                </div>
+                                <button
+                                  type="button"
+                                  disabled={actionLoadingId === o.id}
+                                  onClick={() => handleConfirmHandover(o.id)}
+                                  className="w-full py-2 px-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold shadow-sm transition-all cursor-pointer flex items-center justify-center gap-1.5 active:scale-95 disabled:opacity-50"
+                                >
+                                  {actionLoadingId === o.id ? <Loader2 size={13} className="animate-spin" /> : <CheckCircle2 size={13} />}
+                                  <span>🤝 Confirm Handover</span>
+                                </button>
+                              </div>
+                            ) : (o.delivery.vendorHandoverAt || o.delivery.status === 'picked_up' || o.delivery.status === 'arrived_customer') ? (
+                              <div className="text-[11px] font-bold text-emerald-800 bg-emerald-50 px-2.5 py-1.5 rounded-lg border border-emerald-200 flex items-center justify-between gap-2 flex-wrap">
+                                <div className="flex items-center gap-1.5">
+                                  <CheckCircle2 size={13} className="text-emerald-600" />
+                                  <span>Handed Over to Rider</span>
+                                </div>
+                                <span className="text-[10px] bg-emerald-100 text-emerald-900 px-2 py-0.5 rounded-md font-mono font-bold">
+                                  PK-{o.orderNumber?.slice(-4) || '0000'}
+                                </span>
+                              </div>
+                            ) : null}
+                          </div>
+                        ) : (
+                          <div className="space-y-1.5">
+                            {(o.status === 'confirmed' || o.status === 'packing' || o.status === 'placed') && (
+                              <button
+                                type="button"
+                                disabled={actionLoadingId === o.id}
+                                onClick={() => handleBroadcastToRiders(o.id)}
+                                className="w-full py-2.5 px-3 bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-600 hover:to-amber-600 text-slate-950 font-extrabold rounded-xl text-xs transition-all cursor-pointer shadow-sm flex items-center justify-center gap-1.5 active:scale-95"
+                              >
+                                <Bike size={14} className="stroke-[2.5]" />
+                                <span>🚀 Broadcast to Riders</span>
+                              </button>
+                            )}
+                            {o.delivery?.status === 'broadcasted' && (
+                              <div className="flex items-center gap-1.5 text-[11px] text-amber-800 bg-amber-50 px-2.5 py-1.5 rounded-lg border border-amber-200">
+                                <span className="w-2 h-2 rounded-full bg-amber-500 animate-ping shrink-0" />
+                                <span>Searching nearby riders (within 10 km)…</span>
+                              </div>
+                            )}
+                          </div>
+                        )}
+                        {o.status === 'delivered' && (
+                          <span className="text-[11px] text-emerald-600 font-bold flex items-center gap-1">
+                            <CheckCircle2 size={12} /> Delivered via Customer OTP
+                          </span>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="flex flex-col gap-2">
+                        {o.status === 'placed' && (
+                          <button
+                            type="button"
+                            disabled={actionLoadingId === o.id}
+                            onClick={() => updateStatus(o.id, 'confirmed')}
+                            className="w-full py-2 px-3 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-xl text-xs font-bold transition-all cursor-pointer"
+                          >
+                            Confirm Order
+                          </button>
+                        )}
+                        {o.status === 'confirmed' && (
+                          <button
+                            type="button"
+                            disabled={actionLoadingId === o.id}
+                            onClick={() => updateStatus(o.id, 'packing')}
+                            className="w-full py-2 px-3 bg-amber-50 hover:bg-amber-100 text-amber-700 border border-amber-200 rounded-xl text-xs font-bold transition-all cursor-pointer"
+                          >
+                            Start Packing
+                          </button>
+                        )}
+                        {(o.status === 'confirmed' || o.status === 'packing' || o.status === 'ready_to_ship' || o.status === 'placed') && (
+                          <button
+                            type="button"
+                            disabled={actionLoadingId === o.id}
+                            onClick={() => handleShipViaShiprocket(o.id)}
+                            className="w-full py-2.5 px-3 bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-700 hover:to-blue-700 text-white font-extrabold rounded-xl text-xs transition-all cursor-pointer shadow-sm flex items-center justify-center gap-1.5 active:scale-95"
+                          >
+                            <Truck size={14} />
+                            <span>📦 Ship via Shiprocket</span>
+                          </button>
+                        )}
+                        {o.parcelWeightGrams && (
+                          <div className="text-[10.5px] text-gray-500 bg-gray-50 border border-gray-200 rounded-lg px-2.5 py-1.5">
+                            Parcel: <strong>{(o.parcelWeightGrams / 1000).toFixed(2)} kg</strong> {o.parcelDimensions ? `(${o.parcelDimensions})` : ''}
+                            {o.courierName && <span className="block text-indigo-700 font-semibold">{o.courierName} {o.estimatedDeliveryDays ? `• ${o.estimatedDeliveryDays}d ETA` : ''}</span>}
+                          </div>
+                        )}
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {o.shiprocketShipment?.awbCode && (
+                            <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-blue-100 text-blue-800 border border-blue-200 flex items-center gap-1">
+                              <Box size={10} />
+                              <span>AWB: {o.shiprocketShipment.awbCode}</span>
+                            </span>
+                          )}
+                          {o.type === 'traditional' && (
+                            <button
+                              type="button"
+                              disabled={actionLoadingId === o.id}
+                              onClick={async () => {
+                                setActionLoadingId(o.id);
+                                try {
+                                  const res = await api.get<any>(`/api/vendor/orders/${o.id}/shipping-label`);
+                                  if (res?.label) printShopIndiaShippingLabel(res.label);
+                                } catch (err: any) {
+                                  alert(err?.message || 'Failed to load shipping label');
+                                } finally {
+                                  setActionLoadingId(null);
+                                }
+                              }}
+                              className="text-[10.5px] font-bold px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border border-indigo-200 inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              <FileText size={11} />
+                              <span>Print 4×6 Label</span>
+                            </button>
+                          )}
+                          {o.shiprocketShipment?.labelUrl && (
+                            <a
+                              href={o.shiprocketShipment.labelUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="text-[10.5px] font-bold px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200 inline-flex items-center gap-1"
+                            >
+                              <Download size={11} />
+                              <span>Shiprocket PDF</span>
+                            </a>
+                          )}
+                        </div>
+                        {o.status === 'packing' && (
+                          <button
+                            type="button"
+                            disabled={actionLoadingId === o.id}
+                            onClick={() => updateStatus(o.id, 'ready_to_ship')}
+                            className="w-full py-2 px-3 bg-purple-50 hover:bg-purple-100 text-purple-700 border border-purple-200 rounded-xl text-xs font-bold transition-all cursor-pointer"
+                          >
+                            Mark Ready to Ship
+                          </button>
+                        )}
+                        {o.status === 'ready_to_ship' && (
+                          <button
+                            type="button"
+                            disabled={actionLoadingId === o.id}
+                            onClick={() => updateStatus(o.id, 'shipped')}
+                            className="w-full py-2 px-3 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded-xl text-xs font-bold transition-all cursor-pointer"
+                          >
+                            Dispatch / Ship
+                          </button>
+                        )}
+                        {o.status === 'shipped' && (
+                          <button
+                            type="button"
+                            disabled={actionLoadingId === o.id}
+                            onClick={() => updateStatus(o.id, 'delivered')}
+                            className="w-full py-2 px-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition-all cursor-pointer shadow-xs"
+                          >
+                            Mark Delivered
+                          </button>
+                        )}
+                        {o.status === 'delivered' && (
+                          <span className="text-[11px] text-emerald-600 font-bold flex items-center gap-1">
+                            <CheckCircle2 size={12} /> Completed
+                          </span>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Secondary Actions Footer: Invoice | Cancel | Delete */}
+                  <div className="flex flex-wrap items-center gap-2 pt-2.5 border-t border-gray-100 mt-auto">
+                    <button
+                      type="button"
+                      onClick={() => generateAndPrintInvoice(o)}
+                      className="flex-1 min-w-[90px] min-h-[36px] px-2.5 py-1.5 bg-gray-100 hover:bg-[#0F2C59] text-gray-700 hover:text-white rounded-xl text-xs font-bold transition-all shadow-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <FileText size={13} />
+                      <span>Invoice</span>
+                    </button>
+                    {o.status !== 'delivered' && o.status !== 'cancelled' && o.status !== 'refunded' && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCancelReason('');
+                          setCancelModalOrder(o);
+                        }}
+                        className="flex-1 min-w-[90px] min-h-[36px] px-2.5 py-1.5 text-red-600 hover:text-red-700 hover:bg-red-50 border border-red-200 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-1"
+                      >
+                        <X size={13} />
+                        <span>Cancel</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDeleteError(null);
+                        setOrderToDelete(o);
+                      }}
+                      className="min-h-[36px] px-3 py-1.5 text-red-500 hover:text-red-700 bg-red-50/70 hover:bg-red-100 border border-red-100 rounded-xl transition-colors cursor-pointer inline-flex items-center justify-center gap-1 text-xs font-bold"
+                      title="Delete Order Permanently"
+                    >
+                      <Trash2 size={14} />
+                      <span className="sr-only sm:not-sr-only">Delete</span>
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
       <PaginationBar
         currentPage={safePage}
         totalItems={filtered.length}
@@ -840,13 +1322,13 @@ export const VendorOrders: React.FC = () => {
       {/* STICKY DELETE CONFIRMATION MODAL */}
       {orderToDelete && (
         <div
-          className="fixed inset-0 bg-black/75 backdrop-blur-md z-50 flex items-center justify-center p-4 animate-in fade-in duration-200"
+          className="fixed inset-0 bg-black/75 backdrop-blur-md z-50 flex items-center justify-center p-2.5 sm:p-4 animate-in fade-in duration-200"
           // Crucial: Backdrop click does NOTHING so the confirmation message STICKS to screen until user explicitly cancels or confirms!
           onClick={(e) => e.stopPropagation()}
         >
-          <div className="bg-white rounded-3xl w-full max-w-lg shadow-2xl border border-red-100 overflow-hidden animate-in zoom-in-95 duration-200">
+          <div className="bg-white rounded-2xl sm:rounded-3xl w-full max-w-lg max-h-[92dvh] overflow-y-auto shadow-2xl border border-red-100 animate-in zoom-in-95 duration-200">
             {/* Warning Header Banner */}
-            <div className="bg-gradient-to-r from-red-600 to-rose-700 px-6 py-5 text-white flex items-center gap-3">
+            <div className="bg-gradient-to-r from-red-600 to-rose-700 px-4 sm:px-6 py-4 sm:py-5 text-white flex items-center gap-3">
               <div className="w-10 h-10 rounded-2xl bg-white/20 backdrop-blur-md flex items-center justify-center shrink-0 border border-white/30">
                 <AlertTriangle className="w-5 h-5 text-white" />
               </div>
@@ -940,12 +1422,12 @@ export const VendorOrders: React.FC = () => {
       {/* STICKY CANCEL ORDER MODAL */}
       {cancelModalOrder && (
         <div
-          className="fixed inset-0 bg-black/75 backdrop-blur-md z-50 flex items-center justify-center p-4 animate-in fade-in duration-200"
+          className="fixed inset-0 bg-black/75 backdrop-blur-md z-50 flex items-center justify-center p-2.5 sm:p-4 animate-in fade-in duration-200"
           onClick={(e) => e.stopPropagation()}
         >
-          <div className="bg-white rounded-3xl w-full max-w-lg shadow-2xl border border-red-100 overflow-hidden animate-in zoom-in-95 duration-200">
+          <div className="bg-white rounded-2xl sm:rounded-3xl w-full max-w-lg max-h-[92dvh] overflow-y-auto shadow-2xl border border-red-100 animate-in zoom-in-95 duration-200">
             {/* Header */}
-            <div className="bg-gradient-to-r from-red-600 to-rose-700 px-6 py-5 text-white flex items-center justify-between">
+            <div className="bg-gradient-to-r from-red-600 to-rose-700 px-4 sm:px-6 py-4 sm:py-5 text-white flex items-center justify-between gap-2">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-2xl bg-white/20 backdrop-blur-md flex items-center justify-center shrink-0 border border-white/30">
                   <X className="w-5 h-5 text-white" />
@@ -1052,17 +1534,17 @@ export const VendorOrders: React.FC = () => {
           onClick={() => setViewingPrescription(null)}
         >
           <div
-            className="bg-white rounded-3xl w-full max-w-2xl max-h-[92vh] shadow-2xl border border-emerald-100 overflow-hidden flex flex-col animate-in zoom-in-95 duration-200"
+            className="bg-white rounded-2xl sm:rounded-3xl w-full max-w-2xl max-h-[92dvh] shadow-2xl border border-emerald-100 overflow-hidden flex flex-col animate-in zoom-in-95 duration-200"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Header */}
-            <div className="bg-gradient-to-r from-emerald-600 via-teal-600 to-emerald-700 px-5 sm:px-6 py-4 text-white flex items-center justify-between shrink-0">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-2xl bg-white/20 backdrop-blur-md flex items-center justify-center shrink-0 border border-white/30">
+            <div className="bg-gradient-to-r from-emerald-600 via-teal-600 to-emerald-700 px-4 sm:px-6 py-3.5 sm:py-4 text-white flex items-center justify-between gap-2 shrink-0">
+              <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+                <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-2xl bg-white/20 backdrop-blur-md flex items-center justify-center shrink-0 border border-white/30">
                   <Stethoscope className="w-5 h-5 text-white" />
                 </div>
-                <div>
-                  <h3 className="text-base font-black font-heading flex items-center gap-2">
+                <div className="min-w-0">
+                  <h3 className="text-sm sm:text-base font-black font-heading flex flex-wrap items-center gap-1.5 sm:gap-2">
                     <span>Doctor's Prescription Review</span>
                     <span className="text-[10px] bg-white/25 px-2 py-0.5 rounded-full font-mono uppercase">
                       #{viewingPrescription.orderNumber || 'ORDER'}
@@ -1161,7 +1643,7 @@ export const VendorOrders: React.FC = () => {
             </div>
 
             {/* Modal Footer */}
-            <div className="px-5 sm:px-6 py-3.5 bg-gray-50 border-t border-gray-100 flex items-center justify-between gap-3 shrink-0">
+            <div className="px-4 sm:px-6 py-3.5 bg-gray-50 border-t border-gray-100 flex flex-wrap items-center justify-between gap-2.5 shrink-0">
               <a
                 href={viewingPrescription.url}
                 target="_blank"

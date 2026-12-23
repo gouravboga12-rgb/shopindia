@@ -202,23 +202,23 @@ export const VendorSupport: React.FC = () => {
       {/* Direct Contact Cards */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {/* Direct Helpline */}
-        <div className="bg-white p-5 rounded-2xl border border-gray-100 shadow-sm flex items-center justify-between">
-          <div className="flex items-center gap-3.5">
-            <div className="w-11 h-11 rounded-2xl bg-emerald-50 text-emerald-700 flex items-center justify-center font-bold">
+        <div className="bg-white p-4 sm:p-5 rounded-2xl border border-gray-100 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-3.5 min-w-0">
+            <div className="w-11 h-11 rounded-2xl bg-emerald-50 text-emerald-700 flex items-center justify-center font-bold shrink-0">
               <Phone className="w-5 h-5" />
             </div>
-            <div>
-              <div className="flex items-center gap-2">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
                 <span className="text-sm font-bold text-gray-900">Direct Merchant Helpline</span>
-                <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[9px] font-black uppercase">Official</span>
+                <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[9px] font-black uppercase shrink-0">Official</span>
               </div>
-              <div className="text-xs text-gray-500 font-mono mt-0.5">+91 7386570555</div>
+              <div className="text-xs text-gray-500 font-mono mt-0.5 break-all">+91 7386570555</div>
             </div>
           </div>
           <button
             type="button"
             onClick={() => copyToClipboard('7386570555', 'phone')}
-            className="px-3 py-1.5 bg-gray-50 hover:bg-emerald-50 text-emerald-700 border border-gray-200 hover:border-emerald-300 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer"
+            className="self-start sm:self-auto shrink-0 px-3 py-1.5 bg-gray-50 hover:bg-emerald-50 text-emerald-700 border border-gray-200 hover:border-emerald-300 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer"
           >
             <Copy className="w-3.5 h-3.5" />
             <span>{copiedField === 'phone' ? 'Copied!' : 'Copy'}</span>
@@ -226,23 +226,23 @@ export const VendorSupport: React.FC = () => {
         </div>
 
         {/* Written Support Desk */}
-        <div className="bg-white p-5 rounded-2xl border border-gray-100 shadow-sm flex items-center justify-between">
-          <div className="flex items-center gap-3.5">
-            <div className="w-11 h-11 rounded-2xl bg-blue-50 text-blue-700 flex items-center justify-center font-bold">
+        <div className="bg-white p-4 sm:p-5 rounded-2xl border border-gray-100 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-3.5 min-w-0">
+            <div className="w-11 h-11 rounded-2xl bg-blue-50 text-blue-700 flex items-center justify-center font-bold shrink-0">
               <Mail className="w-5 h-5" />
             </div>
-            <div>
-              <div className="flex items-center gap-2">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
                 <span className="text-sm font-bold text-gray-900">Email Documentation Desk</span>
-                <span className="px-2 py-0.5 rounded-full bg-blue-100 text-blue-800 text-[9px] font-black uppercase">Official</span>
+                <span className="px-2 py-0.5 rounded-full bg-blue-100 text-blue-800 text-[9px] font-black uppercase shrink-0">Official</span>
               </div>
-              <div className="text-xs text-gray-500 font-mono mt-0.5">shopindia.info.co.in@gmail.com</div>
+              <div className="text-xs text-gray-500 font-mono mt-0.5 break-all">shopindia.info.co.in@gmail.com</div>
             </div>
           </div>
           <button
             type="button"
             onClick={() => copyToClipboard('shopindia.info.co.in@gmail.com', 'email')}
-            className="px-3 py-1.5 bg-gray-50 hover:bg-blue-50 text-blue-700 border border-gray-200 hover:border-blue-300 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer"
+            className="self-start sm:self-auto shrink-0 px-3 py-1.5 bg-gray-50 hover:bg-blue-50 text-blue-700 border border-gray-200 hover:border-blue-300 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer"
           >
             <Copy className="w-3.5 h-3.5" />
             <span>{copiedField === 'email' ? 'Copied!' : 'Copy'}</span>
@@ -253,7 +253,7 @@ export const VendorSupport: React.FC = () => {
       {/* Main Two-Column Layout: Form on Left, Tickets List on Right */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Left Column: Raise Ticket Form */}
-        <div className="lg:col-span-5 bg-white p-6 rounded-3xl border border-gray-100 shadow-sm space-y-4">
+        <div className="lg:col-span-5 bg-white p-4 sm:p-6 rounded-3xl border border-gray-100 shadow-sm space-y-4">
           <div>
             <h2 className="text-base font-bold text-gray-900 flex items-center gap-2">
               <MessageSquareText className="w-4 h-4 text-[#10B981]" />
@@ -311,16 +311,16 @@ export const VendorSupport: React.FC = () => {
               />
             </div>
 
-            <div className="pt-2 flex items-center justify-between">
+            <div className="pt-2 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <span className="text-[11px] text-gray-400 flex items-center gap-1 font-medium">
-                <Clock className="w-3.5 h-3.5 text-gray-400" />
+                <Clock className="w-3.5 h-3.5 text-gray-400 shrink-0" />
                 <span>Response SLA: 1-2 business hours</span>
               </span>
 
               <button
                 type="submit"
                 disabled={submitting}
-                className="px-5 py-2.5 bg-[#10B981] hover:bg-[#059669] text-white rounded-xl text-xs font-bold flex items-center gap-2 shadow-sm transition-all disabled:opacity-50 cursor-pointer"
+                className="w-full sm:w-auto justify-center px-5 py-2.5 bg-[#10B981] hover:bg-[#059669] text-white rounded-xl text-xs font-bold flex items-center gap-2 shadow-sm transition-all disabled:opacity-50 cursor-pointer"
               >
                 <Send className="w-3.5 h-3.5" />
                 <span>{submitting ? 'Submitting...' : 'Submit Ticket'}</span>
@@ -330,7 +330,7 @@ export const VendorSupport: React.FC = () => {
         </div>
 
         {/* Right Column: Support Tickets List */}
-        <div className="lg:col-span-7 bg-white p-6 rounded-3xl border border-gray-100 shadow-sm space-y-4">
+        <div className="lg:col-span-7 bg-white p-4 sm:p-6 rounded-3xl border border-gray-100 shadow-sm space-y-4">
           <div className="flex items-center justify-between">
             <div>
               <h2 className="text-base font-bold text-gray-900 flex items-center gap-2">
@@ -407,12 +407,12 @@ export const VendorSupport: React.FC = () => {
                     </div>
 
                     {/* Action Buttons */}
-                    <div className="flex items-center justify-between pt-2 border-t border-gray-100 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-gray-100 text-xs">
                       <span className="text-[11px] text-gray-400 font-medium">
                         {messageCount} {messageCount === 1 ? 'message' : 'messages'}
                       </span>
 
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <button
                           type="button"
                           onClick={() => setSelectedTicket(t)}
@@ -454,12 +454,12 @@ export const VendorSupport: React.FC = () => {
 
       {/* Dedicated Clean Live Chat Modal */}
       {selectedTicket && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-2xl w-full max-h-[90vh] flex flex-col shadow-2xl overflow-hidden animate-in fade-in zoom-in-95">
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4">
+          <div className="bg-white rounded-2xl sm:rounded-3xl max-w-2xl w-full max-h-[92dvh] flex flex-col shadow-2xl overflow-hidden animate-in fade-in zoom-in-95">
             {/* Modal Header */}
-            <div className="p-5 border-b border-gray-100 flex items-center justify-between bg-slate-50/80">
-              <div className="space-y-1">
-                <div className="flex items-center gap-2">
+            <div className="p-4 sm:p-5 border-b border-gray-100 flex flex-wrap items-start sm:items-center justify-between gap-2 bg-slate-50/80">
+              <div className="space-y-1 min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
                   <span className="font-mono text-xs font-bold text-indigo-600 bg-indigo-50 px-2 py-0.5 rounded border border-indigo-200">
                     #{selectedTicket.ticketNumber}
                   </span>
@@ -531,7 +531,7 @@ export const VendorSupport: React.FC = () => {
                       </div>
 
                       <div
-                        className={`max-w-md p-3.5 rounded-2xl text-xs leading-relaxed ${
+                        className={`max-w-[88%] sm:max-w-md break-words p-3.5 rounded-2xl text-xs leading-relaxed ${
                           isStaff
                             ? 'bg-white border border-indigo-200 text-gray-900 rounded-tl-none shadow-xs'
                             : 'bg-[#10B981] text-white rounded-tr-none shadow-sm'
@@ -555,19 +555,19 @@ export const VendorSupport: React.FC = () => {
                 🔒 This ticket is closed. If you have a new question, please submit a new ticket.
               </div>
             ) : (
-              <form onSubmit={handleSendChatReply} className="p-4 bg-white border-t border-gray-100 flex items-center gap-2">
+              <form onSubmit={handleSendChatReply} className="p-3 sm:p-4 bg-white border-t border-gray-100 flex items-center gap-2">
                 <input
                   type="text"
                   required
                   placeholder="Type your message to Shop India Support..."
                   value={chatReply}
                   onChange={e => setChatReply(e.target.value)}
-                  className="flex-1 px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 text-gray-900"
+                  className="flex-1 min-w-0 px-3.5 sm:px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 text-gray-900"
                 />
                 <button
                   type="submit"
                   disabled={sendingReply || !chatReply.trim()}
-                  className="px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all disabled:opacity-50 cursor-pointer shadow-sm"
+                  className="shrink-0 px-3.5 sm:px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all disabled:opacity-50 cursor-pointer shadow-sm"
                 >
                   <Send className="w-3.5 h-3.5" />
                   <span>{sendingReply ? 'Sending...' : 'Send'}</span>

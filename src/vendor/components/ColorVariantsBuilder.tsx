@@ -345,7 +345,7 @@ export const ColorVariantsBuilder: React.FC<Props> = ({
                 >
                   {/* Header: Swatch + Name + Default + Remove */}
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 flex-1 min-w-[160px]">
+                    <div className="flex items-center gap-2 flex-1 min-w-0 sm:min-w-[160px]">
                       <input
                         type="color"
                         value={grp.colorHex}
@@ -575,7 +575,7 @@ export const ColorVariantsBuilder: React.FC<Props> = ({
                             </button>
                           );
                         })}
-                        <div className="inline-flex items-center gap-1 ml-1">
+                        <div className="inline-flex flex-wrap items-center gap-1 ml-0 sm:ml-1">
                           <input
                             type="text"
                             placeholder="Custom..."

@@ -432,7 +432,7 @@ export const VendorLogin: React.FC<{ initialRegister?: boolean }> = ({ initialRe
 
                 <div className="space-y-2">
                   <label className="block text-xs font-medium text-gray-700 mb-1">Email Address *</label>
-                  <div className="flex gap-2">
+                  <div className="flex flex-col sm:flex-row gap-2">
                     <input
                       type="email"
                       required
@@ -445,13 +445,13 @@ export const VendorLogin: React.FC<{ initialRegister?: boolean }> = ({ initialRe
                         setVerificationToken('');
                       }}
                       placeholder="store@example.com"
-                      className="flex-1 px-4 py-2.5 border rounded-xl text-base sm:text-sm"
+                      className="flex-1 min-w-0 px-4 py-2.5 border rounded-xl text-base sm:text-sm"
                     />
                     <button
                       type="button"
                       disabled={otpSending || otpVerified}
                       onClick={handleSendVendorOtp}
-                      className={`px-3 py-2 rounded-xl text-xs font-bold whitespace-nowrap cursor-pointer ${
+                      className={`px-3 py-2.5 sm:py-2 rounded-xl text-xs font-bold whitespace-nowrap cursor-pointer shrink-0 ${
                         otpVerified
                           ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
                           : 'bg-gray-900 hover:bg-gray-800 text-white'
@@ -461,7 +461,7 @@ export const VendorLogin: React.FC<{ initialRegister?: boolean }> = ({ initialRe
                     </button>
                   </div>
                   {otpSent && !otpVerified && (
-                    <div className="flex gap-2">
+                    <div className="flex flex-col sm:flex-row gap-2">
                       <input
                         type="text"
                         inputMode="numeric"
@@ -469,13 +469,13 @@ export const VendorLogin: React.FC<{ initialRegister?: boolean }> = ({ initialRe
                         value={emailOtp}
                         onChange={e => setEmailOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
                         placeholder="Enter 6-digit email OTP"
-                        className="flex-1 px-3 py-2 border border-emerald-300 rounded-xl text-sm font-mono font-bold tracking-widest"
+                        className="flex-1 min-w-0 px-3 py-2 border border-emerald-300 rounded-xl text-sm font-mono font-bold tracking-widest"
                       />
                       <button
                         type="button"
                         disabled={otpVerifying}
                         onClick={handleVerifyVendorOtp}
-                        className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer"
+                        className="px-4 py-2.5 sm:py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer shrink-0"
                       >
                         {otpVerifying ? 'Checking...' : 'Verify OTP'}
                       </button>
@@ -551,7 +551,7 @@ export const VendorLogin: React.FC<{ initialRegister?: boolean }> = ({ initialRe
               <>
                 {/* Physical Store Location & GPS Section */}
                 <div className="p-3.5 bg-gray-50 border border-gray-200/80 rounded-2xl space-y-3">
-                  <div className="flex items-center justify-between">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-xs font-bold text-gray-800 flex items-center gap-1.5">
                       <MapPin className="w-3.5 h-3.5 text-emerald-600" />
                       Physical Store Location
@@ -656,7 +656,7 @@ export const VendorLogin: React.FC<{ initialRegister?: boolean }> = ({ initialRe
 
                 {/* KYC & Business Documents Upload Section */}
                 <div className="p-4 bg-slate-50 border border-slate-200 rounded-2xl space-y-3">
-                  <div className="flex items-center justify-between">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-xs font-bold text-slate-800 uppercase tracking-wider flex items-center gap-1.5">
                       <ShieldCheck className="w-4 h-4 text-emerald-600" />
                       KYC &amp; Business Verification Documents
@@ -665,7 +665,7 @@ export const VendorLogin: React.FC<{ initialRegister?: boolean }> = ({ initialRe
 
                   {/* 1. Vendor Profile / Store Photo (Optional) */}
                   <div className="p-3 bg-white rounded-xl border border-gray-200 space-y-2">
-                    <div className="flex items-center justify-between">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       <label className="text-xs font-bold text-gray-800 flex items-center gap-1.5">
                         <Camera className="w-3.5 h-3.5 text-emerald-600" />
                         <span>Profile / Store Photo</span>
@@ -716,7 +716,7 @@ export const VendorLogin: React.FC<{ initialRegister?: boolean }> = ({ initialRe
 
                   {/* 2. Aadhaar Card (Mandatory) */}
                   <div className="p-3 bg-white rounded-xl border border-gray-200 space-y-1.5">
-                    <div className="flex items-center justify-between">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       <label className="text-xs font-bold text-gray-800 flex items-center gap-1">
                         Aadhaar Card <span className="text-red-500">* (Mandatory)</span>
                       </label>
@@ -729,8 +729,8 @@ export const VendorLogin: React.FC<{ initialRegister?: boolean }> = ({ initialRe
                     <p className="text-[10.5px] text-gray-500">
                       Upload front &amp; back scan or clear photo of Aadhaar Card (PDF, JPG, PNG)
                     </p>
-                    <div className="flex items-center gap-2 pt-1">
-                      <label className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg text-xs font-semibold transition-colors">
+                    <div className="flex flex-wrap items-center gap-2 pt-1 min-w-0">
+                      <label className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg text-xs font-semibold transition-colors shrink-0">
                         <Upload className="w-3.5 h-3.5" />
                         <span>{aadhaarUploading ? 'Uploading...' : aadhaarUrl ? 'Change File' : 'Select File'}</span>
                         <input
@@ -744,7 +744,7 @@ export const VendorLogin: React.FC<{ initialRegister?: boolean }> = ({ initialRe
                           }}
                         />
                       </label>
-                      <span className="text-xs text-gray-600 truncate max-w-[200px]">
+                      <span className="text-xs text-gray-600 truncate min-w-0 max-w-full sm:max-w-[200px]">
                         {aadhaarFileName || (aadhaarUrl ? 'Aadhaar Attached' : 'No file chosen')}
                       </span>
                     </div>
@@ -752,7 +752,7 @@ export const VendorLogin: React.FC<{ initialRegister?: boolean }> = ({ initialRe
 
                   {/* 2. Business Proof / Registration (Optional) */}
                   <div className="p-3 bg-white rounded-xl border border-gray-200 space-y-1.5">
-                    <div className="flex items-center justify-between">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       <label className="text-xs font-bold text-gray-800 flex items-center gap-1">
                         Business Registration / Proof <span className="text-gray-400 font-normal">(Optional)</span>
                       </label>
@@ -765,8 +765,8 @@ export const VendorLogin: React.FC<{ initialRegister?: boolean }> = ({ initialRe
                     <p className="text-[10.5px] text-gray-500">
                       Shop establishment certificate, Trade License, FSSAI, or GST certificate
                     </p>
-                    <div className="flex items-center gap-2 pt-1">
-                      <label className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg text-xs font-semibold transition-colors">
+                    <div className="flex flex-wrap items-center gap-2 pt-1 min-w-0">
+                      <label className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg text-xs font-semibold transition-colors shrink-0">
                         <Upload className="w-3.5 h-3.5" />
                         <span>{businessProofUploading ? 'Uploading...' : businessProofUrl ? 'Change File' : 'Select File'}</span>
                         <input
@@ -780,18 +780,18 @@ export const VendorLogin: React.FC<{ initialRegister?: boolean }> = ({ initialRe
                           }}
                         />
                       </label>
-                      <span className="text-xs text-gray-600 truncate max-w-[200px]">
+                      <span className="text-xs text-gray-600 truncate min-w-0 max-w-full sm:max-w-[200px]">
                         {businessProofFileName || (businessProofUrl ? 'Document Attached' : 'No file chosen')}
                       </span>
                     </div>
                   </div>
                 </div>
 
-                <div className="grid grid-cols-3 gap-2.5 pt-1">
+                <div className="flex items-center gap-2.5 pt-1">
                   <button
                     type="button"
                     onClick={() => { setError(''); setRegisterStep(1); }}
-                    className="col-span-1 py-3 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-xl font-semibold text-sm flex items-center justify-center gap-1.5 transition-all cursor-pointer"
+                    className="px-4 shrink-0 py-3 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-xl font-semibold text-sm flex items-center justify-center gap-1.5 transition-all cursor-pointer"
                   >
                     <ArrowLeft className="w-4 h-4" />
                     <span>Back</span>
@@ -799,7 +799,7 @@ export const VendorLogin: React.FC<{ initialRegister?: boolean }> = ({ initialRe
                   <button
                     type="submit"
                     disabled={loading || aadhaarUploading || businessProofUploading || profilePhotoUploading}
-                    className="col-span-2 py-3 bg-[#10B981] text-white rounded-xl font-semibold text-sm hover:bg-[#059669] flex items-center justify-center gap-2 transition-all shadow-md cursor-pointer disabled:opacity-60"
+                    className="flex-1 py-3 bg-[#10B981] text-white rounded-xl font-semibold text-sm hover:bg-[#059669] flex items-center justify-center gap-2 transition-all shadow-md cursor-pointer disabled:opacity-60"
                   >
                     {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Submit Application'}
                   </button>

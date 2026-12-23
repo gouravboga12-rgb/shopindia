@@ -200,7 +200,7 @@ const VendorContent: React.FC = () => {
 
   const renderTab = () => {
     switch (tab) {
-      case 'dashboard':  return <VendorDashboard />;
+      case 'dashboard':  return <VendorDashboard onNavigate={handleTabChange} />;
       case 'products':   return <VendorProducts />;
       case 'orders':     return <VendorOrders />;
       case 'analytics':  return <VendorAnalytics />;
@@ -213,29 +213,29 @@ const VendorContent: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-[#FAF9F6] text-gray-800 flex flex-col lg:flex-row">
+    <div className="min-h-screen bg-[#FAF9F6] text-gray-800 flex flex-col lg:flex-row overflow-x-clip">
       {/* Mobile Top Header */}
-      <header className="lg:hidden sticky top-0 z-40 bg-white border-b border-gray-200/80 px-4 py-3 flex items-center justify-between shadow-xs">
-        <div className="flex items-center gap-2.5">
+      <header className="lg:hidden sticky top-0 z-40 bg-white border-b border-gray-200/80 px-3.5 sm:px-5 py-3 flex items-center justify-between gap-2 shadow-xs">
+        <div className="flex items-center gap-2.5 min-w-0">
           <div className="w-8 h-8 rounded-xl bg-emerald-500 text-white flex items-center justify-center font-bold shrink-0 shadow-xs">
             <Store className="w-4 h-4" />
           </div>
-          <div>
-            <div className="flex items-center gap-1.5">
-              <span className="text-sm font-black tracking-tight text-gray-900 truncate max-w-[120px]">
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <span className="text-sm font-black tracking-tight text-gray-900 truncate max-w-[130px] sm:max-w-[240px] md:max-w-[340px]">
                 {vendor?.businessName || 'ShopIndia'}
               </span>
-              <span className="text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 px-1.5 py-0.2 rounded font-mono">
+              <span className="text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 px-1.5 py-0.2 rounded font-mono shrink-0">
                 STORE
               </span>
             </div>
-            <p className="text-[11px] text-gray-500 font-medium truncate max-w-[130px]">
+            <p className="text-[11px] text-gray-500 font-medium truncate max-w-[140px] sm:max-w-[260px]">
               {TAB_TITLES[tab] || user?.name || 'Vendor Hub'}
             </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
           {/* Mobile Push Alerts Toggle */}
           <button
             onClick={pushSubscribed ? handleTestPush : handleEnablePush}
@@ -296,7 +296,7 @@ const VendorContent: React.FC = () => {
       />
 
       {/* Main Content View with Safe Bottom Padding for Mobile Nav */}
-      <main className="flex-1 p-4 sm:p-6 lg:p-8 pb-24 lg:pb-8 overflow-y-auto max-w-7xl mx-auto w-full">
+      <main className="flex-1 min-w-0 p-3.5 sm:p-6 lg:p-8 pb-24 lg:pb-8 overflow-y-auto max-w-7xl mx-auto w-full">
         {/* Desktop Top Header Bar with Store Online/Offline Switch */}
         <div className="hidden lg:flex items-center justify-between bg-white border border-gray-200/80 rounded-2xl px-6 py-4 mb-6 shadow-xs">
           <div className="flex items-center gap-3.5">
@@ -516,7 +516,7 @@ const VendorContent: React.FC = () => {
       )}
 
       {/* Mobile Sticky Bottom Navigation */}
-      <VendorBottomNav currentTab={tab} onTabChange={handleTabChange} />
+      <VendorBottomNav currentTab={tab} onTabChange={handleTabChange} onOpenMore={() => setSidebarOpen(true)} />
     </div>
   );
 };

@@ -69,9 +69,9 @@ export const VendorAnalytics: React.FC = () => {
           <p className="text-sm text-gray-500">Track revenue performance, top products, and daily sales trends</p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3 bg-white p-3 rounded-2xl border border-gray-100 shadow-sm">
+        <div className="w-full md:w-auto flex flex-wrap items-center gap-2.5 sm:gap-3 bg-white p-3 rounded-2xl border border-gray-100 shadow-sm">
           <div className="flex items-center gap-1.5">
-            <Calendar className="w-4 h-4 text-gray-400" />
+            <Calendar className="w-4 h-4 text-gray-400 shrink-0" />
             <select
               value={period}
               onChange={e => setPeriod(e.target.value)}
@@ -87,23 +87,23 @@ export const VendorAnalytics: React.FC = () => {
           </div>
 
           {period === 'custom' && (
-            <div className="flex items-center gap-2 border-l pl-3 border-gray-100 animate-fadeIn">
+            <div className="w-full sm:w-auto flex flex-col sm:flex-row sm:items-center gap-2 border-t sm:border-t-0 sm:border-l pt-2 sm:pt-0 sm:pl-3 border-gray-100 animate-fadeIn">
               <input
                 type="date"
                 value={startDate}
                 onChange={e => setStartDate(e.target.value)}
-                className="text-xs border border-gray-200 rounded-lg px-2.5 py-1 text-gray-600 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+                className="w-full sm:w-auto text-xs border border-gray-200 rounded-lg px-2.5 py-1.5 sm:py-1 text-gray-600 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
               />
-              <span className="text-xs text-gray-400">to</span>
+              <span className="text-xs text-gray-400 hidden sm:inline">to</span>
               <input
                 type="date"
                 value={endDate}
                 onChange={e => setEndDate(e.target.value)}
-                className="text-xs border border-gray-200 rounded-lg px-2.5 py-1 text-gray-600 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+                className="w-full sm:w-auto text-xs border border-gray-200 rounded-lg px-2.5 py-1.5 sm:py-1 text-gray-600 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
               />
               <button
                 onClick={loadAnalytics}
-                className="px-3 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold shadow-sm transition-colors"
+                className="w-full sm:w-auto px-3 py-1.5 sm:py-1 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold shadow-sm transition-colors cursor-pointer"
               >
                 Apply
               </button>
@@ -112,7 +112,7 @@ export const VendorAnalytics: React.FC = () => {
 
           <button
             onClick={handleDownloadCSV}
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-gray-50 hover:bg-gray-100 text-gray-700 border border-gray-200/80 rounded-xl text-xs font-semibold shadow-sm transition-colors"
+            className="flex items-center justify-center gap-1.5 px-3 py-1.5 bg-gray-50 hover:bg-gray-100 text-gray-700 border border-gray-200/80 rounded-xl text-xs font-semibold shadow-sm transition-colors ml-auto cursor-pointer"
           >
             <Download className="w-3.5 h-3.5" /> Export CSV
           </button>
@@ -123,37 +123,42 @@ export const VendorAnalytics: React.FC = () => {
         <div className="h-48 skeleton-shimmer rounded-2xl" />
       ) : (
         <>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="bg-white rounded-2xl p-6 border border-gray-100 shadow-premium space-y-2">
-              <p className="text-xs font-semibold text-gray-400 uppercase">Filtered Period Revenue</p>
-              <p className="text-3xl font-bold text-gray-900 font-numbers font-heading">₹{data?.period?.total || 0}</p>
-              <p className="text-xs text-emerald-600 font-semibold flex items-center gap-1">
-                <ArrowUpRight className="w-4 h-4" /> {data?.period?.count || 0} orders fulfilled
+          <div className="grid grid-cols-2 gap-3 sm:gap-4">
+            <div className="bg-white rounded-2xl p-4 sm:p-6 border border-gray-100 shadow-premium space-y-1.5 sm:space-y-2 min-w-0">
+              <p className="text-[10.5px] sm:text-xs font-semibold text-gray-400 uppercase truncate">Filtered Period Revenue</p>
+              <p className="text-xl sm:text-3xl font-bold text-gray-900 font-numbers font-heading truncate">₹{data?.period?.total || 0}</p>
+              <p className="text-[11px] sm:text-xs text-emerald-600 font-semibold flex items-center gap-1">
+                <ArrowUpRight className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" /> <span className="truncate">{data?.period?.count || 0} orders fulfilled</span>
               </p>
             </div>
 
-            <div className="bg-white rounded-2xl p-6 border border-gray-100 shadow-premium space-y-2">
-              <p className="text-xs font-semibold text-gray-400 uppercase">All-Time Net Sales</p>
-              <p className="text-3xl font-bold text-gray-900 font-numbers font-heading">₹{data?.allTime?.total || 0}</p>
-              <p className="text-xs text-gray-500">{data?.allTime?.count || 0} total orders</p>
+            <div className="bg-white rounded-2xl p-4 sm:p-6 border border-gray-100 shadow-premium space-y-1.5 sm:space-y-2 min-w-0">
+              <p className="text-[10.5px] sm:text-xs font-semibold text-gray-400 uppercase truncate">All-Time Net Sales</p>
+              <p className="text-xl sm:text-3xl font-bold text-gray-900 font-numbers font-heading truncate">₹{data?.allTime?.total || 0}</p>
+              <p className="text-[11px] sm:text-xs text-gray-500 truncate">{data?.allTime?.count || 0} total orders</p>
             </div>
           </div>
 
           {/* Daily Revenue Chart */}
-          <div className="bg-white rounded-2xl p-6 border border-gray-100 shadow-premium">
+          <div className="bg-white rounded-2xl p-4 sm:p-6 border border-gray-100 shadow-premium">
             <h2 className="font-bold text-gray-900 mb-4">Daily Sales Performance</h2>
             {data?.dailyRevenue?.length > 0 ? (
-              <div className="flex items-end gap-2 h-40">
-                {data?.dailyRevenue?.map((d: any) => (
-                  <div key={d._id} className="flex-1 flex flex-col items-center gap-1">
-                    <div
-                      className="w-full bg-gradient-to-t from-[#10B981] to-[#34D399] rounded-t-lg transition-all"
-                      style={{ height: `${(d.revenue / maxRev) * 120}px` }}
-                      title={`₹${d.revenue}`}
-                    />
-                    <span className="text-xs text-gray-400">{d._id.slice(5)}</span>
-                  </div>
-                ))}
+              <div className="overflow-x-auto pb-1">
+                <div
+                  className="flex items-end gap-1.5 sm:gap-2 h-40"
+                  style={{ minWidth: data.dailyRevenue.length > 10 ? `${data.dailyRevenue.length * 28}px` : undefined }}
+                >
+                  {data?.dailyRevenue?.map((d: any) => (
+                    <div key={d._id} className="flex-1 min-w-[20px] flex flex-col items-center gap-1">
+                      <div
+                        className="w-full bg-gradient-to-t from-[#10B981] to-[#34D399] rounded-t-lg transition-all"
+                        style={{ height: `${(d.revenue / maxRev) * 120}px` }}
+                        title={`₹${d.revenue}`}
+                      />
+                      <span className="text-[10px] sm:text-xs text-gray-400 whitespace-nowrap">{d._id.slice(5)}</span>
+                    </div>
+                  ))}
+                </div>
               </div>
             ) : (
               <p className="text-xs text-gray-400 text-center py-10">No daily sales recorded yet.</p>
@@ -161,16 +166,16 @@ export const VendorAnalytics: React.FC = () => {
           </div>
 
           {/* Top Products */}
-          <div className="bg-white rounded-2xl p-6 border border-gray-100 shadow-premium space-y-4">
+          <div className="bg-white rounded-2xl p-4 sm:p-6 border border-gray-100 shadow-premium space-y-4">
             <h2 className="font-bold text-gray-900 flex items-center gap-2">
-              <Award className="w-5 h-5 text-amber-500" /> Top Performing Products
+              <Award className="w-5 h-5 text-amber-500 shrink-0" /> Top Performing Products
             </h2>
             <div className="space-y-3">
               {data?.topProducts?.length > 0 ? (
                 data?.topProducts?.map((p: any, idx: number) => (
-                  <div key={idx} className="flex items-center justify-between p-3 rounded-xl bg-gray-50">
-                    <span className="font-semibold text-sm text-gray-800">{p.name}</span>
-                    <div className="text-right">
+                  <div key={idx} className="flex items-center justify-between gap-3 p-3 rounded-xl bg-gray-50 min-w-0">
+                    <span className="font-semibold text-sm text-gray-800 truncate min-w-0">{p.name}</span>
+                    <div className="text-right shrink-0">
                       <p className="font-numbers font-bold text-sm text-gray-900">₹{p.revenue}</p>
                       <p className="text-xs text-gray-400">{p.sold} units sold</p>
                     </div>

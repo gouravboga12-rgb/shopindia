@@ -220,7 +220,7 @@ export const VendorWallet: React.FC = () => {
           </p>
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2.5">
           <button
             onClick={() => loadWallet(true)}
             className="p-2.5 bg-white border border-gray-200 text-gray-700 rounded-xl text-xs font-bold hover:bg-gray-50 flex items-center gap-1.5 shadow-sm transition-all cursor-pointer"
@@ -235,7 +235,7 @@ export const VendorWallet: React.FC = () => {
               setWithdrawModal(true);
             }}
             disabled={availableToWithdraw <= 0}
-            className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold flex items-center gap-2 shadow-sm transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+            className="flex-1 sm:flex-none justify-center px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold flex items-center gap-2 shadow-sm transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <ArrowDownRight className="w-4 h-4" />
             <span>Request Payout</span>
@@ -246,23 +246,23 @@ export const VendorWallet: React.FC = () => {
       {/* 3 Core Financial Summary Cards */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         {/* Card 1: PENDING FROM SHOP INDIA (Outstanding Receivable) */}
-        <div className="bg-gradient-to-br from-amber-500 via-amber-600 to-amber-700 rounded-2xl p-6 text-white shadow-lg space-y-2 relative overflow-hidden">
+        <div className="bg-gradient-to-br from-amber-500 via-amber-600 to-amber-700 rounded-2xl p-4 sm:p-6 text-white shadow-lg space-y-2 relative overflow-hidden">
           <div className="absolute right-[-15px] top-[-15px] w-24 h-24 bg-white/10 rounded-full blur-xl pointer-events-none" />
-          <div className="flex items-center justify-between">
-            <p className="text-xs uppercase font-extrabold tracking-wider text-amber-100 flex items-center gap-1.5">
-              <Clock className="w-3.5 h-3.5" />
-              <span>Pending from Shop India</span>
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-xs uppercase font-extrabold tracking-wider text-amber-100 flex items-center gap-1.5 min-w-0">
+              <Clock className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">Pending from Shop India</span>
             </p>
-            <span className="px-2 py-0.5 rounded-full bg-white/20 text-white text-[10px] font-bold">
+            <span className="px-2 py-0.5 rounded-full bg-white/20 text-white text-[10px] font-bold shrink-0">
               Outstanding
             </span>
           </div>
 
           <div className="flex items-baseline gap-2">
-            <p className="text-3xl font-black font-numbers">₹{pendingAmount.toLocaleString('en-IN')}</p>
+            <p className="text-2xl sm:text-3xl font-black font-numbers">₹{pendingAmount.toLocaleString('en-IN')}</p>
           </div>
 
-          <div className="flex items-center justify-between text-xs text-amber-100 pt-2 border-t border-amber-400/40">
+          <div className="flex flex-wrap items-center justify-between gap-1.5 text-xs text-amber-100 pt-2 border-t border-amber-400/40">
             <span>Delivered items awaiting payout</span>
             {pendingRequestsSum > 0 && (
               <span className="font-bold bg-amber-800/40 px-2 py-0.5 rounded text-[10.5px]">
@@ -273,30 +273,30 @@ export const VendorWallet: React.FC = () => {
         </div>
 
         {/* Card 2: TRANSFERRED TO YOUR BANK (All-Time Cleared by Super Admin) */}
-        <div className="bg-gradient-to-br from-emerald-600 via-emerald-700 to-teal-800 rounded-2xl p-6 text-white shadow-lg space-y-2 relative overflow-hidden">
+        <div className="bg-gradient-to-br from-emerald-600 via-emerald-700 to-teal-800 rounded-2xl p-4 sm:p-6 text-white shadow-lg space-y-2 relative overflow-hidden">
           <div className="absolute right-[-15px] top-[-15px] w-24 h-24 bg-white/10 rounded-full blur-xl pointer-events-none" />
-          <div className="flex items-center justify-between">
-            <p className="text-xs uppercase font-extrabold tracking-wider text-emerald-100 flex items-center gap-1.5">
-              <CheckCircle2 className="w-3.5 h-3.5" />
-              <span>Transferred to Your Bank</span>
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-xs uppercase font-extrabold tracking-wider text-emerald-100 flex items-center gap-1.5 min-w-0">
+              <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">Transferred to Your Bank</span>
             </p>
-            <span className="px-2 py-0.5 rounded-full bg-white/20 text-white text-[10px] font-bold">
+            <span className="px-2 py-0.5 rounded-full bg-white/20 text-white text-[10px] font-bold shrink-0">
               All-Time Cleared
             </span>
           </div>
 
           <div className="flex items-baseline gap-2">
-            <p className="text-3xl font-black font-numbers">₹{clearedAmount.toLocaleString('en-IN')}</p>
+            <p className="text-2xl sm:text-3xl font-black font-numbers">₹{clearedAmount.toLocaleString('en-IN')}</p>
           </div>
 
-          <div className="flex items-center justify-between text-xs text-emerald-100 pt-2 border-t border-emerald-500/40">
+          <div className="flex flex-wrap items-center justify-between gap-1.5 text-xs text-emerald-100 pt-2 border-t border-emerald-500/40">
             <span>Settled with Bank UTR reference</span>
             <span className="font-bold">{wallet?.payouts?.filter((p: any) => p.status === 'completed').length || 0} Transfers</span>
           </div>
         </div>
 
         {/* Card 3: SETTLED BANK & UPI ACCOUNT */}
-        <div className="bg-white rounded-2xl p-6 border border-gray-200/90 shadow-sm space-y-2 relative flex flex-col justify-between">
+        <div className="bg-white rounded-2xl p-4 sm:p-6 border border-gray-200/90 shadow-sm space-y-2 relative flex flex-col justify-between">
           <div className="space-y-1.5">
             <div className="flex items-center justify-between">
               <p className="text-xs font-bold text-gray-400 uppercase tracking-wider flex items-center gap-1.5">
@@ -389,23 +389,23 @@ export const VendorWallet: React.FC = () => {
 
         {/* Custom Date Pickers */}
         {datePreset === 'custom' && (
-          <div className="flex items-center gap-2 pt-2 border-t border-gray-100 flex-wrap">
-            <div className="flex items-center gap-1.5 text-xs font-bold text-gray-600">
-              <span>From:</span>
+          <div className="flex flex-col sm:flex-row sm:items-center gap-2 pt-2 border-t border-gray-100 flex-wrap">
+            <div className="flex items-center gap-1.5 text-xs font-bold text-gray-600 w-full sm:w-auto">
+              <span className="w-10 sm:w-auto shrink-0">From:</span>
               <input
                 type="date"
                 value={customStart}
                 onChange={e => setCustomStart(e.target.value)}
-                className="px-2.5 py-1 border border-gray-200 rounded-lg text-xs"
+                className="flex-1 sm:flex-none w-full sm:w-auto px-2.5 py-1.5 sm:py-1 border border-gray-200 rounded-lg text-xs"
               />
             </div>
-            <div className="flex items-center gap-1.5 text-xs font-bold text-gray-600">
-              <span>To:</span>
+            <div className="flex items-center gap-1.5 text-xs font-bold text-gray-600 w-full sm:w-auto">
+              <span className="w-10 sm:w-auto shrink-0">To:</span>
               <input
                 type="date"
                 value={customEnd}
                 onChange={e => setCustomEnd(e.target.value)}
-                className="px-2.5 py-1 border border-gray-200 rounded-lg text-xs"
+                className="flex-1 sm:flex-none w-full sm:w-auto px-2.5 py-1.5 sm:py-1 border border-gray-200 rounded-lg text-xs"
               />
             </div>
           </div>
@@ -432,29 +432,31 @@ export const VendorWallet: React.FC = () => {
       {/* Main Ledger Section with Two Distinct Tabs */}
       <div className="bg-white rounded-2xl border border-gray-200/90 shadow-sm overflow-hidden">
         {/* Navigation Tabs Header */}
-        <div className="px-5 pt-4 border-b border-gray-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
+        <div className="px-4 sm:px-5 pt-4 border-b border-gray-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="grid grid-cols-2 sm:flex sm:items-center gap-1 sm:gap-2 w-full sm:w-auto">
             <button
               onClick={() => setActiveTab('payouts')}
-              className={`pb-3.5 px-3 text-xs font-bold border-b-2 flex items-center gap-2 transition-all cursor-pointer ${
+              className={`pb-3 sm:pb-3.5 px-2 sm:px-3 text-xs font-bold border-b-2 flex items-center justify-center sm:justify-start gap-1.5 sm:gap-2 transition-all cursor-pointer min-w-0 ${
                 activeTab === 'payouts'
                   ? 'border-emerald-600 text-emerald-700'
                   : 'border-transparent text-gray-500 hover:text-gray-800'
               }`}
             >
-              <CreditCard className="w-4 h-4" />
-              <span>Bank Transfers &amp; UTRs ({filteredPayouts.length})</span>
+              <CreditCard className="w-4 h-4 shrink-0" />
+              <span className="sm:hidden truncate">Transfers ({filteredPayouts.length})</span>
+              <span className="hidden sm:inline">Bank Transfers &amp; UTRs ({filteredPayouts.length})</span>
             </button>
             <button
               onClick={() => setActiveTab('orders')}
-              className={`pb-3.5 px-3 text-xs font-bold border-b-2 flex items-center gap-2 transition-all cursor-pointer ${
+              className={`pb-3 sm:pb-3.5 px-2 sm:px-3 text-xs font-bold border-b-2 flex items-center justify-center sm:justify-start gap-1.5 sm:gap-2 transition-all cursor-pointer min-w-0 ${
                 activeTab === 'orders'
                   ? 'border-emerald-600 text-emerald-700'
                   : 'border-transparent text-gray-500 hover:text-gray-800'
               }`}
             >
-              <ShoppingBag className="w-4 h-4" />
-              <span>Delivered Orders &amp; Items Due ({filteredOrders.length})</span>
+              <ShoppingBag className="w-4 h-4 shrink-0" />
+              <span className="sm:hidden truncate">Orders Due ({filteredOrders.length})</span>
+              <span className="hidden sm:inline">Delivered Orders &amp; Items Due ({filteredOrders.length})</span>
             </button>
           </div>
 
@@ -473,14 +475,17 @@ export const VendorWallet: React.FC = () => {
 
         {/* TAB 1 CONTENT: Bank Transfers & UTRs Received */}
         {activeTab === 'payouts' && (
-          <div className="overflow-x-auto">
+          <div>
             {filteredPayouts.length === 0 ? (
-              <div className="py-16 text-center text-xs text-gray-400 space-y-1">
+              <div className="py-16 px-4 text-center text-xs text-gray-400 space-y-1">
                 <CreditCard className="w-8 h-8 mx-auto text-gray-300" />
                 <p className="font-bold text-gray-600 text-sm">No Payout Records Found</p>
                 <p>When Super Admin transfers funds to your bank/UPI, verified UTR records appear here.</p>
               </div>
             ) : (
+              <>
+              {/* Desktop Payouts Table (lg+) */}
+              <div className="hidden lg:block overflow-x-auto">
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
                   <tr className="bg-slate-50/80 border-b border-gray-200/80 text-[10.5px] font-bold text-gray-500 uppercase tracking-wider">
@@ -557,20 +562,96 @@ export const VendorWallet: React.FC = () => {
                   ))}
                 </tbody>
               </table>
+              </div>
+
+              {/* Mobile & Tablet Payout UTR Cards (< lg) */}
+              <div className="lg:hidden p-3.5 grid grid-cols-1 md:grid-cols-2 gap-3">
+                {filteredPayouts.map((p: any) => (
+                  <div key={`m-pay-${p.id}`} className="bg-white border border-gray-200 rounded-2xl p-3.5 space-y-2.5 shadow-2xs min-w-0">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="font-mono font-bold text-gray-900 text-xs truncate">{p.payoutRef}</p>
+                        <p className="font-mono text-[10.5px] text-gray-500 mt-0.5">
+                          {new Date(p.date).toLocaleDateString('en-IN', {
+                            day: 'numeric',
+                            month: 'short',
+                            year: 'numeric',
+                            hour: '2-digit',
+                            minute: '2-digit'
+                          })}
+                        </p>
+                      </div>
+                      <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider shrink-0 ${
+                        p.status === 'completed'
+                          ? 'bg-emerald-100 text-emerald-800'
+                          : p.status === 'rejected'
+                          ? 'bg-rose-100 text-rose-800'
+                          : 'bg-amber-100 text-amber-800'
+                      }`}>
+                        {p.status === 'completed' ? '✓ Cleared' : p.status}
+                      </span>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-50 rounded-xl px-3 py-2 border border-slate-100">
+                      <span className="font-mono font-black text-emerald-700 text-base">
+                        ₹{Number(p.amount).toLocaleString('en-IN')}
+                      </span>
+                      <span className="inline-flex items-center gap-1 font-bold text-slate-700 bg-white px-2 py-0.5 rounded-md border border-slate-200 text-[10.5px]">
+                        {p.paymentMode === 'UPI Transfer' ? <Zap className="w-3 h-3 text-emerald-600" /> : <Building2 className="w-3 h-3 text-blue-600" />}
+                        <span>{p.paymentMode}</span>
+                      </span>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <span className="text-[10.5px] font-bold text-gray-400 uppercase">Bank UTR</span>
+                      {p.utr ? (
+                        <div className="flex items-center gap-1.5 font-mono font-bold text-gray-800 bg-slate-50 px-2 py-1 rounded-lg border border-gray-200 max-w-full">
+                          <span className="truncate">{p.utr}</span>
+                          <button
+                            type="button"
+                            onClick={() => copyToClipboard(p.utr, p.id)}
+                            className="text-gray-400 hover:text-emerald-700 p-0.5 shrink-0 cursor-pointer"
+                            title="Copy Bank UTR"
+                          >
+                            <Copy className="w-3 h-3" />
+                          </button>
+                          {copiedUtr === p.id && (
+                            <span className="text-[9.5px] text-emerald-700 font-sans font-bold shrink-0">Copied!</span>
+                          )}
+                        </div>
+                      ) : p.status === 'completed' ? (
+                        <span className="text-emerald-700 font-mono text-[11px] font-semibold">Settled</span>
+                      ) : (
+                        <span className="text-gray-400 font-mono italic text-[11px]">Pending UTR</span>
+                      )}
+                    </div>
+
+                    {p.notes && (
+                      <p className="text-[11px] text-gray-500 pt-2 border-t border-gray-100 break-words">
+                        {p.notes}
+                      </p>
+                    )}
+                  </div>
+                ))}
+              </div>
+              </>
             )}
           </div>
         )}
 
         {/* TAB 2 CONTENT: Delivered Orders & Items Due */}
         {activeTab === 'orders' && (
-          <div className="overflow-x-auto">
+          <div>
             {filteredOrders.length === 0 ? (
-              <div className="py-16 text-center text-xs text-gray-400 space-y-1">
+              <div className="py-16 px-4 text-center text-xs text-gray-400 space-y-1">
                 <ShoppingBag className="w-8 h-8 mx-auto text-gray-300" />
                 <p className="font-bold text-gray-600 text-sm">No Delivered Orders Found</p>
                 <p>When orders are delivered to customers, their payable breakdown will reflect here.</p>
               </div>
             ) : (
+              <>
+              {/* Desktop Delivered Orders Table (lg+) */}
+              <div className="hidden lg:block overflow-x-auto">
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
                   <tr className="bg-slate-50/80 border-b border-gray-200/80 text-[10.5px] font-bold text-gray-500 uppercase tracking-wider">
@@ -631,6 +712,62 @@ export const VendorWallet: React.FC = () => {
                   ))}
                 </tbody>
               </table>
+              </div>
+
+              {/* Mobile & Tablet Delivered Order Cards (< lg) */}
+              <div className="lg:hidden p-3.5 grid grid-cols-1 md:grid-cols-2 gap-3">
+                {filteredOrders.map((o: any) => (
+                  <div key={`m-wo-${o.id}`} className="bg-white border border-gray-200 rounded-2xl p-3.5 space-y-2.5 shadow-2xs min-w-0">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="font-mono font-bold text-gray-900 text-xs break-all">#{o.orderNumber}</p>
+                        <p className="font-mono text-[10.5px] text-gray-500 mt-0.5">
+                          {new Date(o.date).toLocaleDateString('en-IN', {
+                            day: 'numeric',
+                            month: 'short',
+                            year: 'numeric'
+                          })}
+                        </p>
+                      </div>
+                      {o.settlementStatus === 'cleared' ? (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9.5px] font-black uppercase tracking-wider bg-emerald-100 text-emerald-800 shrink-0">
+                          <CheckCircle2 className="w-3 h-3" />
+                          <span>Cleared</span>
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9.5px] font-black uppercase tracking-wider bg-amber-100 text-amber-800 shrink-0">
+                          <Clock className="w-3 h-3" />
+                          <span>Pending</span>
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="text-xs">
+                      <span className="font-bold text-gray-800">{o.customerName}</span>
+                      {o.customerPhone && (
+                        <span className="text-[11px] font-mono text-gray-400 ml-2">{o.customerPhone}</span>
+                      )}
+                    </div>
+
+                    <div className="bg-slate-50 rounded-xl p-2.5 border border-slate-100 space-y-1">
+                      {o.items?.map((it: any, i: number) => (
+                        <div key={`m-oit-${i}`} className="text-[11px] text-gray-700 flex items-center justify-between gap-2 min-w-0">
+                          <span className="truncate">{it.name} <strong className="text-gray-900">× {it.quantity}</strong></span>
+                          <span className="font-mono text-gray-600 shrink-0">₹{it.totalPrice}</span>
+                        </div>
+                      ))}
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 pt-2 border-t border-gray-100">
+                      <span className="text-[11px] font-bold text-gray-500">Amount Due</span>
+                      <span className="font-mono font-black text-gray-900 text-base">
+                        ₹{Number(o.totalDue).toLocaleString('en-IN')}
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+              </>
             )}
           </div>
         )}
@@ -638,8 +775,8 @@ export const VendorWallet: React.FC = () => {
 
       {/* WITHDRAWAL REQUEST MODAL */}
       {withdrawModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl relative">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-2.5 sm:p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full max-h-[92dvh] overflow-y-auto p-4 sm:p-6 space-y-4 shadow-2xl relative">
             <div className="flex items-center justify-between border-b border-gray-100 pb-3">
               <h3 className="font-bold text-base text-gray-900">Request Payout from Shop India</h3>
               <button onClick={() => setWithdrawModal(false)} className="text-gray-400 hover:text-gray-600">
@@ -709,8 +846,8 @@ export const VendorWallet: React.FC = () => {
 
       {/* EDIT BANK & UPI DETAILS MODAL */}
       {bankModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl relative">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-2.5 sm:p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full max-h-[92dvh] overflow-y-auto p-4 sm:p-6 space-y-4 shadow-2xl relative">
             <div className="flex items-center justify-between border-b border-gray-100 pb-3">
               <h3 className="font-bold text-base text-gray-900">Settled Bank &amp; UPI Details</h3>
               <button onClick={() => setBankModal(false)} className="text-gray-400 hover:text-gray-600">

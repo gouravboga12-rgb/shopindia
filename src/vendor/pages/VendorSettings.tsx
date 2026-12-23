@@ -350,7 +350,7 @@ export const VendorSettings: React.FC = () => {
         <button
           onClick={handleSave}
           disabled={saving}
-          className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-sm shadow-sm transition-all disabled:opacity-50"
+          className="w-full sm:w-auto justify-center inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-sm shadow-sm transition-all disabled:opacity-50 cursor-pointer"
         >
           {saving ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
           {saving ? 'Saving Changes...' : 'Save Settings'}
@@ -372,41 +372,47 @@ export const VendorSettings: React.FC = () => {
       )}
 
       {/* Tabs */}
-      <div className="flex border-b border-gray-200 gap-6">
+      <div className="grid grid-cols-3 sm:flex border-b border-gray-200 sm:gap-6">
         <button
+          type="button"
           onClick={() => setActiveTab('store')}
-          className={`pb-3 text-sm font-semibold border-b-2 transition-all flex items-center gap-2 ${
+          className={`justify-center sm:justify-start pb-3 px-1 sm:px-0 text-xs sm:text-sm font-semibold border-b-2 transition-all flex items-center gap-1.5 sm:gap-2 cursor-pointer min-w-0 ${
             activeTab === 'store'
               ? 'border-emerald-600 text-emerald-700'
               : 'border-transparent text-gray-500 hover:text-gray-900'
           }`}
         >
-          <Building2 className="w-4 h-4" />
-          Store Profile & Hours
+          <Building2 className="w-4 h-4 shrink-0" />
+          <span className="sm:hidden truncate">Profile</span>
+          <span className="hidden sm:inline">Store Profile &amp; Hours</span>
         </button>
 
         <button
+          type="button"
           onClick={() => setActiveTab('location')}
-          className={`pb-3 text-sm font-semibold border-b-2 transition-all flex items-center gap-2 ${
+          className={`justify-center sm:justify-start pb-3 px-1 sm:px-0 text-xs sm:text-sm font-semibold border-b-2 transition-all flex items-center gap-1.5 sm:gap-2 cursor-pointer min-w-0 ${
             activeTab === 'location'
               ? 'border-emerald-600 text-emerald-700'
               : 'border-transparent text-gray-500 hover:text-gray-900'
           }`}
         >
-          <Compass className="w-4 h-4" />
-          Store Location & GPS
+          <Compass className="w-4 h-4 shrink-0" />
+          <span className="sm:hidden truncate">Location</span>
+          <span className="hidden sm:inline">Store Location &amp; GPS</span>
         </button>
 
         <button
+          type="button"
           onClick={() => setActiveTab('banking')}
-          className={`pb-3 text-sm font-semibold border-b-2 transition-all flex items-center gap-2 ${
+          className={`justify-center sm:justify-start pb-3 px-1 sm:px-0 text-xs sm:text-sm font-semibold border-b-2 transition-all flex items-center gap-1.5 sm:gap-2 cursor-pointer min-w-0 ${
             activeTab === 'banking'
               ? 'border-emerald-600 text-emerald-700'
               : 'border-transparent text-gray-500 hover:text-gray-900'
           }`}
         >
-          <Landmark className="w-4 h-4" />
-          Bank & UPI Payouts
+          <Landmark className="w-4 h-4 shrink-0" />
+          <span className="sm:hidden truncate">Bank/UPI</span>
+          <span className="hidden sm:inline">Bank &amp; UPI Payouts</span>
         </button>
       </div>
 
@@ -415,14 +421,14 @@ export const VendorSettings: React.FC = () => {
         {/* TAB 1: STORE PROFILE */}
         {activeTab === 'store' && (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            <div className="bg-white p-6 rounded-2xl border border-gray-100 shadow-sm space-y-4">
+            <div className="bg-white p-4 sm:p-6 rounded-2xl border border-gray-100 shadow-sm space-y-4">
               <h3 className="text-base font-bold text-gray-900 flex items-center gap-2">
                 <Store className="w-4 h-4 text-emerald-600" />
                 Storefront Information
               </h3>
 
               {/* Profile / Store Photo Editor */}
-              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 flex items-center gap-4">
+              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 flex flex-col sm:flex-row sm:items-center gap-3.5 sm:gap-4">
                 {form.logo ? (
                   <img
                     src={form.logo}
@@ -519,18 +525,18 @@ export const VendorSettings: React.FC = () => {
               </div>
             </div>
 
-            <div className="bg-white p-6 rounded-2xl border border-gray-100 shadow-sm space-y-4">
+            <div className="bg-white p-4 sm:p-6 rounded-2xl border border-gray-100 shadow-sm space-y-4">
               <h3 className="text-base font-bold text-gray-900 flex items-center gap-2">
                 <Clock className="w-4 h-4 text-emerald-600" />
                 Store Status & Visibility
               </h3>
 
-              <div className="p-4 rounded-xl border border-gray-100 bg-gray-50 flex items-center justify-between">
-                <div>
+              <div className="p-4 rounded-xl border border-gray-100 bg-gray-50 flex items-center justify-between gap-3">
+                <div className="min-w-0">
                   <h4 className="text-sm font-bold text-gray-900">Accepting Online Orders</h4>
                   <p className="text-xs text-gray-500">Toggle whether your products are actively visible on the storefront.</p>
                 </div>
-                <label className="relative inline-flex items-center cursor-pointer">
+                <label className="relative inline-flex items-center cursor-pointer shrink-0">
                   <input
                     type="checkbox"
                     checked={form.isActive}
@@ -542,10 +548,10 @@ export const VendorSettings: React.FC = () => {
               </div>
 
               {/* Store Operating Status (Online / Offline) Toggle */}
-              <div className="p-4 rounded-xl border border-gray-100 bg-gray-50 flex items-center justify-between">
-                <div>
+              <div className="p-4 rounded-xl border border-gray-100 bg-gray-50 flex items-center justify-between gap-3">
+                <div className="min-w-0">
                   <h4 className="text-sm font-bold text-gray-900 flex items-center gap-1.5">
-                    <Power className={`w-4 h-4 ${form.isOnline ? 'text-emerald-500' : 'text-amber-500'}`} />
+                    <Power className={`w-4 h-4 shrink-0 ${form.isOnline ? 'text-emerald-500' : 'text-amber-500'}`} />
                     Store Operating Status (Online / Offline)
                   </h4>
                   <p className="text-xs text-gray-500">
@@ -554,7 +560,7 @@ export const VendorSettings: React.FC = () => {
                       : 'Store is OFFLINE. New customer orders and bookings are paused.'}
                   </p>
                 </div>
-                <label className="relative inline-flex items-center cursor-pointer">
+                <label className="relative inline-flex items-center cursor-pointer shrink-0">
                   <input
                     type="checkbox"
                     checked={form.isOnline}
@@ -565,15 +571,15 @@ export const VendorSettings: React.FC = () => {
                 </label>
               </div>
 
-              <div className="p-4 rounded-xl border border-gray-100 bg-gray-50 flex items-center justify-between">
-                <div>
+              <div className="p-4 rounded-xl border border-gray-100 bg-gray-50 flex items-center justify-between gap-3">
+                <div className="min-w-0">
                   <h4 className="text-sm font-bold text-gray-900 flex items-center gap-1.5">
-                    <Zap className="w-4 h-4 text-amber-500 fill-amber-500" />
+                    <Zap className="w-4 h-4 text-amber-500 fill-amber-500 shrink-0" />
                     Quick-Commerce Fulfillment
                   </h4>
                   <p className="text-xs text-gray-500">Enables your items in 10-minute instant delivery within your radius.</p>
                 </div>
-                <label className="relative inline-flex items-center cursor-pointer">
+                <label className="relative inline-flex items-center cursor-pointer shrink-0">
                   <input
                     type="checkbox"
                     checked={form.supportsQuick}
@@ -584,7 +590,7 @@ export const VendorSettings: React.FC = () => {
                 </label>
               </div>
 
-              <div className="grid grid-cols-2 gap-4 pt-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
                 <div>
                   <label className="block text-xs font-bold text-gray-700 mb-1 flex items-center gap-1">
                     <Phone className="w-3.5 h-3.5 text-gray-400" />
@@ -612,7 +618,7 @@ export const VendorSettings: React.FC = () => {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-bold text-gray-700 mb-1 flex items-center gap-1">
                     <FileText className="w-3.5 h-3.5 text-gray-400" />
@@ -761,7 +767,7 @@ export const VendorSettings: React.FC = () => {
         {/* TAB 2: MAPBOX GPS & QUICK COMMERCE RADIUS */}
         {activeTab === 'location' && (
           <div className="space-y-6">
-            <div className="bg-white p-6 rounded-2xl border border-gray-100 shadow-sm space-y-6">
+            <div className="bg-white p-4 sm:p-6 rounded-2xl border border-gray-100 shadow-sm space-y-6">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-gray-100">
                 <div>
                   <h3 className="text-base font-bold text-gray-900 flex items-center gap-2">
@@ -919,11 +925,11 @@ export const VendorSettings: React.FC = () => {
         {/* TAB 3: BANK & UPI PAYOUTS */}
         {activeTab === 'banking' && (
           <div className="space-y-6">
-            <div className="bg-white p-6 rounded-2xl border border-gray-100 shadow-sm space-y-6">
-              <div className="flex items-center justify-between pb-4 border-b border-gray-100">
+            <div className="bg-white p-4 sm:p-6 rounded-2xl border border-gray-100 shadow-sm space-y-6">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-gray-100">
                 <div>
                   <h3 className="text-base font-bold text-gray-900 flex items-center gap-2">
-                    <Landmark className="w-5 h-5 text-emerald-600" />
+                    <Landmark className="w-5 h-5 text-emerald-600 shrink-0" />
                     Bank Account & Fast UPI Payout Details
                   </h3>
                   <p className="text-xs text-gray-500 mt-0.5">
@@ -931,7 +937,7 @@ export const VendorSettings: React.FC = () => {
                   </p>
                 </div>
 
-                <div className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 text-emerald-700 text-xs font-semibold border border-emerald-200">
+                <div className="self-start sm:self-auto shrink-0 flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 text-emerald-700 text-xs font-semibold border border-emerald-200">
                   <ShieldCheck className="w-4 h-4 text-emerald-600" />
                   Audited & Protected
                 </div>
@@ -1021,7 +1027,7 @@ export const VendorSettings: React.FC = () => {
           <button
             type="submit"
             disabled={saving}
-            className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-sm shadow-sm transition-all disabled:opacity-50"
+            className="w-full sm:w-auto justify-center inline-flex items-center gap-2 px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-sm shadow-sm transition-all disabled:opacity-50 cursor-pointer"
           >
             {saving ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
             {saving ? 'Saving...' : 'Save Settings'}
