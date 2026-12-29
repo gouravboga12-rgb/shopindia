@@ -130,7 +130,7 @@ export const SearchPage: React.FC = () => {
     // Apply multiple ratings filter
     if (selectedRatings.length > 0) {
       const minStar = Math.min(...selectedRatings);
-      filtered = filtered.filter(p => p.rating >= minStar);
+      filtered = filtered.filter(p => Number(p.rating || 0) >= minStar);
     }
 
     // Apply Sorting
@@ -194,7 +194,7 @@ export const SearchPage: React.FC = () => {
     return (
       <div className="max-w-7xl mx-auto w-full flex gap-8 py-8 px-12 text-left font-sans text-brand-graphite">
         {/* Left Filter Sidebar */}
-        <aside className="w-full max-w-[260px] p-5 border rounded-card shrink-0 h-fit select-none shadow-premium bg-white border-brand-border">
+        <aside className="w-full max-w-[260px] p-5 border rounded-card shrink-0 h-fit lg:sticky lg:top-[140px] lg:max-h-[calc(100vh-156px)] lg:overflow-y-auto select-none shadow-premium bg-white border-brand-border">
           <div className="flex justify-between items-center border-b pb-3.5 mb-4 border-brand-border/60">
             <span className="font-black text-xs uppercase tracking-widest font-heading text-brand-graphite">Filters</span>
             {hasActiveFilters && (
@@ -217,7 +217,7 @@ export const SearchPage: React.FC = () => {
                   </button>
                 )}
               </div>
-              <div className="flex flex-col gap-2 max-h-44 overflow-y-auto no-scrollbar font-bold pr-1">
+              <div className="flex flex-col gap-2 font-bold pr-1">
                 {categories.map(cat => {
                   const isChecked = selectedCategories.some(c => c.toLowerCase() === cat.toLowerCase());
                   return (
@@ -251,7 +251,7 @@ export const SearchPage: React.FC = () => {
                   </button>
                 )}
               </div>
-              <div className="flex flex-col gap-2 max-h-44 overflow-y-auto no-scrollbar font-bold pr-1">
+              <div className="flex flex-col gap-2 font-bold pr-1">
                 {brands.map(brand => {
                   const isChecked = selectedBrands.some(b => stripPunct(b) === stripPunct(brand));
                   return (
@@ -643,7 +643,7 @@ export const SearchPage: React.FC = () => {
         {mobileFilterOpen && (
           <div className="fixed inset-0 bg-brand-graphite/40 z-50 flex items-end justify-center">
             <div className="absolute inset-0" onClick={() => setMobileFilterOpen(false)} />
-            <div className="w-full bg-white rounded-t-bottom-nav p-5 pb-8 z-50 text-left shadow-elevated border-t border-brand-border text-brand-graphite">
+            <div className="w-full bg-white rounded-t-bottom-nav p-5 pb-8 z-50 text-left shadow-elevated border-t border-brand-border text-brand-graphite max-h-[85vh] overflow-y-auto">
               <div className="flex justify-between items-center border-b border-brand-border pb-3 mb-4 leading-none">
                 <span className="font-extrabold text-sm font-heading">Filter &amp; Sort Options</span>
                 <button onClick={() => setMobileFilterOpen(false)} className="text-brand-slate hover:text-brand-graphite font-bold p-1">
