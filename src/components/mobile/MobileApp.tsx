@@ -17,7 +17,7 @@ import { TermsAndConditionsPage } from '../../pages/content/TermsAndConditionsPa
 import { PrivacyPolicyPage } from '../../pages/content/PrivacyPolicyPage';
 import { AboutUsPage } from '../../pages/content/AboutUsPage';
 import { useCustomer } from '../../context/CustomerContext';
-import { Home, User, MapPin, X, Search, ChevronDown, Zap, LayoutGrid, Bell, ShoppingCart, ListOrdered, MessageSquare, Heart, Wrench } from 'lucide-react';
+import { Home, User, MapPin, X, Search, ChevronDown, Zap, LayoutGrid, Bell, ShoppingCart, ListOrdered, MessageSquare, Heart, Wrench, Menu, Bot } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { ServiceQuickSupport } from '../common/ServiceQuickSupport';
 import { LocationModal } from '../common/LocationModal';
@@ -146,11 +146,19 @@ export const MobileApp: React.FC = () => {
         } bg-white border-b border-brand-border/60 text-brand-graphite`}
       >
         
-        {/* Row 1: Switcher Cards (Highlighted Multi-Vertical Deck) */}
-        <div className={`w-full transition-all duration-220 flex-shrink-0 ${
+        {/* Row 1: Menu Trigger + Switcher Cards (Highlighted Multi-Vertical Deck) */}
+        <div className={`w-full transition-all duration-220 flex-shrink-0 flex items-center gap-2 ${
           showHeader ? 'opacity-100' : 'opacity-0 pointer-events-none'
         }`}>
-          <div className="grid grid-cols-3 gap-2 w-full select-none p-1.5 bg-slate-100/90 rounded-2xl border border-slate-200/90 shadow-sm">
+          <button
+            type="button"
+            onClick={() => setDrawerOpen(true)}
+            aria-label="Open menu"
+            className="w-10 h-[48px] shrink-0 rounded-2xl bg-slate-100/90 hover:bg-slate-200/80 border border-slate-200/90 flex items-center justify-center text-[#0F2C59] active:scale-95 transition-all cursor-pointer shadow-xs"
+          >
+            <Menu size={18} />
+          </button>
+          <div className="flex-1 min-w-0 grid grid-cols-3 gap-2 select-none p-1.5 bg-slate-100/90 rounded-2xl border border-slate-200/90 shadow-sm">
             {/* 1. ShopIndia Mobile */}
             {(() => {
               const available = verticalAvailability.shop;
@@ -301,14 +309,14 @@ export const MobileApp: React.FC = () => {
         </div>
 
         {/* Row 2: Location indicator row (Static height, transition opacity only) */}
-        <div className={`w-full transition-all duration-220 h-[36px] flex-shrink-0 flex items-center justify-between ${
+        <div className={`w-full transition-all duration-220 h-[36px] flex-shrink-0 flex items-center justify-between gap-2 ${
           showHeader ? 'opacity-100' : 'opacity-0 pointer-events-none'
         }`}>
           <div 
             onClick={() => setShowLocationModal(true)}
-            className={`flex items-center py-1.5 px-1 text-left select-none cursor-pointer transition-colors max-w-[75%]`}
+            className={`flex items-center py-1.5 px-1 text-left select-none cursor-pointer transition-colors max-w-[54%] min-w-0`}
           >
-            <div className="flex gap-2 items-center overflow-hidden">
+            <div className="flex gap-1.5 items-center overflow-hidden">
               <MapPin size={12} className="text-slate-800 shrink-0" />
               <span className="text-xs font-bold truncate text-slate-800">
                 {location}
@@ -317,7 +325,17 @@ export const MobileApp: React.FC = () => {
             <ChevronDown size={11} className="text-slate-800 shrink-0 ml-1" />
           </div>
 
-          <div className="flex items-center gap-4 px-1 shrink-0">
+          <div className="flex items-center gap-3 px-0.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setShowSupportDrawer(true)}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-blue-50 hover:bg-blue-100 text-[#0F2C59] border border-blue-200 text-[10.5px] font-extrabold transition-transform active:scale-95 cursor-pointer"
+              title="Support Chat & Help"
+              aria-label="Open Support Chat"
+            >
+              <Bot size={13} className="text-[#2874F0]" />
+              <span>Help</span>
+            </button>
             <button onClick={() => navigateTo('wishlist')} className="relative transition-transform active:scale-95" title="Wishlist">
               <Heart size={18} strokeWidth={2.2} className="text-red-500 fill-red-50" />
               {wishlistCount > 0 && (
@@ -545,7 +563,14 @@ export const MobileApp: React.FC = () => {
                   Active Cart
                 </button>
                 <button
-                  onClick={() => { navigateTo('support'); setDrawerOpen(false); }}
+                  onClick={() => {
+                    setDrawerOpen(false);
+                    if (isAuthenticated) {
+                      navigateTo('support');
+                    } else {
+                      setShowSupportDrawer(true);
+                    }
+                  }}
                   className="flex items-center gap-3 px-5 py-3 hover:bg-slate-50 transition-colors text-left text-brand-graphite"
                 >
                   Customer Support &amp; Chat
