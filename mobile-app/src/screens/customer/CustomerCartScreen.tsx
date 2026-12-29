@@ -1094,7 +1094,6 @@ export const CustomerCartScreen: React.FC = () => {
             value={addressLine}
             onChangeText={(t) => {
               setSelectedAddressId(null);
-              setPinnedCoords(null);
               setAddressLine(t);
             }}
             placeholder="House / Flat No, Street, Landmark"

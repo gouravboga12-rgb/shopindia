@@ -1827,8 +1827,6 @@ export const CustomerAccountScreen: React.FC = () => {
               value={line1}
               onChangeText={(t) => {
                 setLine1(t);
-                setAddrLat(null);
-                setAddrLng(null);
               }}
               placeholder="House / Street / Area"
               style={styles.input}

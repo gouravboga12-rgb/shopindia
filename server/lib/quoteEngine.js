@@ -77,6 +77,7 @@ async function resolveDeliveryContext({ addressId, deliveryPincode, latitude, lo
   const parsedLng = longitude != null && longitude !== '' ? parseFloat(longitude) : NaN;
   let userLat = Number.isFinite(parsedLat) && Math.abs(parsedLat) > 0.1 ? parsedLat : null;
   let userLng = Number.isFinite(parsedLng) && Math.abs(parsedLng) > 0.1 ? parsedLng : null;
+  let coordsPrecision = userLat != null && userLng != null ? 'gps' : null;
   let resolvedAddress = null;
 
   if (addressId) {
@@ -89,9 +90,11 @@ async function resolveDeliveryContext({ addressId, deliveryPincode, latitude, lo
         if (isValidCoordPair(addr.latitude, addr.longitude)) {
           userLat = Number(addr.latitude);
           userLng = Number(addr.longitude);
+          coordsPrecision = 'gps';
         } else {
           userLat = null;
           userLng = null;
+          coordsPrecision = null;
         }
       }
     } catch (_) {}
@@ -117,7 +120,12 @@ async function resolveDeliveryContext({ addressId, deliveryPincode, latitude, lo
       if (geo && isValidCoordPair(geo.lat, geo.lng)) {
         userLat = Number(geo.lat);
         userLng = Number(geo.lng);
-        if (resolvedAddress && (resolvedAddress.latitude == null || resolvedAddress.longitude == null)) {
+        coordsPrecision = geo.precision || 'locality';
+        if (
+          resolvedAddress &&
+          geo.precision !== 'pincode' &&
+          (resolvedAddress.latitude == null || resolvedAddress.longitude == null)
+        ) {
           prisma.address
             .update({
               where: { id: resolvedAddress.id },
@@ -152,6 +160,7 @@ async function resolveDeliveryContext({ addressId, deliveryPincode, latitude, lo
     deliveryPincode: resolvedPin,
     userLat,
     userLng,
+    coordsPrecision,
     address: resolvedAddress,
     branchId,
   };

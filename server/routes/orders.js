@@ -592,8 +592,14 @@ router.post('/', async (req, res) => {
     }
 
     // Resolve delivery GPS coordinates & structured address fields from quote context
-    const orderLat = authoritativeQuote.deliveryContext.userLat;
-    const orderLng = authoritativeQuote.deliveryContext.userLng;
+    const coordsPrecision = authoritativeQuote.deliveryContext.coordsPrecision;
+    const isVerifiedDropCoords = Boolean(
+      authoritativeQuote.deliveryContext.userLat != null &&
+      authoritativeQuote.deliveryContext.userLng != null &&
+      coordsPrecision !== 'pincode'
+    );
+    const orderLat = isVerifiedDropCoords ? authoritativeQuote.deliveryContext.userLat : null;
+    const orderLng = isVerifiedDropCoords ? authoritativeQuote.deliveryContext.userLng : null;
     const deliveryAddrObj = authoritativeQuote.deliveryContext.address;
     const branchId = authoritativeQuote.deliveryContext.branchId;
     const deliveryPincode = authoritativeQuote.deliveryContext.deliveryPincode;
@@ -889,7 +895,18 @@ router.post('/', async (req, res) => {
         const dropoffLat = orderLat ?? null;
         const dropoffLng = orderLng ?? null;
         const pickupAddress = [vendorRecord.street, vendorRecord.city, vendorRecord.state, vendorRecord.pincode].filter(Boolean).join(', ') || 'Merchant Store Address';
-        const dropoffAddress = [location, deliveryPincode].filter(Boolean).join(', ') || 'Customer Delivery Address';
+        const structuredDropParts = [
+          deliveryLine1,
+          deliveryLine2,
+          deliveryAddrObj?.landmark || null,
+          deliveryCity,
+          deliveryState,
+          deliveryPincode,
+        ].filter((part) => typeof part === 'string' && part.trim().length > 0);
+        const dropoffAddress =
+          structuredDropParts.length > 0
+            ? structuredDropParts.join(', ')
+            : ([location, deliveryPincode].filter(Boolean).join(', ') || 'Customer Delivery Address');
         const riderFee = groupTotals.totalRiderPayout || 30;
 
         const createdDel = await prisma.delivery.create({
@@ -929,7 +946,18 @@ router.post('/', async (req, res) => {
       // Auto-create Delivery record and broadcast to nearby technicians ONLY for Services / HVAC Services
       if (groupIsServiceOrder) {
         const serviceTitle = subOrder.items?.[0]?.name || groupItems?.[0]?.name || 'Technician Service';
-        const serviceAddress = [location, deliveryPincode].filter(Boolean).join(', ') || 'Customer Service Address';
+        const structuredServiceParts = [
+          deliveryLine1,
+          deliveryLine2,
+          deliveryAddrObj?.landmark || null,
+          deliveryCity,
+          deliveryState,
+          deliveryPincode,
+        ].filter((part) => typeof part === 'string' && part.trim().length > 0);
+        const serviceAddress =
+          structuredServiceParts.length > 0
+            ? structuredServiceParts.join(', ')
+            : ([location, deliveryPincode].filter(Boolean).join(', ') || 'Customer Service Address');
         const serviceLat = orderLat ?? null;
         const serviceLng = orderLng ?? null;
         const technicianGuaranteedFee = groupTotals.totalRiderPayout > 0 ? groupTotals.totalRiderPayout : (groupItems?.[0]?.vendorPrice || Math.round(subOrder.total * 0.8) || 400);

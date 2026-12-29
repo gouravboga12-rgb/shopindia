@@ -39,8 +39,15 @@ function fetchJson(url, options = {}, timeoutMs = 3500) {
 function cleanQuerySegment(str) {
   if (!str || typeof str !== 'string') return '';
   return str
-    .replace(/\b(H\.?\s*No\.?|House\s*No\.?|Flat\s*No\.?|Plot\s*No\.?|Door\s*No\.?)\s*[#:\-]?\s*[A-Za-z0-9\-\/]+,?/gi, ' ')
+    // Strip Indian house/door/flat/floor prefixes and numeric door identifiers (e.g. 1-5-1041/2, #12, Flat 302)
+    .replace(/\b(H\.?\s*No\.?|House\s*No\.?|Flat\s*No\.?|Flat|Plot\s*No\.?|Plot|Door\s*No\.?|D\.?\s*No\.?|Room\s*No\.?|Shop\s*No\.?|Apt\.?|Apartment)\s*[#:\-]?\s*[A-Za-z0-9\-\/]+,?/gi, ' ')
+    .replace(/\b\d+\s*-\s*\d+(?:[-\/]\d+[A-Za-z]?)?,?/g, ' ')
+    .replace(/(^|[\s,])#\s*[A-Za-z0-9\-\/]+,?/g, ' ')
+    .replace(/\b\d+(?:st|nd|rd|th)?\s*Floor\b,?/gi, ' ')
+    // Strip informal landmark prefixes that confuse forward geocoders
+    .replace(/\b(Near|Opp\.?|Opposite|Behind|Beside|Next\s+to|Above|Below)\s+[^,]+,?/gi, ' ')
     .replace(/\s+/g, ' ')
+    .replace(/^[,\s]+|[,\s]+$/g, '')
     .trim();
 }
 
@@ -53,12 +60,14 @@ async function querySingleGeocode(query) {
   if (token) {
     const mbUrl = `https://api.mapbox.com/geocoding/v5/mapbox.places/${encodeURIComponent(trimmed)}.json?access_token=${token}&country=in&limit=1`;
     const mb = await fetchJson(mbUrl);
-    const center = mb?.features?.[0]?.center;
+    const feat = mb?.features?.[0];
+    const center = feat?.center;
     if (Array.isArray(center) && center.length >= 2) {
       const lng = parseFloat(center[0]);
       const lat = parseFloat(center[1]);
       if (Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) > 0.1 && Math.abs(lng) > 0.1) {
-        return { lat, lng, source: 'mapbox' };
+        const placeType = Array.isArray(feat?.place_type) ? feat.place_type[0] : '';
+        return { lat, lng, source: 'mapbox', placeType };
       }
     }
   }
@@ -72,7 +81,23 @@ async function querySingleGeocode(query) {
     const lat = parseFloat(nom[0].lat);
     const lng = parseFloat(nom[0].lon);
     if (Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) > 0.1 && Math.abs(lng) > 0.1) {
-      return { lat, lng, source: 'nominatim' };
+      return { lat, lng, source: 'nominatim', placeType: nom[0]?.type || '' };
+    }
+  }
+
+  // 3. Fallback to Open-Source Komoot Photon (OSM-based, handles Indian locality combinations well)
+  const photonUrl = `https://photon.komoot.io/api/?q=${encodeURIComponent(trimmed)}&limit=1`;
+  const photon = await fetchJson(photonUrl, {
+    headers: { 'User-Agent': 'ShopIndia-Geocoder/1.0' },
+  });
+  const pFeat = photon?.features?.[0];
+  const pCoords = pFeat?.geometry?.coordinates;
+  if (Array.isArray(pCoords) && pCoords.length >= 2) {
+    const lng = parseFloat(pCoords[0]);
+    const lat = parseFloat(pCoords[1]);
+    const country = String(pFeat?.properties?.countrycode || 'IN').toUpperCase();
+    if (country === 'IN' && Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) > 0.1 && Math.abs(lng) > 0.1) {
+      return { lat, lng, source: 'photon', placeType: pFeat?.properties?.osm_value || '' };
     }
   }
 
@@ -80,8 +105,8 @@ async function querySingleGeocode(query) {
 }
 
 /**
- * Forward-geocode an Indian delivery address cleanly (full address -> locality/street -> pincode).
- * Returns { lat, lng, source } or null.
+ * Forward-geocode an Indian delivery address cleanly (full address -> cleaned street/colony -> locality -> pincode).
+ * Returns { lat, lng, source, precision: 'street' | 'locality' | 'pincode' } or null.
  */
 async function geocodeIndianAddress({
   addressLine,
@@ -94,34 +119,65 @@ async function geocodeIndianAddress({
 } = {}) {
   const cleanPin = pincode ? String(pincode).replace(/\D/g, '').slice(0, 6) : '';
   const candidates = [];
+  const seen = new Set();
+  const pushCandidate = (q, precision) => {
+    const trimmed = String(q || '').replace(/\s+/g, ' ').trim();
+    if (!trimmed || trimmed.length < 3 || seen.has(trimmed)) return;
+    seen.add(trimmed);
+    candidates.push({ q: trimmed, precision });
+  };
 
   const fullParts = [addressLine, line1, line2, landmark, city, state, cleanPin, 'India']
     .filter((p) => typeof p === 'string' && p.trim().length > 0 && p.trim() !== ',');
   if (fullParts.length > 0) {
-    candidates.push(fullParts.join(', '));
+    pushCandidate(fullParts.join(', '), 'street');
   }
 
   const strippedLine1 = cleanQuerySegment(line1 || addressLine || '');
   const streetParts = [strippedLine1, line2, city, state, cleanPin, 'India']
     .filter((p) => typeof p === 'string' && p.trim().length > 0 && p.trim() !== ',');
   if (streetParts.length > 0) {
-    const q = streetParts.join(', ');
-    if (!candidates.includes(q)) candidates.push(q);
+    pushCandidate(streetParts.join(', '), strippedLine1 ? 'street' : 'locality');
+  }
+
+  // Also try last comma-separated colony/locality segment of line1 (common in Indian addresses: "Flat, Building, Colony")
+  const rawSegments = String(line1 || addressLine || '')
+    .split(',')
+    .map((s) => cleanQuerySegment(s))
+    .filter((s) => s.length >= 3);
+  if (rawSegments.length >= 2) {
+    const tailLocality = rawSegments.slice(-2).join(', ');
+    const locParts = [tailLocality, line2, city, state, cleanPin, 'India'].filter(Boolean);
+    pushCandidate(locParts.join(', '), 'locality');
+  } else if (rawSegments.length === 1 && line2) {
+    pushCandidate([line2, city, state, cleanPin, 'India'].filter(Boolean).join(', '), 'locality');
   }
 
   if (cleanPin && cleanPin.length === 6) {
     const cityPin = [city, cleanPin, 'India'].filter(Boolean).join(', ');
-    if (!candidates.includes(cityPin)) candidates.push(cityPin);
-    const pinOnly = `${cleanPin}, India`;
-    if (!candidates.includes(pinOnly)) candidates.push(pinOnly);
+    pushCandidate(cityPin, 'pincode');
+    pushCandidate(`${cleanPin}, India`, 'pincode');
   } else if (city) {
     const cityOnly = [city, state, 'India'].filter(Boolean).join(', ');
-    if (!candidates.includes(cityOnly)) candidates.push(cityOnly);
+    pushCandidate(cityOnly, 'pincode');
   }
 
-  for (const q of candidates) {
-    const hit = await querySingleGeocode(q);
-    if (hit) return hit;
+  for (const cand of candidates) {
+    const hit = await querySingleGeocode(cand.q);
+    if (hit) {
+      const effectivePrecision =
+        hit.placeType === 'postcode' || hit.placeType === 'place'
+          ? cand.precision === 'street'
+            ? 'locality'
+            : cand.precision
+          : cand.precision;
+      return {
+        lat: hit.lat,
+        lng: hit.lng,
+        source: hit.source,
+        precision: effectivePrecision,
+      };
+    }
   }
   return null;
 }
@@ -137,7 +193,7 @@ function isFakeOffsetCoords(pickupLat, pickupLng, dropoffLat, dropoffLng) {
 
 /**
  * Repair missing or fake (+0.015/-0.008) delivery dropoff coordinates once using order coords or geocoding.
- * Persists repaired coordinates on the Delivery row so repeated tracking reads cost zero external lookups.
+ * Persists repaired coordinates on the Delivery row only when precision is street/locality (never coarse pincode centroids).
  */
 async function resolveVerifiedDropoffCoords(delivery, prismaClient) {
   if (!delivery) return { lat: null, lng: null };
@@ -165,7 +221,7 @@ async function resolveVerifiedDropoffCoords(delivery, prismaClient) {
       state: delivery.order?.deliveryState,
       pincode: delivery.order?.deliveryPincode,
     }).catch(() => null);
-    if (geo) {
+    if (geo && geo.precision !== 'pincode') {
       lat = geo.lat;
       lng = geo.lng;
     }

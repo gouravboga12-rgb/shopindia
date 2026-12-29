@@ -53,7 +53,7 @@ router.post('/', async (req, res) => {
         state: b.state,
         pincode: b.pincode,
       }).catch(() => null);
-      if (geo) {
+      if (geo && geo.precision !== 'pincode') {
         finalLat = geo.lat;
         finalLng = geo.lng;
       }
@@ -107,7 +107,7 @@ router.put('/:id', async (req, res) => {
         state: b.state,
         pincode: b.pincode,
       }).catch(() => null);
-      if (geo) {
+      if (geo && geo.precision !== 'pincode') {
         updLat = geo.lat;
         updLng = geo.lng;
       }
