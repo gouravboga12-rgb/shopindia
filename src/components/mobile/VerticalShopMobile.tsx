@@ -8,7 +8,9 @@ import {
   Clock, ChevronRight, Truck, Award, RotateCcw, Star,
   ShoppingCart, Zap, LayoutGrid
 } from 'lucide-react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion } from 'framer-motion';
+import { useBanners } from '../../hooks/useBanners';
+import { HeroBannerCarousel } from '../common/HeroBannerCarousel';
 import { api } from '../../lib/api';
 import { requireCustomerAuth } from '../../lib/customerAuth';
 import { isProductOutOfStock } from '../../lib/stock';
@@ -48,8 +50,7 @@ export const VerticalShopMobile: React.FC = () => {
   const { wishlist, toggleWishlist: customerToggleWishlist } = useCustomer();
   const { categories: apiCategories } = useCategories();
   const [timeLeft, setTimeLeft] = useState({ days: 0, hours: 0, minutes: 0, seconds: 0 });
-  const [currentSlide, setCurrentSlide] = useState(0);
-  const [banners, setBanners] = useState<any[]>([]);
+  const { banners, loading: bannersLoading } = useBanners();
 
   // Dynamically filter active Shop India categories strictly from the database
   const shopCategories = useMemo(() => {
@@ -149,15 +150,6 @@ export const VerticalShopMobile: React.FC = () => {
   });
 
   useEffect(() => {
-    api.get<{ banners: any[] }>('/api/banners')
-      .then(d => {
-        const filtered = (d.banners || []).filter((b: any) => {
-          const v = String(b?.vertical || '').toLowerCase();
-          return !v || v === 'shop' || v === 'traditional' || v === 'all';
-        });
-        setBanners(filtered);
-      })
-      .catch(console.error);
 
     api.get<{ spotlight: any }>('/api/banners/spotlight')
       .then(d => {
@@ -282,14 +274,7 @@ export const VerticalShopMobile: React.FC = () => {
     return [];
   }, [dealsConfig, products, shopProducts]);
 
-  // Autoplay for Hero Carousel
-  useEffect(() => {
-    if (banners.length === 0) return;
-    const timer = setInterval(() => {
-      setCurrentSlide(prev => (prev + 1) % banners.length);
-    }, 5000);
-    return () => clearInterval(timer);
-  }, [banners.length]);
+
 
   // Authentic Deals countdown timer (calculates genuine real-world remaining time)
   useEffect(() => {
@@ -377,42 +362,12 @@ export const VerticalShopMobile: React.FC = () => {
       </div>
 
       {/* 3. Hero Banner Carousel (pure full-brightness artwork) */}
-      <div className="w-full aspect-[2/1] rounded-[28px] overflow-hidden shadow-soft relative bg-white border border-brand-border/60">
-        {banners.length > 0 ? (
-          <>
-            <AnimatePresence mode="wait">
-              <motion.div
-                key={currentSlide}
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                transition={{ duration: 0.6 }}
-                className="absolute inset-0 w-full h-full cursor-pointer"
-                onClick={() => navigateTo('search')}
-              >
-                <img src={banners[currentSlide].image} alt={banners[currentSlide].title || 'Promotion Banner'} className="w-full h-full object-cover" />
-              </motion.div>
-            </AnimatePresence>
-
-            {/* Carousel indicators dots */}
-            {banners.length > 1 && (
-              <div className="absolute bottom-3 left-1/2 -translate-x-1/2 flex items-center gap-1.5 z-10 bg-slate-900/35 px-2 py-1 rounded-full">
-                {banners.map((_, idx) => (
-                  <button
-                    key={idx}
-                    onClick={() => setCurrentSlide(idx)}
-                    className={`h-1 rounded-full transition-all duration-300 ${currentSlide === idx ? 'w-4 bg-white' : 'w-1 bg-white/55'
-                      }`}
-                    aria-label={`Slide ${idx + 1}`}
-                  />
-                ))}
-              </div>
-            )}
-          </>
-        ) : (
-          <div className="absolute inset-0 flex items-center justify-center text-zinc-500 text-xs bg-[#FAF9F6]">Loading promotions...</div>
-        )}
-      </div>
+      <HeroBannerCarousel
+        banners={banners}
+        loading={bannersLoading}
+        variant="mobile"
+        onBannerClick={() => navigateTo('search')}
+      />
 
       {/* 3.5. Explore Top Brands Grid (Synced from Admin & Live Products) */}
       {topBrands.length > 0 && (

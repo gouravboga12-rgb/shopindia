@@ -5,11 +5,30 @@ import { useCustomer } from '../../context/CustomerContext';
 import { useProducts } from '../../hooks/useProducts';
 import { useCategories } from '../../hooks/useCategories';
 import { Star, Award, Heart, ChevronLeft, ChevronRight, Clock, ShoppingCart, Zap } from 'lucide-react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion } from 'framer-motion';
+import { useBanners, type BannerItem } from '../../hooks/useBanners';
+import { HeroBannerCarousel } from '../common/HeroBannerCarousel';
 import { api } from '../../lib/api';
 import { requireCustomerAuth } from '../../lib/customerAuth';
 import { isProductOutOfStock } from '../../lib/stock';
 import { ScrollRevealCard, HeroSkeleton, CategoryStripSkeleton, ProductGridSkeleton, useTransitionSkeleton } from '../common/Skeleton';
+
+const DEFAULT_DESKTOP_BANNERS: BannerItem[] = [
+  {
+    id: 'b-default-1',
+    title: 'Flagship Electronics & Gadgets',
+    subtitle: 'Discover cutting-edge smartphones, wireless audio, and premium accessories.',
+    image: 'https://images.unsplash.com/photo-1550009158-9ebf69173e03?auto=format&fit=crop&w=1800&q=80',
+    vertical: 'shop',
+  },
+  {
+    id: 'b-default-2',
+    title: 'Curated Fashion & Lifestyle',
+    subtitle: 'Top-tier wardrobe essentials delivered directly to your doorstep.',
+    image: 'https://images.unsplash.com/photo-1441986300917-64674bd600d8?auto=format&fit=crop&w=1800&q=80',
+    vertical: 'shop',
+  },
+];
 
 const BRAND_LOGOS: Record<string, string> = {
   'Apple': 'https://cdn.jsdelivr.net/npm/simple-icons@v11/icons/apple.svg',
@@ -33,9 +52,7 @@ export const VerticalShop: React.FC = () => {
   const showSkeleton = useTransitionSkeleton('shop-desktop', 220) || (productsLoading && products.length === 0);
   const { categories } = useCategories();
   const [timeLeft, setTimeLeft] = useState({ days: 0, hours: 0, minutes: 0, seconds: 0 });
-  const [currentSlide, setCurrentSlide] = useState(0);
-  const [isHoveringCarousel, setIsHoveringCarousel] = useState(false);
-  const [banners, setBanners] = useState<any[]>([]);
+  const { banners, loading: bannersLoading } = useBanners(DEFAULT_DESKTOP_BANNERS);
   const [spotlightPromo, setSpotlightPromo] = useState<any>({
     badge: 'Partnership',
     title: 'Active Jordan series',
@@ -71,46 +88,7 @@ export const VerticalShop: React.FC = () => {
 const FALLBACK_PRODUCT_IMG = "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 200'><rect width='200' height='200' fill='%23F1F5F9'/><text x='100' y='106' text-anchor='middle' fill='%2394A3B8' font-family='Arial,sans-serif' font-size='14' font-weight='700'>No Image</text></svg>";
 
   useEffect(() => {
-    // 1. Fetch active ShopIndia banners for the carousel
-    api.get<{ banners: any[] }>('/api/banners')
-      .then(d => {
-        const activeBanners = (d.banners || []).filter((b: any) => {
-          const v = String(b?.vertical || '').toLowerCase();
-          return !v || v === 'shop' || v === 'traditional' || v === 'all';
-        });
-        if (activeBanners.length > 0) setBanners(activeBanners);
-        else {
-          setBanners([
-            {
-              id: 'b-default-1',
-              title: 'Flagship Electronics & Gadgets',
-              subtitle: 'Discover cutting-edge smartphones, wireless audio, and premium accessories.',
-              image: 'https://images.unsplash.com/photo-1550009158-9ebf69173e03?auto=format&fit=crop&w=1800&q=80',
-              vertical: 'shop'
-            },
-            {
-              id: 'b-default-2',
-              title: 'Curated Fashion & Lifestyle',
-              subtitle: 'Top-tier wardrobe essentials delivered directly to your doorstep.',
-              image: 'https://images.unsplash.com/photo-1441986300917-64674bd600d8?auto=format&fit=crop&w=1800&q=80',
-              vertical: 'shop'
-            }
-          ]);
-        }
-      })
-      .catch(() => {
-        setBanners([
-          {
-            id: 'b-default-1',
-            title: 'Flagship Electronics & Gadgets',
-            subtitle: 'Discover cutting-edge smartphones, wireless audio, and premium accessories.',
-            image: 'https://images.unsplash.com/photo-1550009158-9ebf69173e03?auto=format&fit=crop&w=1800&q=80',
-            vertical: 'shop'
-          }
-        ]);
-      });
-
-    // 2. Fetch dynamic spotlight brand promo
+    // 1. Fetch dynamic spotlight brand promo
     api.get<{ spotlight: any }>('/api/banners/spotlight')
       .then(d => {
         if (d.spotlight) setSpotlightPromo(d.spotlight);
@@ -165,15 +143,6 @@ const FALLBACK_PRODUCT_IMG = "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.
   }, [dealsConfig, products, shopProducts]);
 
   const justForYou = shopProducts.length > 5 ? shopProducts.slice().sort(() => 0.5 - Math.random()).slice(0, 6) : shopProducts.slice(0, 6);
-
-  // Autoplay for Hero Carousel
-  useEffect(() => {
-    if (isHoveringCarousel || banners.length === 0) return;
-    const timer = setInterval(() => {
-      setCurrentSlide(prev => (prev + 1) % banners.length);
-    }, 6000);
-    return () => clearInterval(timer);
-  }, [isHoveringCarousel, banners.length]);
 
   // Authentic Deals countdown timer (calculates genuine real-world remaining time)
   useEffect(() => {
@@ -360,68 +329,12 @@ const FALLBACK_PRODUCT_IMG = "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.
         </div>
 
         {/* 1. Hero Banner Carousel (pure full-brightness artwork) */}
-        <div
-          className="w-full h-[260px] md:h-[320px] lg:h-[380px] rounded-hero overflow-hidden shadow-premium relative bg-white border border-brand-border/60 group"
-          onMouseEnter={() => setIsHoveringCarousel(true)}
-          onMouseLeave={() => setIsHoveringCarousel(false)}
-        >
-          {banners.length > 0 ? (
-            <AnimatePresence mode="wait">
-              <motion.div
-                key={currentSlide}
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                transition={{ duration: 0.8, ease: [0.16, 1, 0.3, 1] }}
-                onClick={() => navigateTo('search')}
-                className="absolute inset-0 w-full h-full cursor-pointer"
-              >
-                <img
-                  src={banners[currentSlide]?.image}
-                  alt={banners[currentSlide]?.title || 'Promotion Banner'}
-                  className="absolute inset-0 w-full h-full object-cover object-center select-none"
-                />
-              </motion.div>
-            </AnimatePresence>
-          ) : (
-            <div className="absolute inset-0 flex items-center justify-center text-zinc-500 text-sm bg-[#FAF9F6]">Loading promotions...</div>
-          )}
-
-          {/* Carousel Prev/Next Arrows (Elegant & unobtrusive) */}
-          {banners.length > 1 && (
-            <>
-              <button
-                onClick={() => setCurrentSlide(prev => (prev - 1 + banners.length) % banners.length)}
-                className="absolute left-6 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-black/25 hover:bg-black/45 text-white flex items-center justify-center backdrop-blur-md opacity-0 group-hover:opacity-100 transition-all duration-300 active:scale-90"
-                aria-label="Previous Slide"
-              >
-                <ChevronLeft size={16} />
-              </button>
-              <button
-                onClick={() => setCurrentSlide(prev => (prev + 1) % banners.length)}
-                className="absolute right-6 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-black/25 hover:bg-black/45 text-white flex items-center justify-center backdrop-blur-md opacity-0 group-hover:opacity-100 transition-all duration-300 active:scale-90"
-                aria-label="Next Slide"
-              >
-                <ChevronRight size={16} />
-              </button>
-
-              {/* Progress Navigation Dots */}
-              <div className="absolute bottom-5 left-1/2 -translate-x-1/2 flex items-center gap-2 z-20 bg-slate-900/35 px-2.5 py-1.5 rounded-full">
-                {banners.map((_, idx) => (
-                  <button
-                    key={idx}
-                    onClick={() => setCurrentSlide(idx)}
-                    className="group relative focus:outline-none"
-                    aria-label={`Go to slide ${idx + 1}`}
-                  >
-                    <span className={`block h-1 rounded-full transition-all duration-500 ${currentSlide === idx ? 'w-8 bg-white' : 'w-2 bg-white/55 group-hover:bg-white/85'
-                      }`} />
-                  </button>
-                ))}
-              </div>
-            </>
-          )}
-        </div>
+        <HeroBannerCarousel
+          banners={banners}
+          loading={bannersLoading}
+          variant="desktop"
+          onBannerClick={() => navigateTo('search')}
+        />
 
         {/* Top Brands Grid (Full width responsive balanced layout with real brand logos) */}
         {topBrands.length > 0 && (
