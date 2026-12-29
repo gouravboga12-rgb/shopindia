@@ -51,23 +51,45 @@ function cleanQuerySegment(str) {
     .trim();
 }
 
-async function querySingleGeocode(query) {
+async function querySingleGeocode(query, proximity = null, expectedPin = '') {
   if (!query || query.trim().length < 3) return null;
   const trimmed = query.trim();
+  const isPinQuery = /^\d{6},?\s*india$/i.test(trimmed) || (expectedPin && trimmed.startsWith(expectedPin));
+
+  const matchesExpectedPin = (label) => {
+    if (!expectedPin || isPinQuery || !label) return true;
+    const foundPins = String(label).match(/\b[1-9]\d{5}\b/g);
+    if (!foundPins || foundPins.length === 0) return true;
+    return foundPins.includes(expectedPin);
+  };
 
   // 1. Try Mapbox forward geocoding first if configured
   const token = process.env.MAPBOX_ACCESS_TOKEN;
   if (token) {
-    const mbUrl = `https://api.mapbox.com/geocoding/v5/mapbox.places/${encodeURIComponent(trimmed)}.json?access_token=${token}&country=in&limit=1`;
+    const proxParam = proximity ? `&proximity=${proximity.lng},${proximity.lat}` : '';
+    const mbUrl = `https://api.mapbox.com/geocoding/v5/mapbox.places/${encodeURIComponent(trimmed)}.json?access_token=${token}&country=in&limit=1${proxParam}`;
     const mb = await fetchJson(mbUrl);
     const feat = mb?.features?.[0];
     const center = feat?.center;
     if (Array.isArray(center) && center.length >= 2) {
       const lng = parseFloat(center[0]);
       const lat = parseFloat(center[1]);
-      if (Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) > 0.1 && Math.abs(lng) > 0.1) {
+      const mbPostcode = Array.isArray(feat?.context)
+        ? feat.context.find((c) => String(c?.id || '').startsWith('postcode.'))?.text
+        : null;
+      const pinOk =
+        !expectedPin ||
+        isPinQuery ||
+        (mbPostcode ? String(mbPostcode).trim() === expectedPin : matchesExpectedPin(feat?.place_name));
+      if (
+        Number.isFinite(lat) &&
+        Number.isFinite(lng) &&
+        Math.abs(lat) > 0.1 &&
+        Math.abs(lng) > 0.1 &&
+        pinOk
+      ) {
         const placeType = Array.isArray(feat?.place_type) ? feat.place_type[0] : '';
-        return { lat, lng, source: 'mapbox', placeType };
+        return { lat, lng, source: 'mapbox', placeType, relevance: Number(feat?.relevance ?? 1) };
       }
     }
   }
@@ -80,8 +102,14 @@ async function querySingleGeocode(query) {
   if (Array.isArray(nom) && nom[0]?.lat && nom[0]?.lon) {
     const lat = parseFloat(nom[0].lat);
     const lng = parseFloat(nom[0].lon);
-    if (Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) > 0.1 && Math.abs(lng) > 0.1) {
-      return { lat, lng, source: 'nominatim', placeType: nom[0]?.type || '' };
+    if (
+      Number.isFinite(lat) &&
+      Number.isFinite(lng) &&
+      Math.abs(lat) > 0.1 &&
+      Math.abs(lng) > 0.1 &&
+      matchesExpectedPin(nom[0]?.display_name)
+    ) {
+      return { lat, lng, source: 'nominatim', placeType: nom[0]?.type || '', relevance: 0.9 };
     }
   }
 
@@ -96,8 +124,16 @@ async function querySingleGeocode(query) {
     const lng = parseFloat(pCoords[0]);
     const lat = parseFloat(pCoords[1]);
     const country = String(pFeat?.properties?.countrycode || 'IN').toUpperCase();
-    if (country === 'IN' && Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) > 0.1 && Math.abs(lng) > 0.1) {
-      return { lat, lng, source: 'photon', placeType: pFeat?.properties?.osm_value || '' };
+    const pPin = String(pFeat?.properties?.postcode || '');
+    if (
+      country === 'IN' &&
+      Number.isFinite(lat) &&
+      Number.isFinite(lng) &&
+      Math.abs(lat) > 0.1 &&
+      Math.abs(lng) > 0.1 &&
+      (!expectedPin || !pPin || pPin === expectedPin)
+    ) {
+      return { lat, lng, source: 'photon', placeType: pFeat?.properties?.osm_value || '', relevance: 0.85 };
     }
   }
 
@@ -162,14 +198,28 @@ async function geocodeIndianAddress({
     pushCandidate(cityOnly, 'pincode');
   }
 
+  const pinAnchor = cleanPin.length === 6 ? await querySingleGeocode(`${cleanPin}, India`) : null;
+
   for (const cand of candidates) {
-    const hit = await querySingleGeocode(cand.q);
+    const hit = await querySingleGeocode(cand.q, pinAnchor, cleanPin);
     if (hit) {
+      // If we got a street/locality hit that is > 15km from the pincode anchor, reject the hallucination
+      if (cand.precision !== 'pincode' && pinAnchor) {
+        const dLat = ((hit.lat - pinAnchor.lat) * Math.PI) / 180;
+        const dLon = ((hit.lng - pinAnchor.lng) * Math.PI) / 180;
+        const a =
+          Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+          Math.cos((pinAnchor.lat * Math.PI) / 180) *
+            Math.cos((hit.lat * Math.PI) / 180) *
+            Math.sin(dLon / 2) *
+            Math.sin(dLon / 2);
+        const distKm = 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+        if (distKm > 15) continue;
+      }
+
       const effectivePrecision =
-        hit.placeType === 'postcode' || hit.placeType === 'place'
-          ? cand.precision === 'street'
-            ? 'locality'
-            : cand.precision
+        hit.placeType === 'postcode' || hit.placeType === 'place' || hit.placeType === 'city'
+          ? 'pincode'
           : cand.precision;
       return {
         lat: hit.lat,
