@@ -385,7 +385,22 @@ router.get('/', customerAuth, async (req, res) => {
 /** POST /api/orders — place a storefront order (binds to customer if token sent) */
 router.post('/', async (req, res) => {
   try {
-    const { items, vertical, location, paymentMethod, paymentMethodId, addressId, deliveryPincode: reqPincode, couponCode, latitude, longitude, razorpayPayment } = req.body || {};
+    const {
+      items,
+      vertical,
+      location,
+      paymentMethod,
+      paymentMethodId,
+      addressId,
+      deliveryPincode: reqPincode,
+      deliveryName: reqDeliveryName,
+      deliveryPhone: reqDeliveryPhone,
+      deliveryAddress: reqDeliveryAddress,
+      couponCode,
+      latitude,
+      longitude,
+      razorpayPayment,
+    } = req.body || {};
 
     if (!Array.isArray(items) || items.length === 0) {
       return res.status(400).json({ error: 'Cart is empty.' });
@@ -598,6 +613,21 @@ router.post('/', async (req, res) => {
       ? await prisma.user.findUnique({ where: { id: customerId }, select: { id: true, name: true, phone: true } })
       : null;
 
+    const cleanTenDigitPhone = (raw) => {
+      if (!raw) return null;
+      const digits = String(raw).replace(/\D/g, '');
+      if (digits.length < 10) return null;
+      return digits.slice(-10);
+    };
+
+    const resolvedDeliveryName =
+      String(reqDeliveryName || deliveryAddrObj?.name || customerRecord?.name || '').trim() || null;
+    const resolvedDeliveryPhone =
+      cleanTenDigitPhone(reqDeliveryPhone) ||
+      cleanTenDigitPhone(deliveryAddrObj?.mobile) ||
+      cleanTenDigitPhone(customerRecord?.phone) ||
+      null;
+
     if (customerRecord?.phone && customerRecord.phone.replace(/\D/g, '').length >= 4) {
       masterDeliveryPin = customerRecord.phone.replace(/\D/g, '').slice(-4);
     } else if (customerId) {
@@ -694,10 +724,10 @@ router.post('/', async (req, res) => {
           ? `${masterOrderNumber}-${subOrderIdx}`
           : ('OD-' + Date.now().toString(36).toUpperCase() + Math.floor(1000 + Math.random() * 9000));
 
-        const deliveryLine1 = deliveryAddrObj?.line1 || location || '';
-        const deliveryLine2 = deliveryAddrObj?.line2 || null;
-        const deliveryCity = deliveryAddrObj?.city || null;
-        const deliveryState = deliveryAddrObj?.state || null;
+        const deliveryLine1 = deliveryAddrObj?.line1 || reqDeliveryAddress?.line1 || location || '';
+        const deliveryLine2 = deliveryAddrObj?.line2 || reqDeliveryAddress?.line2 || null;
+        const deliveryCity = deliveryAddrObj?.city || reqDeliveryAddress?.city || null;
+        const deliveryState = deliveryAddrObj?.state || reqDeliveryAddress?.state || null;
 
         const customerShippingFee = Number(groupTotals.deliveryFee || 0);
         const actualDeliveryCost = groupIsServiceOrder
@@ -736,6 +766,8 @@ router.post('/', async (req, res) => {
             paymentMethod: isOnlinePayment ? 'razorpay' : 'COD',
             paymentStatus: isOnlinePayment ? 'paid' : 'pending',
             paymentRef: isOnlinePayment ? razorpayPayment.paymentId : null,
+            deliveryName: resolvedDeliveryName,
+            deliveryPhone: resolvedDeliveryPhone,
             deliveryLine1,
             deliveryLine2,
             deliveryCity,

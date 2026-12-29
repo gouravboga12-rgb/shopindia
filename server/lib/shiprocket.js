@@ -513,8 +513,9 @@ async function createShiprocketOrder({ order, vendor }) {
     const deliveryCity = order.deliveryCity || 'Hyderabad';
     const deliveryPincode = order.deliveryPincode || '500001';
     const deliveryState = order.deliveryState || 'Telangana';
-    const customerName = customer.name || 'Customer';
-    const customerPhone = String(customer.phone || '9999999999').replace(/\D/g, '').slice(-10) || '9999999999';
+    const customerName = order.deliveryName || customer.name || 'Customer';
+    const rawCustomerPhone = order.deliveryPhone || customer.phone || '9999999999';
+    const customerPhone = String(rawCustomerPhone).replace(/\D/g, '').slice(-10) || '9999999999';
     const customerEmail = customer.email || 'customer@shopindia.in';
     const pickupLocation = await ensureVendorPickupLocation(vendor);
 

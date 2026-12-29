@@ -699,8 +699,8 @@ router.get('/:id/shipping-label', async (req, res) => {
         labelUrl,
         vendor: order.vendor || { businessName: 'ShopIndia Partner' },
         customer: {
-          name: order.customer?.name || 'Customer',
-          phone: order.customer?.phone || null,
+          name: order.deliveryName || order.customer?.name || 'Customer',
+          phone: order.deliveryPhone || order.customer?.phone || null,
           line1: order.deliveryLine1 || null,
           line2: order.deliveryLine2 || null,
           landmark: order.deliveryLandmark || null,

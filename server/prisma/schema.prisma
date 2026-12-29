@@ -436,6 +436,8 @@ model Order {
   parcelDimensions      String?
   total      Float?
 
+  deliveryName    String?
+  deliveryPhone   String?
   deliveryLine1   String?
   deliveryLine2   String?
   deliveryCity    String?

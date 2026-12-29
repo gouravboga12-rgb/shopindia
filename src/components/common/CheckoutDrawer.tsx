@@ -351,7 +351,25 @@ export const CheckoutDrawer: React.FC<CheckoutDrawerProps> = ({ isOpen, onClose,
 
     const payload = {
       addressId: selectedAddress,
-      deliveryPincode: selectedAddrObj?.pincode,
+      deliveryPincode: isAddingAddress ? newAddr.pincode.replace(/\D/g, '').slice(0, 6) : selectedAddrObj?.pincode,
+      deliveryName: (isAddingAddress ? newAddr.fullName : (selectedAddrObj?.fullName || (selectedAddrObj as any)?.name || profile?.name))?.trim() || undefined,
+      deliveryPhone: (isAddingAddress ? newAddr.mobile : (selectedAddrObj?.mobile || profile?.phone))?.trim() || undefined,
+      deliveryAddress: isAddingAddress
+        ? {
+            line1: newAddr.line1.trim(),
+            city: newAddr.city.trim(),
+            state: newAddr.state.trim(),
+            pincode: newAddr.pincode.replace(/\D/g, '').slice(0, 6),
+          }
+        : selectedAddrObj
+          ? {
+              line1: selectedAddrObj.line1,
+              line2: selectedAddrObj.line2,
+              city: selectedAddrObj.city,
+              state: selectedAddrObj.state,
+              pincode: selectedAddrObj.pincode,
+            }
+          : undefined,
       couponCode: couponCode || undefined,
       paymentMethodId: selectedPayment,
       paymentMethod: selectedPayment === 'COD' ? 'cod' : 'razorpay',
