@@ -785,67 +785,17 @@ export const CustomerAccountScreen: React.FC = () => {
         {/* PROFILE TAB (Default) */}
         {section === 'profile' && (
           isGuest || !isAuthenticated ? (
-            <>
-              <TouchableOpacity
-                activeOpacity={0.9}
-                onPress={() => {
-                  setSupportView('chat');
-                  setSection('support');
-                }}
-                style={styles.supportShortcutBanner}
-              >
-                <View style={styles.supportShortcutLeft}>
-                  <View style={styles.supportShortcutIcon}>
-                    <Bot size={20} color={COLORS.white} />
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.supportShortcutTitle}>Contact Support &amp; Chatbot</Text>
-                    <Text style={styles.supportShortcutSub}>
-                      Instant AI answers, FAQs &amp; 24×7 help
-                    </Text>
-                  </View>
-                </View>
-                <View style={styles.supportShortcutCta}>
-                  <Text style={styles.supportShortcutCtaTxt}>Open Chat →</Text>
-                </View>
+            <View style={styles.card}>
+              <Text style={styles.cardTitle}>Sign In to Manage Profile</Text>
+              <Text style={styles.emptyMini}>
+                Access your saved addresses, wishlist, password security, and orders.
+              </Text>
+              <TouchableOpacity onPress={logout} style={[styles.primaryBtn, { marginTop: 12 }]}>
+                <Text style={styles.primaryBtnText}>Sign In / Create Account</Text>
               </TouchableOpacity>
-
-              <View style={styles.card}>
-                <Text style={styles.cardTitle}>Sign In to Manage Profile</Text>
-                <Text style={styles.emptyMini}>
-                  Access your saved addresses, wishlist, password security, and orders.
-                </Text>
-                <TouchableOpacity onPress={logout} style={[styles.primaryBtn, { marginTop: 12 }]}>
-                  <Text style={styles.primaryBtnText}>Sign In / Create Account</Text>
-                </TouchableOpacity>
-              </View>
-            </>
+            </View>
           ) : (
             <>
-              <TouchableOpacity
-                activeOpacity={0.9}
-                onPress={() => {
-                  setSupportView('chat');
-                  setSection('support');
-                }}
-                style={styles.supportShortcutBanner}
-              >
-                <View style={styles.supportShortcutLeft}>
-                  <View style={styles.supportShortcutIcon}>
-                    <Bot size={20} color={COLORS.white} />
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.supportShortcutTitle}>Contact Support &amp; Chatbot</Text>
-                    <Text style={styles.supportShortcutSub}>
-                      Instant AI answers, live tickets &amp; 24×7 help
-                    </Text>
-                  </View>
-                </View>
-                <View style={styles.supportShortcutCta}>
-                  <Text style={styles.supportShortcutCtaTxt}>Open Chat →</Text>
-                </View>
-              </TouchableOpacity>
-
               <View style={styles.statsRow}>
                 <TouchableOpacity onPress={() => navigation.navigate('Orders')} style={styles.statCard}>
                   <Text style={styles.statNum}>{ordersCount}</Text>
@@ -2416,52 +2366,5 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.shopBlue,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  supportShortcutBanner: {
-    backgroundColor: '#0F2C59',
-    borderRadius: 16,
-    padding: 14,
-    marginBottom: 12,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 10,
-  },
-  supportShortcutLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    flex: 1,
-  },
-  supportShortcutIcon: {
-    width: 38,
-    height: 38,
-    borderRadius: 12,
-    backgroundColor: 'rgba(255,255,255,0.16)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.25)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  supportShortcutTitle: {
-    fontSize: 13.5,
-    fontWeight: '900',
-    color: COLORS.white,
-  },
-  supportShortcutSub: {
-    fontSize: 11,
-    color: '#DBEAFE',
-    marginTop: 2,
-  },
-  supportShortcutCta: {
-    backgroundColor: COLORS.white,
-    paddingHorizontal: 10,
-    paddingVertical: 7,
-    borderRadius: 10,
-  },
-  supportShortcutCtaTxt: {
-    fontSize: 11,
-    fontWeight: '900',
-    color: '#0F2C59',
   },
 });
