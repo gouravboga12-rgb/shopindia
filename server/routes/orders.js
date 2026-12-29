@@ -603,6 +603,10 @@ router.post('/', async (req, res) => {
     const deliveryAddrObj = authoritativeQuote.deliveryContext.address;
     const branchId = authoritativeQuote.deliveryContext.branchId;
     const deliveryPincode = authoritativeQuote.deliveryContext.deliveryPincode;
+    const deliveryLine1 = deliveryAddrObj?.line1 || reqDeliveryAddress?.line1 || location || '';
+    const deliveryLine2 = deliveryAddrObj?.line2 || reqDeliveryAddress?.line2 || null;
+    const deliveryCity = deliveryAddrObj?.city || reqDeliveryAddress?.city || null;
+    const deliveryState = deliveryAddrObj?.state || reqDeliveryAddress?.state || null;
 
     const customerId = resolveCustomerId(req) || (await getGuestCustomer()).id;
 
@@ -729,11 +733,6 @@ router.post('/', async (req, res) => {
         const orderNumber = isMultiStore
           ? `${masterOrderNumber}-${subOrderIdx}`
           : ('OD-' + Date.now().toString(36).toUpperCase() + Math.floor(1000 + Math.random() * 9000));
-
-        const deliveryLine1 = deliveryAddrObj?.line1 || reqDeliveryAddress?.line1 || location || '';
-        const deliveryLine2 = deliveryAddrObj?.line2 || reqDeliveryAddress?.line2 || null;
-        const deliveryCity = deliveryAddrObj?.city || reqDeliveryAddress?.city || null;
-        const deliveryState = deliveryAddrObj?.state || reqDeliveryAddress?.state || null;
 
         const customerShippingFee = Number(groupTotals.deliveryFee || 0);
         const actualDeliveryCost = groupIsServiceOrder
