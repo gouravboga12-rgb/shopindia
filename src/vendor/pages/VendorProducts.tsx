@@ -2,8 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { api } from '../../lib/api';
 import { useQuickDepartments } from '../../hooks/useQuickDepartments';
 import { ColorVariantsBuilder, type ColorGroupDraft } from '../components/ColorVariantsBuilder';
-import { EanScannerModal } from '../../components/common/EanScannerModal';
-import { Plus, Edit2, Trash2, Search, X, Package, Zap, ShoppingBag, CheckCircle, AlertCircle, RefreshCw, Star, Video, Play, ScanLine, Barcode } from 'lucide-react';
+import { Plus, Edit2, Trash2, Search, X, Package, Zap, ShoppingBag, CheckCircle, AlertCircle, RefreshCw, Star, Video, Play, Barcode } from 'lucide-react';
 
 const parseDescriptionAndReviews = (raw: string) => {
   if (!raw) return { desc: '', reviews: [] };
@@ -39,7 +38,6 @@ export const VendorProducts: React.FC = () => {
   const [name, setName] = useState('');
   const [brand, setBrand] = useState('');
   const [ean, setEan] = useState('');
-  const [eanScanTarget, setEanScanTarget] = useState<'search' | 'product' | { variantIdx: number } | null>(null);
   const [description, setDescription] = useState('');
   const [price, setPrice] = useState<number>(0);
   const [stock, setStock] = useState<number>(10);
@@ -803,25 +801,14 @@ export const VendorProducts: React.FC = () => {
 
       {/* Search and Refresh Bar */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3 bg-white p-3.5 rounded-2xl border border-gray-100 shadow-sm">
-        <div className="flex items-center gap-2 w-full sm:flex-1 sm:max-w-md">
-          <div className="relative flex-1">
-            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-            <input
-              value={q}
-              onChange={e => setQ(e.target.value)}
-              placeholder={`Search ${activeTab === 'traditional' ? 'Shop India' : activeTab === 'quick_commerce' ? 'Quick Shopping' : 'all'} products or EAN...`}
-              className="w-full pl-10 pr-4 py-2 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-[#10B981]/20 bg-gray-50/50"
-            />
-          </div>
-          <button
-            type="button"
-            onClick={() => setEanScanTarget('search')}
-            className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold cursor-pointer shrink-0 transition-colors"
-            title="Scan product EAN barcode"
-          >
-            <ScanLine className="w-4 h-4" />
-            <span className="hidden sm:inline">Scan EAN</span>
-          </button>
+        <div className="relative w-full sm:flex-1 sm:max-w-md">
+          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+          <input
+            value={q}
+            onChange={e => setQ(e.target.value)}
+            placeholder={`Search ${activeTab === 'traditional' ? 'Shop India' : activeTab === 'quick_commerce' ? 'Quick Shopping' : 'all'} products or EAN...`}
+            className="w-full pl-10 pr-4 py-2 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-[#10B981]/20 bg-gray-50/50"
+          />
         </div>
 
         <button
@@ -1453,33 +1440,23 @@ export const VendorProducts: React.FC = () => {
               />
             </div>
 
-            {/* EAN Barcode Number (Scan or Manual Entry) */}
+            {/* EAN Number (Optional — Manual Entry for Shop India & Quick) */}
             <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-1.5">
               <div className="flex items-center justify-between gap-2">
                 <label className="text-xs font-bold text-gray-800 flex items-center gap-1.5">
                   <Barcode className="w-4 h-4 text-indigo-600" />
-                  <span>EAN / Barcode Number (Shop India &amp; Quick)</span>
+                  <span>EAN Number (Optional)</span>
                 </label>
-                <span className="text-[10px] text-gray-500 font-medium">Visible &amp; searchable by customers</span>
+                <span className="text-[10px] text-gray-500 font-medium">Shown on this product only</span>
               </div>
-              <div className="flex gap-2">
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  value={ean}
-                  onChange={e => setEan(e.target.value)}
-                  placeholder="Scan barcode or enter 8–13 digit EAN (e.g. 8901058000123)"
-                  className="flex-1 px-3.5 py-2 border border-gray-200 rounded-xl text-sm font-numbers font-bold bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
-                />
-                <button
-                  type="button"
-                  onClick={() => setEanScanTarget('product')}
-                  className="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors"
-                >
-                  <ScanLine className="w-4 h-4" />
-                  <span>Scan</span>
-                </button>
-              </div>
+              <input
+                type="text"
+                inputMode="numeric"
+                value={ean}
+                onChange={e => setEan(e.target.value)}
+                placeholder="Enter 8–13 digit EAN number (optional, e.g. 8901058000123)"
+                className="w-full px-3.5 py-2 border border-gray-200 rounded-xl text-sm font-numbers font-bold bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+              />
             </div>
 
             {/* Brand / Producer */}
@@ -1833,7 +1810,7 @@ export const VendorProducts: React.FC = () => {
                             />
                           </div>
                         </div>
-                        <div className="flex items-center gap-1.5 pt-1">
+                        <div className="pt-1">
                           <input
                             type="text"
                             inputMode="numeric"
@@ -1842,17 +1819,9 @@ export const VendorProducts: React.FC = () => {
                               const val = e.target.value;
                               setVariantsList(prev => prev.map((it, i) => i === vIdx ? { ...it, ean: val } : it));
                             }}
-                            placeholder="Variant EAN / Barcode (optional)"
-                            className="flex-1 px-2.5 py-1 border rounded-lg text-xs font-numbers font-bold bg-gray-50"
+                            placeholder="Variant EAN number (optional)"
+                            className="w-full px-2.5 py-1 border rounded-lg text-xs font-numbers font-bold bg-gray-50"
                           />
-                          <button
-                            type="button"
-                            onClick={() => setEanScanTarget({ variantIdx: vIdx })}
-                            className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-900 text-white text-[10.5px] font-bold flex items-center gap-1 cursor-pointer shrink-0"
-                          >
-                            <ScanLine className="w-3.5 h-3.5" />
-                            <span>Scan</span>
-                          </button>
                         </div>
                         <div className="flex items-center justify-between text-[10.5px] pt-1 border-t border-gray-100">
                           <label className="inline-flex items-center gap-1.5 font-bold text-indigo-700 cursor-pointer">
@@ -2278,29 +2247,6 @@ export const VendorProducts: React.FC = () => {
           </form>
         </div>
       )}
-      <EanScannerModal
-        isOpen={eanScanTarget !== null}
-        onClose={() => setEanScanTarget(null)}
-        title={eanScanTarget === 'search' ? 'Scan EAN to Find Product' : 'Scan Product EAN Barcode'}
-        initialValue={
-          eanScanTarget === 'product'
-            ? ean
-            : eanScanTarget && typeof eanScanTarget === 'object'
-              ? (variantsList[eanScanTarget.variantIdx]?.ean || '')
-              : ''
-        }
-        onScanSuccess={(scanned) => {
-          if (eanScanTarget === 'search') {
-            setQ(scanned);
-          } else if (eanScanTarget === 'product') {
-            setEan(scanned);
-          } else if (eanScanTarget && typeof eanScanTarget === 'object') {
-            const idx = eanScanTarget.variantIdx;
-            setVariantsList(prev => prev.map((it, i) => (i === idx ? { ...it, ean: scanned } : it)));
-          }
-          setEanScanTarget(null);
-        }}
-      />
     </div>
   );
 };

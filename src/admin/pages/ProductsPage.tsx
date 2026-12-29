@@ -1,8 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { api } from '../../lib/api';
 import { useAdminConfirm } from '../context/AdminConfirmContext';
-import { Search, Trash2, Edit2, X, Package, Zap, Truck, Flame, TrendingDown, RefreshCw, MapPin, ScanLine, Barcode } from 'lucide-react';
-import { EanScannerModal } from '../../components/common/EanScannerModal';
+import { Search, Trash2, Edit2, X, Package, Zap, Truck, Flame, TrendingDown, RefreshCw, MapPin, Barcode } from 'lucide-react';
 
 export const ProductsPage: React.FC = () => {
   const { confirmAction } = useAdminConfirm();
@@ -19,7 +18,6 @@ export const ProductsPage: React.FC = () => {
   const [editStock, setEditStock] = useState<number>(0);
   const [editStatus, setEditStatus] = useState<string>('active');
   const [editEan, setEditEan] = useState<string>('');
-  const [eanScannerOpen, setEanScannerOpen] = useState(false);
   const [saving, setSaving] = useState(false);
 
   const load = () => {
@@ -435,25 +433,15 @@ export const ProductsPage: React.FC = () => {
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-gray-600 mb-1">EAN / Barcode Number (Optional)</label>
-              <div className="flex gap-2">
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  value={editEan}
-                  onChange={e => setEditEan(e.target.value)}
-                  placeholder="Scan or enter 8-13 digit EAN"
-                  className="flex-1 px-3 py-2 border rounded-xl text-sm font-numbers font-bold bg-white"
-                />
-                <button
-                  type="button"
-                  onClick={() => setEanScannerOpen(true)}
-                  className="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer shrink-0"
-                >
-                  <ScanLine className="w-4 h-4" />
-                  <span>Scan</span>
-                </button>
-              </div>
+              <label className="block text-xs font-semibold text-gray-600 mb-1">EAN Number (Optional)</label>
+              <input
+                type="text"
+                inputMode="numeric"
+                value={editEan}
+                onChange={e => setEditEan(e.target.value)}
+                placeholder="Enter 8-13 digit EAN (optional)"
+                className="w-full px-3 py-2 border rounded-xl text-sm font-numbers font-bold bg-white"
+              />
             </div>
 
             <div>
@@ -488,16 +476,6 @@ export const ProductsPage: React.FC = () => {
           </form>
         </div>
       )}
-      <EanScannerModal
-        isOpen={eanScannerOpen}
-        onClose={() => setEanScannerOpen(false)}
-        title="Scan Product EAN Barcode"
-        initialValue={editEan}
-        onScanSuccess={(scanned) => {
-          setEditEan(scanned);
-          setEanScannerOpen(false);
-        }}
-      />
     </div>
   );
 };

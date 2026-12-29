@@ -6,9 +6,8 @@ import { CartDrawer } from '../common/CartDrawer';
 import { LocationModal } from '../common/LocationModal';
 import { 
   Search, Zap, Bell, ShoppingCart, User, 
-  Sparkles, MapPin, ChevronDown, Package, LogOut, Briefcase, Heart, Wrench, ScanLine 
+  Sparkles, MapPin, ChevronDown, Package, LogOut, Briefcase, Heart, Wrench 
 } from 'lucide-react';
-import { EanScannerModal } from '../common/EanScannerModal';
 import { cleanEanCode, lookupProductByEan, EAN_VARIANT_SESSION_KEY } from '../../lib/eanLookup';
 
 export const DesktopHeader: React.FC = () => {
@@ -32,7 +31,6 @@ export const DesktopHeader: React.FC = () => {
   const [showProfileDropdown, setShowProfileDropdown] = useState(false);
   const [showLocationModal, setShowLocationModal] = useState(false);
   const [isCartDrawerOpen, setIsCartDrawerOpen] = useState(false);
-  const [eanScannerOpen, setEanScannerOpen] = useState(false);
   const suggestionRef = useRef<HTMLDivElement>(null);
   const { products } = useProducts();
   const unreadNotificationsCount = isAuthenticated ? customerUnread : notifications.filter(n => !n.read).length;
@@ -355,17 +353,6 @@ export const DesktopHeader: React.FC = () => {
                 }}
                 className="w-full py-2 text-xs bg-transparent focus:outline-none placeholder:text-slate-500 font-semibold text-slate-800 pr-2"
               />
-              {currentVertical !== 'services' && (
-                <button
-                  type="button"
-                  onClick={() => setEanScannerOpen(true)}
-                  title="Scan or Enter EAN Barcode"
-                  className="shrink-0 mr-1.5 px-2.5 py-2 rounded-xl bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-colors"
-                >
-                  <ScanLine size={14} className="text-slate-700" />
-                  <span className="hidden md:inline">EAN</span>
-                </button>
-              )}
               <button
                 onClick={() => handleSearchSubmit(searchQuery)}
                 className={`shrink-0 px-4 py-2 rounded-xl text-xs font-bold transition-all shadow-sm flex items-center gap-1.5 cursor-pointer active:scale-95 ${
@@ -549,18 +536,6 @@ export const DesktopHeader: React.FC = () => {
 
       {/* Location Modal */}
       <LocationModal isOpen={showLocationModal} onClose={() => setShowLocationModal(false)} />
-
-      {/* EAN Barcode Scanner Modal */}
-      <EanScannerModal
-        isOpen={eanScannerOpen}
-        onClose={() => setEanScannerOpen(false)}
-        title="Scan or Enter EAN Barcode"
-        subtitle="Scan any ShopIndia or Quick product barcode to jump straight to its details."
-        initialValue={cleanEanCode(searchQuery)}
-        onScanSuccess={(code) => {
-          void handleEanResolved(code);
-        }}
-      />
     </header>
   );
 };

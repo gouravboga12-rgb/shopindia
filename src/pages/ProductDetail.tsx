@@ -708,24 +708,6 @@ export const ProductDetailPage: React.FC = () => {
               )}
             </div>
 
-            {activeEan && (
-              <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200/80 text-xs">
-                <div className="flex items-center gap-2">
-                  <Barcode size={16} className="text-slate-600 shrink-0" />
-                  <span className="font-bold text-slate-600">EAN Barcode:</span>
-                  <span className="font-numbers font-black text-slate-900 tracking-wide">{activeEan}</span>
-                </div>
-                <button
-                  type="button"
-                  onClick={handleCopyEan}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:border-blue-400 text-[11px] font-bold text-slate-700 cursor-pointer"
-                >
-                  {eanCopied ? <Check size={12} className="text-emerald-600" /> : <Copy size={12} />}
-                  <span>{eanCopied ? 'Copied' : 'Copy'}</span>
-                </button>
-              </div>
-            )}
-
             {rawVariants.length > 0 && (
               <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-3">
                 {hasColorVariants && (
@@ -907,15 +889,34 @@ export const ProductDetailPage: React.FC = () => {
             )}
 
             {/* Product Description */}
-            {product.description && (
+            {(product.description || activeEan) && (
               <div className="py-4 border-t border-brand-border/20 flex flex-col gap-2.5 text-left">
                 <span className="font-black text-xs uppercase tracking-widest font-heading text-brand-graphite">
                   About this {isServices ? 'Service' : 'Item'}
                 </span>
-                <div className="p-4 rounded-2xl bg-slate-50/80 border border-slate-200/60 shadow-2xs">
-                  <p className="text-xs text-brand-slate font-medium leading-relaxed whitespace-pre-line">
-                    {product.description}
-                  </p>
+                <div className="p-4 rounded-2xl bg-slate-50/80 border border-slate-200/60 shadow-2xs space-y-3">
+                  {product.description && (
+                    <p className="text-xs text-brand-slate font-medium leading-relaxed whitespace-pre-line">
+                      {product.description}
+                    </p>
+                  )}
+                  {activeEan && (
+                    <div className={`flex items-center justify-between gap-2 text-xs ${product.description ? 'pt-2.5 border-t border-slate-200/70' : ''}`}>
+                      <div className="flex items-center gap-2">
+                        <Barcode size={15} className="text-slate-600 shrink-0" />
+                        <span className="font-bold text-slate-600">EAN Number:</span>
+                        <span className="font-numbers font-black text-slate-900 tracking-wide">{activeEan}</span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handleCopyEan}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:border-blue-400 text-[11px] font-bold text-slate-700 cursor-pointer"
+                      >
+                        {eanCopied ? <Check size={12} className="text-emerald-600" /> : <Copy size={12} />}
+                        <span>{eanCopied ? 'Copied' : 'Copy'}</span>
+                      </button>
+                    </div>
+                  )}
                 </div>
               </div>
             )}
@@ -1249,24 +1250,6 @@ export const ProductDetailPage: React.FC = () => {
             )}
           </div>
 
-          {activeEan && (
-            <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200/80 text-xs">
-              <div className="flex items-center gap-2 min-w-0">
-                <Barcode size={16} className="text-slate-600 shrink-0" />
-                <span className="font-bold text-slate-600 shrink-0">EAN:</span>
-                <span className="font-numbers font-black text-slate-900 tracking-wide truncate">{activeEan}</span>
-              </div>
-              <button
-                type="button"
-                onClick={handleCopyEan}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-[11px] font-bold text-slate-700 shrink-0 cursor-pointer"
-              >
-                {eanCopied ? <Check size={12} className="text-emerald-600" /> : <Copy size={12} />}
-                <span>{eanCopied ? 'Copied' : 'Copy'}</span>
-              </button>
-            </div>
-          )}
-
           {rawVariants.length > 0 && (
             <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-3">
               {hasColorVariants && (
@@ -1427,14 +1410,35 @@ export const ProductDetailPage: React.FC = () => {
           )}
 
           {/* Product Description */}
-          {product.description && (
+          {(product.description || activeEan) && (
             <div className="flex flex-col gap-2 py-2 text-left">
               <span className="text-xs uppercase font-black tracking-widest text-slate-400 font-heading">
                 About this {isServices ? 'Service' : 'Item'}
               </span>
-              <p className="text-xs text-slate-600 font-medium leading-relaxed bg-slate-50 p-3.5 rounded-2xl border border-slate-200/50 whitespace-pre-line">
-                {product.description}
-              </p>
+              <div className="bg-slate-50 p-3.5 rounded-2xl border border-slate-200/50 space-y-2.5">
+                {product.description && (
+                  <p className="text-xs text-slate-600 font-medium leading-relaxed whitespace-pre-line">
+                    {product.description}
+                  </p>
+                )}
+                {activeEan && (
+                  <div className={`flex items-center justify-between gap-2 text-xs ${product.description ? 'pt-2 border-t border-slate-200/70' : ''}`}>
+                    <div className="flex items-center gap-2 min-w-0">
+                      <Barcode size={15} className="text-slate-600 shrink-0" />
+                      <span className="font-bold text-slate-600 shrink-0">EAN Number:</span>
+                      <span className="font-numbers font-black text-slate-900 tracking-wide truncate">{activeEan}</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleCopyEan}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-[11px] font-bold text-slate-700 shrink-0 cursor-pointer"
+                    >
+                      {eanCopied ? <Check size={12} className="text-emerald-600" /> : <Copy size={12} />}
+                      <span>{eanCopied ? 'Copied' : 'Copy'}</span>
+                    </button>
+                  </div>
+                )}
+              </div>
             </div>
           )}
 

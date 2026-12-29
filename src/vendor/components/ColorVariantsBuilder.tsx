@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
-import { Video, X, Image as ImageIcon, Loader2, ScanLine } from 'lucide-react';
+import { Video, X, Image as ImageIcon, Loader2 } from 'lucide-react';
 import { COLOR_PRESETS, resolveColorNameToHex } from '../../lib/colorUtils';
-import { EanScannerModal } from '../../components/common/EanScannerModal';
 
 const API_BASE = import.meta.env.VITE_API_URL ? import.meta.env.VITE_API_URL.replace(/\/api\/?$/, '').replace(/\/$/, '') : '';
 
@@ -81,7 +80,6 @@ export const ColorVariantsBuilder: React.FC<Props> = ({
   const [uploadingPhotoUid, setUploadingPhotoUid] = useState<string | null>(null);
   const [uploadingVideoUid, setUploadingVideoUid] = useState<string | null>(null);
   const [customSizeInputs, setCustomSizeInputs] = useState<Record<string, string>>({});
-  const [scanTarget, setScanTarget] = useState<{ uid: string; sizeIdx?: number } | null>(null);
 
   const sizePresets = getSizePresets(fulfillmentType, subType);
   const defaultWeight = baseWeightGrams >= 50 ? baseWeightGrams : 500;
@@ -561,28 +559,18 @@ export const ColorVariantsBuilder: React.FC<Props> = ({
                         </div>
                       )}
                       <div className="col-span-2 sm:col-span-4">
-                        <label className="block text-[10px] font-bold text-gray-600 mb-0.5">Color EAN / Barcode (Optional)</label>
-                        <div className="flex gap-1.5">
-                          <input
-                            type="text"
-                            inputMode="numeric"
-                            value={grp.ean || ''}
-                            onChange={(e) => {
-                              const val = e.target.value;
-                              onChangeColorGroups((prev) => prev.map((g) => (g.uid === grp.uid ? { ...g, ean: val } : g)));
-                            }}
-                            placeholder="Scan or enter variant EAN"
-                            className="flex-1 px-2 py-1.5 border rounded-lg text-xs font-numbers font-bold bg-white"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => setScanTarget({ uid: grp.uid })}
-                            className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-900 text-white text-[10.5px] font-bold flex items-center gap-1 cursor-pointer shrink-0"
-                          >
-                            <ScanLine className="w-3.5 h-3.5" />
-                            <span>Scan</span>
-                          </button>
-                        </div>
+                        <label className="block text-[10px] font-bold text-gray-600 mb-0.5">Color EAN Number (Optional)</label>
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          value={grp.ean || ''}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            onChangeColorGroups((prev) => prev.map((g) => (g.uid === grp.uid ? { ...g, ean: val } : g)));
+                          }}
+                          placeholder="Enter variant EAN number (optional)"
+                          className="w-full px-2.5 py-1.5 border rounded-lg text-xs font-numbers font-bold bg-white"
+                        />
                       </div>
                     </div>
                   ) : (
@@ -730,34 +718,24 @@ export const ColorVariantsBuilder: React.FC<Props> = ({
                                 </div>
                               )}
                               <div className="col-span-2 sm:col-span-5">
-                                <label className="block text-[9.5px] font-bold text-gray-500 mb-0.5">Variant EAN / Barcode (Optional)</label>
-                                <div className="flex gap-1.5">
-                                  <input
-                                    type="text"
-                                    inputMode="numeric"
-                                    value={sz.ean || ''}
-                                    onChange={(e) => {
-                                      const val = e.target.value;
-                                      onChangeColorGroups((prev) =>
-                                        prev.map((g) =>
-                                          g.uid === grp.uid
-                                            ? { ...g, sizes: g.sizes.map((x, i) => (i === sIdx ? { ...x, ean: val } : x)) }
-                                            : g
-                                        )
-                                      );
-                                    }}
-                                    placeholder="Scan or enter EAN for this size"
-                                    className="flex-1 px-2 py-1 border rounded-md text-xs font-numbers font-bold bg-white"
-                                  />
-                                  <button
-                                    type="button"
-                                    onClick={() => setScanTarget({ uid: grp.uid, sizeIdx: sIdx })}
-                                    className="px-2 py-1 rounded-md bg-slate-800 hover:bg-slate-900 text-white text-[10px] font-bold flex items-center gap-1 cursor-pointer shrink-0"
-                                  >
-                                    <ScanLine className="w-3 h-3" />
-                                    <span>Scan</span>
-                                  </button>
-                                </div>
+                                <label className="block text-[9.5px] font-bold text-gray-500 mb-0.5">Variant EAN Number (Optional)</label>
+                                <input
+                                  type="text"
+                                  inputMode="numeric"
+                                  value={sz.ean || ''}
+                                  onChange={(e) => {
+                                    const val = e.target.value;
+                                    onChangeColorGroups((prev) =>
+                                      prev.map((g) =>
+                                        g.uid === grp.uid
+                                          ? { ...g, sizes: g.sizes.map((x, i) => (i === sIdx ? { ...x, ean: val } : x)) }
+                                          : g
+                                      )
+                                    );
+                                  }}
+                                  placeholder="Enter EAN for this size (optional)"
+                                  className="w-full px-2 py-1 border rounded-md text-xs font-numbers font-bold bg-white"
+                                />
                               </div>
                             </div>
                           ))}
@@ -771,30 +749,6 @@ export const ColorVariantsBuilder: React.FC<Props> = ({
           )}
         </div>
       )}
-
-      <EanScannerModal
-        isOpen={Boolean(scanTarget)}
-        onClose={() => setScanTarget(null)}
-        title="Scan Variant EAN Barcode"
-        onScanSuccess={(scanned) => {
-          if (!scanTarget) return;
-          onChangeColorGroups((prev) =>
-            prev.map((g) => {
-              if (g.uid !== scanTarget.uid) return g;
-              if (scanTarget.sizeIdx !== undefined) {
-                return {
-                  ...g,
-                  sizes: g.sizes.map((sz, idx) =>
-                    idx === scanTarget.sizeIdx ? { ...sz, ean: scanned } : sz
-                  ),
-                };
-              }
-              return { ...g, ean: scanned };
-            })
-          );
-          setScanTarget(null);
-        }}
-      />
     </div>
   );
 };

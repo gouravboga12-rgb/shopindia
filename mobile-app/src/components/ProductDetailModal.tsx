@@ -730,47 +730,6 @@ export const ProductDetailModal: React.FC<Props> = ({
               )}
             </View>
 
-            {activeEan ? (
-              <TouchableOpacity
-                activeOpacity={0.8}
-                onPress={async () => {
-                  await Clipboard.setStringAsync(activeEan).catch(() => {});
-                  setEanCopied(true);
-                  setTimeout(() => setEanCopied(false), 1800);
-                }}
-                style={{
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  backgroundColor: '#F8FAFC',
-                  borderWidth: 1,
-                  borderColor: '#E2E8F0',
-                  borderRadius: 12,
-                  paddingHorizontal: 12,
-                  paddingVertical: 9,
-                  marginBottom: 10,
-                }}
-              >
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7, flex: 1 }}>
-                  <Barcode size={16} color={COLORS.slate} />
-                  <Text style={{ fontSize: 12, fontWeight: '700', color: COLORS.slate }}>EAN:</Text>
-                  <Text style={{ fontSize: 12.5, fontWeight: '900', color: COLORS.graphite }}>
-                    {activeEan}
-                  </Text>
-                </View>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                  {eanCopied ? (
-                    <Check size={13} color="#16A34A" />
-                  ) : (
-                    <Copy size={13} color={COLORS.shopBlue} />
-                  )}
-                  <Text style={{ fontSize: 11, fontWeight: '800', color: eanCopied ? '#16A34A' : COLORS.shopBlue }}>
-                    {eanCopied ? 'Copied' : 'Copy'}
-                  </Text>
-                </View>
-              </TouchableOpacity>
-            ) : null}
-
             {rawVariants.length > 0 && (
               <View style={styles.variantBox}>
                 {hasColorVariants && (
@@ -1267,10 +1226,52 @@ export const ProductDetailModal: React.FC<Props> = ({
               </View>
             )}
 
-            {product.description ? (
+            {(product.description || activeEan) ? (
               <View style={styles.section}>
                 <Text style={styles.sectionTitle}>Highlights & Description</Text>
-                <Text style={styles.description}>{product.description}</Text>
+                {product.description ? (
+                  <Text style={styles.description}>{product.description}</Text>
+                ) : null}
+                {activeEan ? (
+                  <TouchableOpacity
+                    activeOpacity={0.8}
+                    onPress={async () => {
+                      await Clipboard.setStringAsync(activeEan).catch(() => {});
+                      setEanCopied(true);
+                      setTimeout(() => setEanCopied(false), 1800);
+                    }}
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      backgroundColor: '#F8FAFC',
+                      borderWidth: 1,
+                      borderColor: '#E2E8F0',
+                      borderRadius: 12,
+                      paddingHorizontal: 12,
+                      paddingVertical: 9,
+                      marginTop: product.description ? 10 : 4,
+                    }}
+                  >
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7, flex: 1 }}>
+                      <Barcode size={16} color={COLORS.slate} />
+                      <Text style={{ fontSize: 12, fontWeight: '700', color: COLORS.slate }}>EAN Number:</Text>
+                      <Text style={{ fontSize: 12.5, fontWeight: '900', color: COLORS.graphite }}>
+                        {activeEan}
+                      </Text>
+                    </View>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                      {eanCopied ? (
+                        <Check size={13} color="#16A34A" />
+                      ) : (
+                        <Copy size={13} color={COLORS.shopBlue} />
+                      )}
+                      <Text style={{ fontSize: 11, fontWeight: '800', color: eanCopied ? '#16A34A' : COLORS.shopBlue }}>
+                        {eanCopied ? 'Copied' : 'Copy'}
+                      </Text>
+                    </View>
+                  </TouchableOpacity>
+                ) : null}
               </View>
             ) : null}
           </ScrollView>

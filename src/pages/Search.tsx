@@ -3,14 +3,13 @@ import { useApp } from '../context/AppContext';
 import { useCustomer } from '../context/CustomerContext';
 import { useProducts } from '../hooks/useProducts';
 import { useIsMobile } from '../hooks/useMediaQuery';
-import { Search, Star, Filter, ArrowUpDown, Heart, ShoppingCart, Zap, X, ScanLine, Barcode } from 'lucide-react';
+import { Search, Star, Filter, ArrowUpDown, Heart, ShoppingCart, Zap, X } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { api } from '../lib/api';
 import { requireCustomerAuth } from '../lib/customerAuth';
 import { isProductOutOfStock } from '../lib/stock';
 import { ProductGridSkeleton, ScrollRevealCard } from '../components/common/Skeleton';
 import { PrescriptionUploadModal } from '../components/common/PrescriptionUploadModal';
-import { EanScannerModal } from '../components/common/EanScannerModal';
 import { cleanEanCode, lookupProductByEan, EAN_VARIANT_SESSION_KEY } from '../lib/eanLookup';
 import type { Product } from '../data/types';
 
@@ -32,8 +31,6 @@ export const SearchPage: React.FC = () => {
   const [sortBy, setSortBy] = useState<string>('relevance');
   const [rxModalProduct, setRxModalProduct] = useState<Product | null>(null);
   const [pendingBuyNowAfterRx, setPendingBuyNowAfterRx] = useState(false);
-  const [eanScannerOpen, setEanScannerOpen] = useState(false);
-  const [eanLookupError, setEanLookupError] = useState<string | null>(null);
   const [selectedCategories, setSelectedCategories] = useState<string[]>([]);
   const [selectedBrands, setSelectedBrands] = useState<string[]>([]);
   const [selectedRatings, setSelectedRatings] = useState<number[]>([]);
@@ -198,7 +195,6 @@ export const SearchPage: React.FC = () => {
   const hasActiveFilters = selectedCategories.length > 0 || selectedBrands.length > 0 || selectedRatings.length > 0 || sortBy !== 'relevance';
 
   const handleEanResolved = async (rawCode: string) => {
-    setEanLookupError(null);
     const { product, matchedVariantId, code } = await lookupProductByEan(rawCode, allProducts);
     if (product?.id) {
       if (matchedVariantId) {
@@ -213,7 +209,6 @@ export const SearchPage: React.FC = () => {
       return;
     }
     setSearchQuery(code);
-    setEanLookupError(`No exact EAN match for "${code}". Showing keyword results instead.`);
   };
 
   const isServices = currentVertical === 'services';
@@ -327,19 +322,9 @@ export const SearchPage: React.FC = () => {
         {/* Search Results Display */}
         <main className="flex-1">
           <div className="p-4 border rounded-card mb-6 flex flex-wrap justify-between items-center gap-3 shadow-premium bg-white border-brand-border">
-            <div className="flex items-center gap-3 flex-wrap">
-              <span className="text-xs font-bold text-brand-slate">
-                Showing <strong className="font-numbers text-brand-graphite">{searchedProducts.length}</strong> results for "{searchQuery || 'All catalog'}"
-              </span>
-              <button
-                type="button"
-                onClick={() => setEanScannerOpen(true)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-bold shadow-xs cursor-pointer transition-colors"
-              >
-                <ScanLine size={13} />
-                <span>Scan / Enter EAN</span>
-              </button>
-            </div>
+            <span className="text-xs font-bold text-brand-slate">
+              Showing <strong className="font-numbers text-brand-graphite">{searchedProducts.length}</strong> results for "{searchQuery || 'All catalog'}"
+            </span>
 
             {/* Horizontal Sort Selector Pills */}
             <div className="flex items-center gap-1.5 bg-slate-50 p-1 rounded-xl border border-slate-200 text-xs">
@@ -423,12 +408,6 @@ export const SearchPage: React.FC = () => {
                     <h3 className="text-xs font-bold text-brand-graphite line-clamp-2 leading-relaxed mb-2.5 min-h-[36px] group-hover:text-brand-blue transition-colors font-heading">
                       {product.title}
                     </h3>
-                    {product.ean && (
-                      <div className="inline-flex items-center gap-1 text-[10px] font-numbers font-bold text-slate-500 bg-slate-100/90 px-2 py-0.5 rounded-md mb-2 w-fit">
-                        <Barcode size={11} className="text-slate-400 shrink-0" />
-                        <span>EAN: {product.ean}</span>
-                      </div>
-                    )}
                     {Array.isArray(product.variants) && (() => {
                       const colors = Array.from(
                         new Map(
@@ -483,17 +462,14 @@ export const SearchPage: React.FC = () => {
     return (
       <div className="w-full flex flex-col gap-3 p-3 bg-[#FAF9F6] min-h-screen text-left pb-20 select-none text-brand-graphite font-sans">
         {/* Mobile Input Search Bar */}
-        <div className="flex gap-2 bg-white p-2.5 rounded-[16px] shadow-soft items-center border border-brand-border">
+        <div className="flex gap-2.5 bg-white p-3 rounded-[16px] shadow-soft items-center border border-brand-border">
           <Search size={15} className="text-brand-slate ml-1.5 shrink-0" />
           <input
             type="text"
             value={searchQuery}
-            onChange={(e) => {
-              setEanLookupError(null);
-              setSearchQuery(e.target.value);
-            }}
+            onChange={(e) => setSearchQuery(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === 'Enter' && cleanEanCode(searchQuery).length >= 8) {
+              if (e.key === 'Enter' && /^\d{8,14}$/.test(cleanEanCode(searchQuery))) {
                 void handleEanResolved(searchQuery);
               }
             }}
@@ -503,33 +479,14 @@ export const SearchPage: React.FC = () => {
           {searchQuery.trim().length > 0 && (
             <button
               type="button"
-              onClick={() => {
-                setEanLookupError(null);
-                setSearchQuery('');
-              }}
+              onClick={() => setSearchQuery('')}
               className="p-1 rounded-full text-brand-slate hover:text-brand-graphite hover:bg-slate-100 shrink-0 cursor-pointer"
               aria-label="Clear search"
             >
               <X size={14} />
             </button>
           )}
-          <button
-            type="button"
-            onClick={() => setEanScannerOpen(true)}
-            className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-slate-900 text-white text-[10.5px] font-bold shrink-0 cursor-pointer"
-            aria-label="Scan EAN barcode"
-          >
-            <ScanLine size={13} />
-            <span>EAN</span>
-          </button>
         </div>
-
-        {eanLookupError && (
-          <div className="px-3 py-2 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-semibold flex items-center justify-between gap-2">
-            <span>{eanLookupError}</span>
-            <button type="button" onClick={() => setEanLookupError(null)} className="font-black text-amber-900">✕</button>
-          </div>
-        )}
 
         {/* Sort & Filter controls strip */}
         <div className="grid grid-cols-2 gap-2 bg-white p-2 rounded-[16px] shadow-soft border border-brand-border leading-none select-none font-heading">
@@ -609,12 +566,6 @@ export const SearchPage: React.FC = () => {
                   <h3 className="text-xs font-bold text-brand-graphite line-clamp-2 leading-snug mb-1 min-h-[30px] font-heading">
                     {product.title}
                   </h3>
-                  {product.ean && (
-                    <div className="inline-flex items-center gap-1 text-[9.5px] font-numbers font-bold text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded mb-1 w-fit max-w-full truncate">
-                      <Barcode size={10} className="text-slate-400 shrink-0" />
-                      <span className="truncate">EAN: {product.ean}</span>
-                    </div>
-                  )}
                   {Array.isArray(product.variants) && (() => {
                     const colors = Array.from(
                       new Map(
@@ -918,16 +869,6 @@ export const SearchPage: React.FC = () => {
               navigateTo('cart');
             }
           }
-        }}
-      />
-      <EanScannerModal
-        isOpen={eanScannerOpen}
-        onClose={() => setEanScannerOpen(false)}
-        title="Scan or Enter Product EAN"
-        subtitle="Scan barcode or enter the EAN number to open the exact ShopIndia or Quick product."
-        initialValue={cleanEanCode(searchQuery)}
-        onScanSuccess={(code) => {
-          void handleEanResolved(code);
         }}
       />
     </>

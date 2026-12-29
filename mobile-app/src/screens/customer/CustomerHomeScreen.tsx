@@ -30,7 +30,6 @@ import {
   Navigation,
   Check,
   X,
-  ScanLine,
 } from 'lucide-react-native';
 import Svg, { Text as SvgText, Path } from 'react-native-svg';
 import { api } from '../../api/client';
@@ -40,7 +39,6 @@ import { useCart } from '../../context/CartContext';
 import { useNotifications } from '../../context/NotificationContext';
 import { COLORS } from '../../constants/theme';
 import { ProductDetailModal } from '../../components/ProductDetailModal';
-import { EanScannerModal } from '../../components/EanScannerModal';
 import { ServiceBookingModal, type ServiceBookingConfirmation } from '../../components/ServiceBookingModal';
 import { ScrollViewportProvider, useScrollViewport } from '../../components/AnimatedEntranceCard';
 import { VerticalShopView } from './VerticalShopView';
@@ -104,7 +102,6 @@ const CustomerHomeContent: React.FC = () => {
   const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
   const [detailProduct, setDetailProduct] = useState<Product | null>(null);
   const [detailVariantId, setDetailVariantId] = useState<string | null>(null);
-  const [eanModalOpen, setEanModalOpen] = useState(false);
   const [bookingService, setBookingService] = useState<Product | null>(null);
 
   const [locModalOpen, setLocModalOpen] = useState(false);
@@ -837,23 +834,6 @@ const CustomerHomeContent: React.FC = () => {
               <X size={15} color={COLORS.slate} />
             </TouchableOpacity>
           )}
-          {activeVertical !== 'services' && (
-            <TouchableOpacity
-              onPress={() => setEanModalOpen(true)}
-              style={{
-                flexDirection: 'row',
-                alignItems: 'center',
-                gap: 4,
-                backgroundColor: COLORS.graphite,
-                paddingHorizontal: 9,
-                paddingVertical: 5,
-                borderRadius: 99,
-              }}
-            >
-              <ScanLine size={12} color={COLORS.white} />
-              <Text style={{ fontSize: 10.5, fontWeight: '800', color: COLORS.white }}>EAN</Text>
-            </TouchableOpacity>
-          )}
         </View>
       </Animated.View>
 
@@ -965,22 +945,6 @@ const CustomerHomeContent: React.FC = () => {
         onAddToCart={(p) => addToCart(p, 1)}
         onUpdateQty={updateQty}
         onBuyNow={handleBuyNow}
-      />
-
-      <EanScannerModal
-        visible={eanModalOpen}
-        products={products}
-        onClose={() => setEanModalOpen(false)}
-        onProductFound={(foundProd, matchedVarId) => {
-          if (foundProd.vertical && foundProd.vertical !== activeVertical) {
-            setActiveVertical(foundProd.vertical);
-          }
-          setDetailVariantId(matchedVarId || null);
-          setDetailProduct(foundProd);
-        }}
-        onFallbackSearch={(code) => {
-          setSearchQuery(code);
-        }}
       />
 
       <ServiceBookingModal

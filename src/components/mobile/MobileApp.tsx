@@ -17,14 +17,12 @@ import { TermsAndConditionsPage } from '../../pages/content/TermsAndConditionsPa
 import { PrivacyPolicyPage } from '../../pages/content/PrivacyPolicyPage';
 import { AboutUsPage } from '../../pages/content/AboutUsPage';
 import { useCustomer } from '../../context/CustomerContext';
-import { Home, User, MapPin, X, Search, ChevronDown, Zap, LayoutGrid, Bell, ShoppingCart, ListOrdered, MessageSquare, Heart, Wrench, ScanLine } from 'lucide-react';
+import { Home, User, MapPin, X, Search, ChevronDown, Zap, LayoutGrid, Bell, ShoppingCart, ListOrdered, MessageSquare, Heart, Wrench } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { ServiceQuickSupport } from '../common/ServiceQuickSupport';
 import { LocationModal } from '../common/LocationModal';
 import { CartSuccessToast } from '../common/CartSuccessToast';
 import { ErrorBoundary } from '../common/ErrorBoundary';
-import { EanScannerModal } from '../common/EanScannerModal';
-import { lookupProductByEan, EAN_VARIANT_SESSION_KEY } from '../../lib/eanLookup';
 
 export const MobileApp: React.FC = () => {
   const {
@@ -45,7 +43,6 @@ export const MobileApp: React.FC = () => {
 
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [showLocationModal, setShowLocationModal] = useState(false);
-  const [showEanScanner, setShowEanScanner] = useState(false);
   const [showSupportDrawer, setShowSupportDrawer] = useState(false);
   const [showHeader, setShowHeader] = useState(true);
   const lastScrollY = useRef(0);
@@ -352,28 +349,14 @@ export const MobileApp: React.FC = () => {
         <div className="w-full h-[44px] flex-shrink-0 select-none">
           <div
             onClick={() => { setSearchQuery(''); navigateTo('search'); }}
-            className="w-full bg-white border-[2px] border-[#2874F0] rounded-full py-2 px-4 flex items-center justify-between gap-2 shadow-sm text-brand-slate text-xs font-medium cursor-pointer transition-all active:scale-[0.99] leading-none shrink-0"
+            className="w-full bg-white border-[2px] border-[#2874F0] rounded-full py-2.5 px-4 flex items-center justify-between shadow-sm text-brand-slate text-xs font-medium cursor-pointer transition-all active:scale-[0.99] leading-none shrink-0"
           >
-            <div className="flex items-center gap-2.5 flex-1 min-w-0">
+            <div className="flex items-center gap-2.5 w-full">
               <Search size={16} className="text-[#2874F0] shrink-0" />
               <span className="text-zinc-500 font-sans text-[12px] font-medium truncate flex-1">
-                Search products, brands or EAN...
+                Search products, brands and catalog...
               </span>
             </div>
-            {currentVertical !== 'services' && (
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setShowEanScanner(true);
-                }}
-                aria-label="Scan EAN barcode"
-                className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-900 text-white text-[10px] font-bold shrink-0 cursor-pointer"
-              >
-                <ScanLine size={12} />
-                <span>Scan EAN</span>
-              </button>
-            )}
           </div>
         </div>
       </div>
@@ -585,31 +568,6 @@ export const MobileApp: React.FC = () => {
 
       {/* Visual Add-to-Cart Toast */}
       <CartSuccessToast />
-
-      {/* Mobile Web EAN Barcode Scanner Modal */}
-      <EanScannerModal
-        isOpen={showEanScanner}
-        onClose={() => setShowEanScanner(false)}
-        title="Scan or Enter EAN Barcode"
-        subtitle="Scan a ShopIndia or Quick product barcode or type the EAN number to open its details."
-        onScanSuccess={async (code) => {
-          const { product, matchedVariantId } = await lookupProductByEan(code);
-          if (product?.id) {
-            if (matchedVariantId) {
-              sessionStorage.setItem(EAN_VARIANT_SESSION_KEY, matchedVariantId);
-            } else {
-              sessionStorage.removeItem(EAN_VARIANT_SESSION_KEY);
-            }
-            if (product.vertical && product.vertical !== currentVertical) {
-              setCurrentVertical(product.vertical);
-            }
-            navigateTo('detail', product.id);
-          } else {
-            setSearchQuery(code);
-            navigateTo('search');
-          }
-        }}
-      />
     </div>
   );
 };
