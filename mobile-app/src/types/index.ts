@@ -32,6 +32,7 @@ export interface ProductVariant {
   isOutOfStock?: boolean;
   weightGrams?: number | null;
   sku?: string | null;
+  ean?: string | null;
   isDefault?: boolean;
 }
 
@@ -51,6 +52,7 @@ export interface Product {
   categorySlug?: string;
   brand?: string;
   brandName?: string;
+  ean?: string | null;
   vendorId?: string;
   vendor?: {
     id?: string;

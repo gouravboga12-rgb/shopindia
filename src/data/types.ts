@@ -20,6 +20,7 @@ export interface ProductVariant {
   isOutOfStock?: boolean;
   weightGrams?: number | null;
   sku?: string | null;
+  ean?: string | null;
   isDefault?: boolean;
 }
 
@@ -34,6 +35,7 @@ export interface Product {
   image: string;
   category: string;
   brand: string;
+  ean?: string | null;
   vertical: 'shop' | 'quick' | 'services';
   subVertical?: SubVerticalType;
   tags?: string[];

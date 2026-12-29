@@ -3,7 +3,7 @@ import { useApp } from '../context/AppContext';
 import { useProducts } from '../hooks/useProducts';
 import { useCustomer } from '../context/CustomerContext';
 import { useIsMobile } from '../hooks/useMediaQuery';
-import { Star, ShoppingCart, Zap, ArrowLeft, Heart, Share2, MapPin, ChevronRight, ShieldCheck, Truck, RefreshCcw, Mic, Battery, Bluetooth, Cpu, Smartphone, Calendar, Wrench, CheckCircle2, Bell, Play, Loader2, AlertTriangle } from 'lucide-react';
+import { Star, ShoppingCart, Zap, ArrowLeft, Heart, Share2, MapPin, ChevronRight, ShieldCheck, Truck, RefreshCcw, Mic, Battery, Bluetooth, Cpu, Smartphone, Calendar, Wrench, CheckCircle2, Bell, Play, Loader2, AlertTriangle, Barcode, Copy, Check } from 'lucide-react';
 import { requireCustomerAuth } from '../lib/customerAuth';
 import { api } from '../lib/api';
 import { isProductOutOfStock } from '../lib/stock';
@@ -11,6 +11,7 @@ import { TimeSlotWheelPickerModal, type SlotConfirmationData } from '../componen
 import { PrescriptionUploadModal } from '../components/common/PrescriptionUploadModal';
 import { motion } from 'framer-motion';
 import { groupVariantsByColor, formatVariantDisplayLabel, isLightHex } from '../lib/colorUtils';
+import { EAN_VARIANT_SESSION_KEY } from '../lib/eanLookup';
 import type { Product } from '../data/types';
 
 export const ProductDetailPage: React.FC = () => {
@@ -20,6 +21,7 @@ export const ProductDetailPage: React.FC = () => {
   const { products, loading } = useProducts();
   const [directProduct, setDirectProduct] = useState<Product | null>(null);
   const [linkCopied, setLinkCopied] = useState(false);
+  const [eanCopied, setEanCopied] = useState(false);
   const [isNotified, setIsNotified] = useState(false);
   const [isSlotPickerOpen, setIsSlotPickerOpen] = useState(false);
   const [rxModalProduct, setRxModalProduct] = useState<Product | null>(null);
@@ -87,7 +89,12 @@ export const ProductDetailPage: React.FC = () => {
 
   useEffect(() => {
     if (rawVariants.length > 0) {
-      const def = rawVariants.find((v) => v.isDefault) || rawVariants[0];
+      const pendingVariantId = typeof window !== 'undefined' ? sessionStorage.getItem(EAN_VARIANT_SESSION_KEY) : null;
+      if (pendingVariantId) {
+        sessionStorage.removeItem(EAN_VARIANT_SESSION_KEY);
+      }
+      const matched = pendingVariantId ? rawVariants.find((v) => v.id === pendingVariantId) : null;
+      const def = matched || rawVariants.find((v) => v.isDefault) || rawVariants[0];
       setSelectedVariantId(def.id);
     } else {
       setSelectedVariantId(null);
@@ -95,6 +102,14 @@ export const ProductDetailPage: React.FC = () => {
   }, [product?.id]);
 
   const activeVariant = rawVariants.find((v) => v.id === selectedVariantId) || rawVariants.find((v) => v.isDefault) || rawVariants[0] || null;
+  const activeEan = activeVariant?.ean || product?.ean || null;
+
+  const handleCopyEan = () => {
+    if (!activeEan) return;
+    navigator.clipboard?.writeText(activeEan).catch(() => {});
+    setEanCopied(true);
+    setTimeout(() => setEanCopied(false), 1800);
+  };
   const activeColorGroup = React.useMemo(() => {
     if (!hasColorVariants) return null;
     const key = String(activeVariant?.colorName || '').trim().toLowerCase();
@@ -693,6 +708,24 @@ export const ProductDetailPage: React.FC = () => {
               )}
             </div>
 
+            {activeEan && (
+              <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200/80 text-xs">
+                <div className="flex items-center gap-2">
+                  <Barcode size={16} className="text-slate-600 shrink-0" />
+                  <span className="font-bold text-slate-600">EAN Barcode:</span>
+                  <span className="font-numbers font-black text-slate-900 tracking-wide">{activeEan}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleCopyEan}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:border-blue-400 text-[11px] font-bold text-slate-700 cursor-pointer"
+                >
+                  {eanCopied ? <Check size={12} className="text-emerald-600" /> : <Copy size={12} />}
+                  <span>{eanCopied ? 'Copied' : 'Copy'}</span>
+                </button>
+              </div>
+            )}
+
             {rawVariants.length > 0 && (
               <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-3">
                 {hasColorVariants && (
@@ -1215,6 +1248,24 @@ export const ProductDetailPage: React.FC = () => {
               </>
             )}
           </div>
+
+          {activeEan && (
+            <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200/80 text-xs">
+              <div className="flex items-center gap-2 min-w-0">
+                <Barcode size={16} className="text-slate-600 shrink-0" />
+                <span className="font-bold text-slate-600 shrink-0">EAN:</span>
+                <span className="font-numbers font-black text-slate-900 tracking-wide truncate">{activeEan}</span>
+              </div>
+              <button
+                type="button"
+                onClick={handleCopyEan}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-[11px] font-bold text-slate-700 shrink-0 cursor-pointer"
+              >
+                {eanCopied ? <Check size={12} className="text-emerald-600" /> : <Copy size={12} />}
+                <span>{eanCopied ? 'Copied' : 'Copy'}</span>
+              </button>
+            </div>
+          )}
 
           {rawVariants.length > 0 && (
             <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-3">

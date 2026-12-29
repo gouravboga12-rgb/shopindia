@@ -12,6 +12,7 @@ import {
   Share,
   StyleSheet,
 } from 'react-native';
+import * as Clipboard from 'expo-clipboard';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { WebView } from 'react-native-webview';
 import { pickImageWithFallback } from '../utils/imagePicker';
@@ -37,6 +38,9 @@ import {
   MessageSquare,
   Camera,
   AlertCircle,
+  Barcode,
+  Copy,
+  Check,
 } from 'lucide-react-native';
 import { API_BASE, api } from '../api/client';
 import { useAuth } from '../context/AuthContext';
@@ -71,6 +75,7 @@ interface DateOption {
 interface Props {
   product: Product | null;
   visible: boolean;
+  initialVariantId?: string | null;
   qtyInCart: number;
   isWishlisted?: boolean;
   onToggleWishlist?: (productId: string) => void;
@@ -83,6 +88,7 @@ interface Props {
 export const ProductDetailModal: React.FC<Props> = ({
   product,
   visible,
+  initialVariantId = null,
   qtyInCart,
   isWishlisted = false,
   onToggleWishlist,
@@ -96,6 +102,7 @@ export const ProductDetailModal: React.FC<Props> = ({
   const { operatingStatus, refreshOperatingStatus } = useOperatingStatus();
   const [operatingModalOpen, setOperatingModalOpen] = useState(false);
   const [selectedVariantId, setSelectedVariantId] = useState<string | null>(null);
+  const [eanCopied, setEanCopied] = useState(false);
   const [bookingMode, setBookingMode] = useState<'instant' | 'scheduled'>('instant');
   const [selectedDateIdx, setSelectedDateIdx] = useState<number>(0);
   const [selectedHour, setSelectedHour] = useState<string>('10');
@@ -265,6 +272,19 @@ export const ProductDetailModal: React.FC<Props> = ({
     }
   }, [product?.id, visible, refreshOperatingStatus, user?.phone, isAuthenticated, isGuest]);
 
+  useEffect(() => {
+    if (!product || !visible) return;
+    const vars = Array.isArray(product.variants) ? product.variants : [];
+    if (vars.length > 0) {
+      const matched = initialVariantId ? vars.find((v) => v.id === initialVariantId) : null;
+      const def = matched || vars.find((v) => v.isDefault) || vars[0];
+      setSelectedVariantId(def.id);
+    } else {
+      setSelectedVariantId(null);
+    }
+    setEanCopied(false);
+  }, [product?.id, visible, initialVariantId]);
+
   const currentDateOption = dateOptions[selectedDateIdx] || dateOptions[0];
   const formattedSelectedTime = `${selectedHour}:${selectedMinute} ${selectedPeriod}`;
 
@@ -373,6 +393,7 @@ export const ProductDetailModal: React.FC<Props> = ({
     rawVariants.find((v) => v.isDefault) ||
     rawVariants[0] ||
     null;
+  const activeEan = activeVariant?.ean || product.ean || null;
 
   const activeColorGroup = hasColorVariants
     ? colorGroups.find((g) => g.key === String(activeVariant?.colorName || '').trim().toLowerCase()) ||
@@ -708,6 +729,47 @@ export const ProductDetailModal: React.FC<Props> = ({
                 </>
               )}
             </View>
+
+            {activeEan ? (
+              <TouchableOpacity
+                activeOpacity={0.8}
+                onPress={async () => {
+                  await Clipboard.setStringAsync(activeEan).catch(() => {});
+                  setEanCopied(true);
+                  setTimeout(() => setEanCopied(false), 1800);
+                }}
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  backgroundColor: '#F8FAFC',
+                  borderWidth: 1,
+                  borderColor: '#E2E8F0',
+                  borderRadius: 12,
+                  paddingHorizontal: 12,
+                  paddingVertical: 9,
+                  marginBottom: 10,
+                }}
+              >
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7, flex: 1 }}>
+                  <Barcode size={16} color={COLORS.slate} />
+                  <Text style={{ fontSize: 12, fontWeight: '700', color: COLORS.slate }}>EAN:</Text>
+                  <Text style={{ fontSize: 12.5, fontWeight: '900', color: COLORS.graphite }}>
+                    {activeEan}
+                  </Text>
+                </View>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                  {eanCopied ? (
+                    <Check size={13} color="#16A34A" />
+                  ) : (
+                    <Copy size={13} color={COLORS.shopBlue} />
+                  )}
+                  <Text style={{ fontSize: 11, fontWeight: '800', color: eanCopied ? '#16A34A' : COLORS.shopBlue }}>
+                    {eanCopied ? 'Copied' : 'Copy'}
+                  </Text>
+                </View>
+              </TouchableOpacity>
+            ) : null}
 
             {rawVariants.length > 0 && (
               <View style={styles.variantBox}>

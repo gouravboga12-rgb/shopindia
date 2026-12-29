@@ -15,6 +15,7 @@ const {
   calcHaversineKm,
   normalizeServiceRadiusKm,
 } = require('../lib/riderEligibility');
+const { normalizeEan, decodeBarcodeFromBuffer } = require('../lib/ean');
 
 const router = express.Router();
 
@@ -158,6 +159,7 @@ function formatProductRecord(p, options = {}) {
       if (lowerName.includes('sony')) return 'Sony';
       return '';
     })(),
+    ean: p.ean || null,
     vertical,
     subVertical,
     stock: p.stock,
@@ -185,6 +187,7 @@ function formatProductRecord(p, options = {}) {
             isOutOfStock: (v.stock ?? 0) <= 0,
             weightGrams: v.weightGrams || p.weightGrams || null,
             sku: v.sku || null,
+            ean: v.ean || null,
             isDefault: Boolean(v.isDefault),
           };
         })
@@ -508,6 +511,101 @@ router.get('/', async (req, res) => {
   } catch (err) {
     console.error('[Products] GET error:', err);
     res.status(500).json({ error: err.message });
+  }
+});
+
+async function findProductByEanCode(rawCode) {
+  const code = normalizeEan(rawCode);
+  if (!code) return null;
+  const product = await prisma.product.findFirst({
+    where: {
+      status: 'active',
+      fulfillmentType: { in: ['traditional', 'quick_commerce'] },
+      OR: [
+        { ean: { equals: code, mode: 'insensitive' } },
+        { variants: { some: { ean: { equals: code, mode: 'insensitive' } } } },
+      ],
+    },
+    include: {
+      variants: true,
+      images: { orderBy: { displayOrder: 'asc' } },
+      vendor: {
+        select: {
+          id: true,
+          businessName: true,
+          category: true,
+          city: true,
+          pincode: true,
+          lat: true,
+          lng: true,
+          deliveryRadiusKm: true,
+          supportsQuick: true,
+          isActive: true,
+          isOnline: true,
+        },
+      },
+      category: { select: { id: true, name: true, slug: true, vertical: true } },
+    },
+  });
+  if (!product) return null;
+  const matchedVariant = Array.isArray(product.variants)
+    ? product.variants.find((v) => normalizeEan(v.ean) === code)
+    : null;
+  return {
+    ean: code,
+    product: formatProductRecord(product),
+    matchedVariantId: matchedVariant?.id || null,
+  };
+}
+
+/**
+ * GET /api/products/ean/:code — Lookup an active ShopIndia or Quick product/variant by EAN barcode
+ */
+router.get('/ean/:code', async (req, res) => {
+  try {
+    const code = normalizeEan(req.params.code);
+    if (!code) {
+      return res.status(400).json({ error: 'Valid EAN barcode number is required.' });
+    }
+    const match = await findProductByEanCode(code);
+    if (!match) {
+      return res.status(404).json({ error: `No active product found for EAN "${code}".` });
+    }
+    return res.json(match);
+  } catch (err) {
+    console.error('[Products] GET /ean/:code error:', err);
+    return res.status(500).json({ error: 'Failed to look up EAN product' });
+  }
+});
+
+/**
+ * POST /api/products/decode-barcode — Decode an EAN/UPC barcode from a base64 camera snapshot
+ */
+router.post('/decode-barcode', async (req, res) => {
+  try {
+    const { base64, lookup } = req.body || {};
+    if (!base64 || typeof base64 !== 'string') {
+      return res.status(400).json({ error: 'Image base64 payload is required.' });
+    }
+    const cleanB64 = base64.replace(/^data:image\/[a-zA-Z0-9+.-]+;base64,/, '');
+    const buffer = Buffer.from(cleanB64, 'base64');
+    const ean = await decodeBarcodeFromBuffer(buffer);
+    if (!ean) {
+      return res.json({ ean: null, found: false, product: null, matchedVariantId: null });
+    }
+    if (lookup) {
+      const match = await findProductByEanCode(ean);
+      return res.json({
+        ean,
+        found: true,
+        product: match?.product || null,
+        matchedVariantId: match?.matchedVariantId || null,
+      });
+    }
+    return res.json({ ean, found: true });
+  } catch (err) {
+    console.error('[Products] POST /decode-barcode error:', err);
+    return res.status(500).json({ error: err.message || 'Failed to decode barcode image' });
   }
 });
 

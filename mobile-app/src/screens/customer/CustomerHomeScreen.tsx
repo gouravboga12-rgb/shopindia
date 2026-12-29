@@ -30,6 +30,7 @@ import {
   Navigation,
   Check,
   X,
+  ScanLine,
 } from 'lucide-react-native';
 import Svg, { Text as SvgText, Path } from 'react-native-svg';
 import { api } from '../../api/client';
@@ -39,6 +40,7 @@ import { useCart } from '../../context/CartContext';
 import { useNotifications } from '../../context/NotificationContext';
 import { COLORS } from '../../constants/theme';
 import { ProductDetailModal } from '../../components/ProductDetailModal';
+import { EanScannerModal } from '../../components/EanScannerModal';
 import { ServiceBookingModal, type ServiceBookingConfirmation } from '../../components/ServiceBookingModal';
 import { ScrollViewportProvider, useScrollViewport } from '../../components/AnimatedEntranceCard';
 import { VerticalShopView } from './VerticalShopView';
@@ -101,6 +103,8 @@ const CustomerHomeContent: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
   const [detailProduct, setDetailProduct] = useState<Product | null>(null);
+  const [detailVariantId, setDetailVariantId] = useState<string | null>(null);
+  const [eanModalOpen, setEanModalOpen] = useState(false);
   const [bookingService, setBookingService] = useState<Product | null>(null);
 
   const [locModalOpen, setLocModalOpen] = useState(false);
@@ -348,12 +352,17 @@ const CustomerHomeContent: React.FC = () => {
     if (!qStripped) return products;
     const tokens = qStripped.split(' ').filter(Boolean);
     return products.filter((p: any) => {
+      const variantEans = Array.isArray(p.variants)
+        ? p.variants.map((v: any) => v.ean).filter(Boolean)
+        : [];
       const haystack = clean(
         [
           p.title,
           p.category,
           p.brand,
           p.brandName,
+          p.ean,
+          ...variantEans,
           p.description,
           ...(Array.isArray(p.tags) ? p.tags : []),
           p.vendor?.name,
@@ -815,10 +824,10 @@ const CustomerHomeContent: React.FC = () => {
             onChangeText={setSearchQuery}
             placeholder={
               activeVertical === 'quick'
-                ? 'Search groceries, food & medicines...'
+                ? 'Search groceries, food, medicines or EAN...'
                 : activeVertical === 'services'
                 ? 'Search AC repair, cleaning & vehicle care...'
-                : 'Search ShopIndia products & brands...'
+                : 'Search ShopIndia products, brands or EAN...'
             }
             placeholderTextColor={COLORS.slate}
             style={styles.searchInput}
@@ -826,6 +835,23 @@ const CustomerHomeContent: React.FC = () => {
           {searchQuery.trim().length > 0 && (
             <TouchableOpacity onPress={() => setSearchQuery('')} style={{ padding: 2 }}>
               <X size={15} color={COLORS.slate} />
+            </TouchableOpacity>
+          )}
+          {activeVertical !== 'services' && (
+            <TouchableOpacity
+              onPress={() => setEanModalOpen(true)}
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 4,
+                backgroundColor: COLORS.graphite,
+                paddingHorizontal: 9,
+                paddingVertical: 5,
+                borderRadius: 99,
+              }}
+            >
+              <ScanLine size={12} color={COLORS.white} />
+              <Text style={{ fontSize: 10.5, fontWeight: '800', color: COLORS.white }}>EAN</Text>
             </TouchableOpacity>
           )}
         </View>
@@ -928,13 +954,33 @@ const CustomerHomeContent: React.FC = () => {
       <ProductDetailModal
         product={detailProduct}
         visible={Boolean(detailProduct)}
+        initialVariantId={detailVariantId}
         qtyInCart={detailProduct ? getItemQty(detailProduct.id) : 0}
         isWishlisted={detailProduct ? wishlistIds.includes(detailProduct.id) : false}
         onToggleWishlist={handleToggleWishlist}
-        onClose={() => setDetailProduct(null)}
+        onClose={() => {
+          setDetailProduct(null);
+          setDetailVariantId(null);
+        }}
         onAddToCart={(p) => addToCart(p, 1)}
         onUpdateQty={updateQty}
         onBuyNow={handleBuyNow}
+      />
+
+      <EanScannerModal
+        visible={eanModalOpen}
+        products={products}
+        onClose={() => setEanModalOpen(false)}
+        onProductFound={(foundProd, matchedVarId) => {
+          if (foundProd.vertical && foundProd.vertical !== activeVertical) {
+            setActiveVertical(foundProd.vertical);
+          }
+          setDetailVariantId(matchedVarId || null);
+          setDetailProduct(foundProd);
+        }}
+        onFallbackSearch={(code) => {
+          setSearchQuery(code);
+        }}
       />
 
       <ServiceBookingModal

@@ -6,6 +6,7 @@ const { verifyToken }  = require('../../middleware/auth');
 const { requireRole }  = require('../../middleware/rbac');
 const { calculateItemPricing } = require('../../lib/pricing');
 const { isValidIndianPincode } = require('../../lib/shiprocket');
+const { normalizeEan } = require('../../lib/ean');
 
 const router = express.Router();
 router.use(verifyToken, requireRole('vendor'));
@@ -46,7 +47,19 @@ router.get('/', async (req, res) => {
     const where = { vendorId: req.user.vendorId };
     if (status) where.status = status;
     else where.status = { not: 'deleted' };
-    if (q) where.name = { contains: q, mode: 'insensitive' };
+    if (q) {
+      const qClean = String(q).trim();
+      const qEan = normalizeEan(qClean);
+      where.OR = [
+        { name: { contains: qClean, mode: 'insensitive' } },
+        ...(qEan
+          ? [
+              { ean: { contains: qEan, mode: 'insensitive' } },
+              { variants: { some: { ean: { contains: qEan, mode: 'insensitive' } } } },
+            ]
+          : []),
+      ];
+    }
 
     // Strict filter: vendor goods catalog ONLY allows 'traditional' and 'quick_commerce'
     // Doorstep services ('hvac_service', etc.) are excluded from vendor retail catalog
@@ -143,6 +156,7 @@ function normalizeIncomingVariants(rawVariants, fallbackWeightGrams) {
         stock,
         weightGrams,
         sku: v.sku ? String(v.sku).trim() : null,
+        ean: normalizeEan(v.ean),
         isDefault: Boolean(v.isDefault),
       };
     });
@@ -155,6 +169,9 @@ function normalizeIncomingVariants(rawVariants, fallbackWeightGrams) {
 router.post('/', async (req, res) => {
   try {
     const { variants, images, ...data } = req.body;
+    if (data.ean !== undefined) {
+      data.ean = normalizeEan(data.ean);
+    }
     if (data.fulfillmentType && !['traditional', 'quick_commerce'].includes(data.fulfillmentType)) {
       data.fulfillmentType = 'traditional';
     }
@@ -329,6 +346,9 @@ router.post('/upload-video', (req, res, next) => {
 router.put('/:id', async (req, res) => {
   try {
     const { variants, images, ...data } = req.body;
+    if (data.ean !== undefined) {
+      data.ean = normalizeEan(data.ean);
+    }
     if (data.fulfillmentType && !['traditional', 'quick_commerce'].includes(data.fulfillmentType)) {
       data.fulfillmentType = 'traditional';
     }

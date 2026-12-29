@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { api } from '../../lib/api';
 import { useAdminConfirm } from '../context/AdminConfirmContext';
-import { Search, Trash2, Edit2, X, Package, Zap, Truck, Flame, TrendingDown, RefreshCw, MapPin } from 'lucide-react';
+import { Search, Trash2, Edit2, X, Package, Zap, Truck, Flame, TrendingDown, RefreshCw, MapPin, ScanLine, Barcode } from 'lucide-react';
+import { EanScannerModal } from '../../components/common/EanScannerModal';
 
 export const ProductsPage: React.FC = () => {
   const { confirmAction } = useAdminConfirm();
@@ -17,6 +18,8 @@ export const ProductsPage: React.FC = () => {
   const [editMrp, setEditMrp] = useState<number>(0);
   const [editStock, setEditStock] = useState<number>(0);
   const [editStatus, setEditStatus] = useState<string>('active');
+  const [editEan, setEditEan] = useState<string>('');
+  const [eanScannerOpen, setEanScannerOpen] = useState(false);
   const [saving, setSaving] = useState(false);
 
   const load = () => {
@@ -37,6 +40,7 @@ export const ProductsPage: React.FC = () => {
     setEditMrp(Number(p.mrp || 0));
     setEditStock(Number(p.stock || 0));
     setEditStatus(p.status || 'active');
+    setEditEan(p.ean || '');
   };
 
   const handleSaveProduct = async (e: React.FormEvent) => {
@@ -49,6 +53,7 @@ export const ProductsPage: React.FC = () => {
         mrp: editMrp > 0 ? editMrp : null,
         stock: editStock,
         status: editStatus,
+        ean: editEan.trim() || null,
       };
 
       await api.put(`/api/admin/products/${editingProduct.id || editingProduct._id}`, payload);
@@ -78,7 +83,13 @@ export const ProductsPage: React.FC = () => {
   };
 
   const filtered = products.filter(p => {
-    const matchesQ = !q || p.name.toLowerCase().includes(q.toLowerCase()) || p.vendor?.businessName?.toLowerCase().includes(q.toLowerCase());
+    const qLower = q.toLowerCase();
+    const matchesQ =
+      !q ||
+      p.name.toLowerCase().includes(qLower) ||
+      p.vendor?.businessName?.toLowerCase().includes(qLower) ||
+      String(p.ean || '').toLowerCase().includes(qLower) ||
+      (Array.isArray(p.variants) && p.variants.some((v: any) => String(v.ean || '').toLowerCase().includes(qLower)));
     const matchesFulfillment = fulfillmentFilter === 'all' || p.fulfillmentType === fulfillmentFilter;
     
     const orderCount = p._count?.orderItems || 0;
@@ -185,7 +196,7 @@ export const ProductsPage: React.FC = () => {
           <input
             value={q}
             onChange={e => setQ(e.target.value)}
-            placeholder="Search by product title or vendor..."
+            placeholder="Search by product title, EAN barcode, or vendor..."
             className="w-full pl-9 pr-4 py-2 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-[#0F2C59]/20"
           />
         </div>
@@ -259,6 +270,12 @@ export const ProductsPage: React.FC = () => {
                           <span className="text-[11px] text-gray-400">
                             {p.category?.name || 'General Product'} {p.brand ? `• ${p.brand}` : ''}
                           </span>
+                          {p.ean && (
+                            <span className="inline-flex items-center gap-1 ml-1.5 px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 font-numbers text-[10px] font-bold">
+                              <Barcode className="w-3 h-3 text-slate-500" />
+                              EAN: {p.ean}
+                            </span>
+                          )}
                         </div>
                       </div>
                     </td>
@@ -418,6 +435,28 @@ export const ProductsPage: React.FC = () => {
             </div>
 
             <div>
+              <label className="block text-xs font-semibold text-gray-600 mb-1">EAN / Barcode Number (Optional)</label>
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  value={editEan}
+                  onChange={e => setEditEan(e.target.value)}
+                  placeholder="Scan or enter 8-13 digit EAN"
+                  className="flex-1 px-3 py-2 border rounded-xl text-sm font-numbers font-bold bg-white"
+                />
+                <button
+                  type="button"
+                  onClick={() => setEanScannerOpen(true)}
+                  className="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer shrink-0"
+                >
+                  <ScanLine className="w-4 h-4" />
+                  <span>Scan</span>
+                </button>
+              </div>
+            </div>
+
+            <div>
               <label className="block text-xs font-semibold text-gray-600 mb-1">Product Status</label>
               <select
                 value={editStatus}
@@ -449,6 +488,16 @@ export const ProductsPage: React.FC = () => {
           </form>
         </div>
       )}
+      <EanScannerModal
+        isOpen={eanScannerOpen}
+        onClose={() => setEanScannerOpen(false)}
+        title="Scan Product EAN Barcode"
+        initialValue={editEan}
+        onScanSuccess={(scanned) => {
+          setEditEan(scanned);
+          setEanScannerOpen(false);
+        }}
+      />
     </div>
   );
 };

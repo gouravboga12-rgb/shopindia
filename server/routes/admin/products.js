@@ -5,6 +5,7 @@ const { verifyToken } = require('../../middleware/auth');
 const { requirePermission } = require('../../middleware/rbac');
 const { calculateItemPricing, invalidatePricingCache } = require('../../lib/pricing');
 const { uploadToS3 } = require('../../lib/s3');
+const { normalizeEan } = require('../../lib/ean');
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -32,7 +33,19 @@ router.get('/', async (req, res) => {
       where.status = { not: 'deleted' };
     }
     if (vendorId) where.vendorId = vendorId;
-    if (q) where.name = { contains: q, mode: 'insensitive' };
+    if (q) {
+      const qClean = String(q).trim();
+      const qEan = normalizeEan(qClean);
+      where.OR = [
+        { name: { contains: qClean, mode: 'insensitive' } },
+        ...(qEan
+          ? [
+              { ean: { contains: qEan, mode: 'insensitive' } },
+              { variants: { some: { ean: { contains: qEan, mode: 'insensitive' } } } },
+            ]
+          : []),
+      ];
+    }
 
     // Vertical / Fulfillment Filtering
     if (fulfillmentType && fulfillmentType !== 'all') {
@@ -72,6 +85,9 @@ router.get('/', async (req, res) => {
 router.post('/', async (req, res) => {
   try {
     const { variants, images, ...data } = req.body;
+    if (data.ean !== undefined) {
+      data.ean = normalizeEan(data.ean);
+    }
 
     // Auto-assign master platform vendor if not specified by admin
     if (!data.vendorId) {
@@ -153,6 +169,9 @@ router.post('/upload-images', upload.array('images', 10), async (req, res) => {
 router.put('/:id', async (req, res) => {
   try {
     const { variants: _v, images, vendor: _vd, category: _cat, _count: _cnt, ...data } = req.body;
+    if (data.ean !== undefined) {
+      data.ean = normalizeEan(data.ean);
+    }
 
     if (data.mrp !== undefined) {
       data.mrp = (data.mrp != null && data.mrp !== '' && !isNaN(parseFloat(data.mrp))) ? parseFloat(data.mrp) : null;

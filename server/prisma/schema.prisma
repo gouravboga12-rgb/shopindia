@@ -326,6 +326,7 @@ model Product {
   name            String
   description     String?
   brand           String?
+  ean             String?
   basePrice       Float
   mrp             Float?
   stock           Int             @default(0)
@@ -364,6 +365,7 @@ model Product {
   @@index([vendorId, status])
   @@index([fulfillmentType, status, isOutOfStock])
   @@index([categoryId, status])
+  @@index([ean])
   @@map("products")
 }
 
@@ -383,9 +385,11 @@ model ProductVariant {
   stock       Int      @default(0)
   weightGrams Int?
   sku         String?
+  ean         String?
   isDefault   Boolean  @default(false)
 
   @@index([productId, isDefault])
+  @@index([ean])
   @@map("product_variants")
 }
 
