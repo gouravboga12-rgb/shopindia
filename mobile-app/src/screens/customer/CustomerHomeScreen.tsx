@@ -14,6 +14,7 @@ import {
   ActivityIndicator,
   RefreshControl,
   Modal,
+  Alert,
   StyleSheet,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -259,8 +260,22 @@ const CustomerHomeContent: React.FC = () => {
 
       if (isAuthenticated && !isGuest) {
         const wRes = await api.get<any>('/api/customer/wishlist').catch(() => null);
-        const list = Array.isArray(wRes?.wishlist) ? wRes.wishlist : Array.isArray(wRes) ? wRes : [];
-        setWishlistIds(list.map((it: any) => it.productId || it.product?.id || it.id).filter(Boolean));
+        const list = Array.isArray(wRes?.items)
+          ? wRes.items
+          : Array.isArray(wRes?.wishlist)
+          ? wRes.wishlist
+          : Array.isArray(wRes)
+          ? wRes
+          : [];
+        setWishlistIds(
+          list
+            .map((it: any) =>
+              typeof it === 'string' ? it : it?.productId || it?.product?.id || it?.id
+            )
+            .filter(Boolean)
+        );
+      } else {
+        setWishlistIds([]);
       }
     } finally {
       setLoading(false);
@@ -319,19 +334,38 @@ const CustomerHomeContent: React.FC = () => {
   }, [pendingProductId, products, activeVertical, setActiveVertical, setPendingProductId]);
 
   const handleToggleWishlist = async (productId: string) => {
+    if (!isAuthenticated || isGuest) {
+      Alert.alert(
+        'Sign In Required',
+        'Please sign in to save products to your Wishlist.',
+        [
+          { text: 'Cancel', style: 'cancel' },
+          { text: 'Sign In', onPress: () => navigation.navigate('Account') },
+        ]
+      );
+      return;
+    }
+
     const exists = wishlistIds.includes(productId);
     setWishlistIds((prev) =>
       exists ? prev.filter((id) => id !== productId) : [...prev, productId]
     );
-    if (!isAuthenticated || isGuest) return;
     try {
       if (exists) {
         await api.delete(`/api/customer/wishlist/${productId}`);
       } else {
         await api.post('/api/customer/wishlist', { productId });
       }
-    } catch {
-      // ignore offline toggle error
+    } catch (err: any) {
+      // Revert optimistic toggle if backend save failed
+      setWishlistIds((prev) =>
+        exists
+          ? prev.includes(productId)
+            ? prev
+            : [...prev, productId]
+          : prev.filter((id) => id !== productId)
+      );
+      Alert.alert('Wishlist Error', err?.message || 'Could not update your wishlist.');
     }
   };
 

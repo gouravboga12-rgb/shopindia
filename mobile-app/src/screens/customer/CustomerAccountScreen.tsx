@@ -13,7 +13,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useNavigation, useRoute } from '@react-navigation/native';
+import { useFocusEffect, useNavigation, useRoute } from '@react-navigation/native';
 import { API_BASE, api, getStoredToken } from '../../api/client';
 import { pickImageWithFallback } from '../../utils/imagePicker';
 import {
@@ -332,10 +332,12 @@ export const CustomerAccountScreen: React.FC = () => {
       if (chatHistRes?.sessionNumber) {
         setChatSessionNumber(chatHistRes.sessionNumber);
       }
-      const wList = Array.isArray(wishRes?.wishlist)
-        ? wishRes.wishlist
+      const wList = Array.isArray(wishRes?.items)
+        ? wishRes.items
+        : Array.isArray(wishRes?.wishlist)
+        ? wishRes.wishlist.filter((it: any) => it && typeof it === 'object')
         : Array.isArray(wishRes)
-        ? wishRes
+        ? wishRes.filter((it: any) => it && typeof it === 'object')
         : [];
       setWishlist(wList);
 
@@ -354,6 +356,12 @@ export const CustomerAccountScreen: React.FC = () => {
   useEffect(() => {
     loadAccount();
   }, [loadAccount]);
+
+  useFocusEffect(
+    useCallback(() => {
+      loadAccount();
+    }, [loadAccount])
+  );
 
   useEffect(() => {
     if (section === 'support' && supportView === 'chat') {
@@ -1090,6 +1098,14 @@ export const CustomerAccountScreen: React.FC = () => {
               wishlist.map((w: any) => {
                 const prod = w.product || w;
                 const pid = w.productId || prod.id;
+                const unitPrice = Number(prod.price ?? prod.vendorPrice ?? prod.basePrice ?? 0);
+                const unitMrp = Number(prod.originalPrice ?? prod.mrp ?? unitPrice);
+                const prodVertical =
+                  prod.vertical === 'quick' || prod.fulfillmentType === 'quick_commerce'
+                    ? 'quick'
+                    : prod.vertical === 'services' || prod.fulfillmentType === 'hvac_service'
+                    ? 'services'
+                    : 'shop';
                 return (
                   <View key={pid} style={styles.wishRow}>
                     <Image
@@ -1101,7 +1117,7 @@ export const CustomerAccountScreen: React.FC = () => {
                         {prod.name || prod.title}
                       </Text>
                       <Text style={styles.wishPrice}>
-                        ₹{Number(prod.price || 0).toLocaleString('en-IN')}
+                        ₹{unitPrice.toLocaleString('en-IN')}
                       </Text>
                     </View>
                     <TouchableOpacity
@@ -1109,12 +1125,13 @@ export const CustomerAccountScreen: React.FC = () => {
                         addToCart({
                           id: pid,
                           title: prod.name || prod.title,
-                          price: prod.price,
-                          originalPrice: prod.mrp || prod.price,
+                          price: unitPrice,
+                          originalPrice: unitMrp,
                           image: prod.images?.[0]?.url || prod.image || '',
-                          vertical: 'shop',
-                          rating: 4.5,
-                          ratingCount: 0,
+                          vertical: prodVertical,
+                          vendorId: prod.vendorId,
+                          rating: Number(prod.ratingAvg ?? prod.rating ?? 4.5),
+                          ratingCount: Number(prod.ratingCount ?? 0),
                         })
                       }
                       style={styles.moveCartBtn}
