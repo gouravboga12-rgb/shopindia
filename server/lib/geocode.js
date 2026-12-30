@@ -44,8 +44,8 @@ function cleanQuerySegment(str) {
     .replace(/\b\d+\s*-\s*\d+(?:[-\/]\d+[A-Za-z]?)?,?/g, ' ')
     .replace(/(^|[\s,])#\s*[A-Za-z0-9\-\/]+,?/g, ' ')
     .replace(/\b\d+(?:st|nd|rd|th)?\s*Floor\b,?/gi, ' ')
-    // Strip informal landmark prefixes that confuse forward geocoders
-    .replace(/\b(Near|Opp\.?|Opposite|Behind|Beside|Next\s+to|Above|Below)\s+[^,]+,?/gi, ' ')
+    // Strip informal landmark preposition keywords without deleting the colony/area name in comma-less addresses
+    .replace(/\b(Near|Opp\.?|Opposite|Behind|Beside|Next\s+to|In\s+front\s+of|Above|Below)\s+(?:to\s+|of\s+)?/gi, ' ')
     .replace(/\s+/g, ' ')
     .replace(/^[,\s]+|[,\s]+$/g, '')
     .trim();
@@ -187,6 +187,17 @@ async function geocodeIndianAddress({
     pushCandidate(locParts.join(', '), 'locality');
   } else if (rawSegments.length === 1 && line2) {
     pushCandidate([line2, city, state, cleanPin, 'India'].filter(Boolean).join(', '), 'locality');
+  }
+
+  // For comma-less Indian addresses (e.g. "Naveena school hastinapuram central"), try the trailing 2-3 words as locality
+  if (strippedLine1 && !String(line1 || addressLine || '').includes(',')) {
+    const words = strippedLine1.split(/\s+/).filter(Boolean);
+    if (words.length >= 3) {
+      pushCandidate([words.slice(-2).join(' '), line2, city, state, cleanPin, 'India'].filter(Boolean).join(', '), 'locality');
+    }
+    if (words.length >= 4) {
+      pushCandidate([words.slice(-3).join(' '), line2, city, state, cleanPin, 'India'].filter(Boolean).join(', '), 'locality');
+    }
   }
 
   if (cleanPin && cleanPin.length === 6) {

@@ -252,11 +252,21 @@ export const RiderOrdersScreen: React.FC = () => {
   };
 
   const openMaps = (srv: any) => {
-    const url =
-      srv.dropoffLat && srv.dropoffLng
-        ? `https://www.google.com/maps/dir/?api=1&destination=${srv.dropoffLat},${srv.dropoffLng}`
-        : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(srv.dropoffAddress || '')}`;
-    Linking.openURL(url).catch(() => {});
+    const lat = Number(srv.dropoffLat);
+    const lng = Number(srv.dropoffLng);
+    const validCoords =
+      srv.dropoffLat != null &&
+      srv.dropoffLng != null &&
+      !isNaN(lat) &&
+      !isNaN(lng) &&
+      Math.abs(lat) > 0.1 &&
+      Math.abs(lng) > 0.1;
+    const dest = validCoords
+      ? `${lat},${lng}`
+      : encodeURIComponent((srv.dropoffAddress && String(srv.dropoffAddress).trim()) || 'Hyderabad');
+    Linking.openURL(
+      `https://www.google.com/maps/dir/?api=1&destination=${dest}&travelmode=driving`
+    ).catch(() => {});
   };
 
   const activeToken =
